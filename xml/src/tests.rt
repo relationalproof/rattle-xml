@@ -568,3 +568,11 @@ fn document_failure_offsets() {
     assert!(super::document_error_offset(b"<a/>").is_none());
     assert!(super::try_parse_dom(b"<?pi?><a/>").is_ok());
 }
+
+#[test]
+fn query_positions_follow_document_order() {
+    assert!(super::positions(&[]).len() == 0);
+    assert!(super::positions(&[false, false]).len() == 0);
+    let ids = super::positions(&[true, false, true, true, false]);
+    assert!(ids.len() == 3 && ids[0] == 0 && ids[1] == 2 && ids[2] == 3);
+}

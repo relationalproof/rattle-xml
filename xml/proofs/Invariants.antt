@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, ℕ, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
-from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given
+from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 use Rattle.xml.specs as specs
 
@@ -97,4 +97,10 @@ read_document = record {
     ((i : ℕ) → specs.Failure size now.rest.now now.stack now.seen i →
       specs.Failure size body [] false i);
   loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub positions {𝓁} : positions-given {𝓁, _}
+positions = record {
+  loop-hit = λ now. (now.i + length now.hit-iterator ≡ length now.mask.now) ×
+    (now.out ++ specs.positions now.i now.hit-iterator ≡ specs.positions 0 now.mask.now);
 }

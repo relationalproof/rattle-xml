@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use Bool, List, inl, inr, Some, [], false, true, length, refl, ℕ, ⊤, ◌+◌, ◌∷◌,
+  ◌≡◌, ◌≤◌, ◌⊎◌, ◌↔◌
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?
+from Rattle.xml.specs use positions
+
+-- The next returned index is at least one greater than the last one.
+abbrev pub Ordered : ℕ → List ℕ → Type 0
+Ordered _ [] = ⊤
+Ordered start (i ∷ more) = (start ≤ i) × Ordered (i + 1) more
+
+weaken : (i : ℕ) (xs : List ℕ) → Ordered (i + 1) xs → Ordered i xs
+weaken _ [] _ = tt
+weaken _ (_ ∷ _) (bound, rest) = (omega, rest)
+
+pub ordered : (i : ℕ) (mask : List Bool) → Ordered i (positions i mask)
+ordered _ [] = tt
+ordered i (false ∷ rest) = weaken i _ (ordered (i + 1) rest)
+ordered i (true ∷ rest) = (omega, ordered (i + 1) rest)
+
+abbrev pub Contains : ℕ → List ℕ → Type 0
+Contains _ [] = ⊥
+Contains i (j ∷ rest) = (i ≡ j) ⊎ Contains i rest
+
+lower : (i j : ℕ) (xs : List ℕ) → Ordered i xs → Contains j xs → i ≤ j
+lower _ _ [] _ found = absurd found
+lower _ _ (_ ∷ _) (bound, _) (inl eq) = omega
+lower _ j (k ∷ rest) (bound, tail) (inr more) = omega (lower (k + 1) j rest tail more)
+
+-- Every true flag is reported, and no other offset can be reported.
+pub exact : (i k : ℕ) (mask : List Bool) →
+  Contains (i + k) (positions i mask) ↔ (get_elem? mask k ≡ Some true)
+exact _ _ [] = (λ h. absurd h, λ h. absurd (cc))
+exact i zero (true ∷ _) = (λ _. refl, λ _. inl omega)
+exact i zero (false ∷ rest) =
+  (λ h. absurd (omega (lower (i + 1) (i + 0) _ (ordered (i + 1) rest) h)), λ h. absurd (cc))
+exact i (suc k) (false ∷ rest) =
+  let next : i + suc k ≡ i + 1 + k = omega in
+  rw next (exact (i + 1) k rest)
+exact i (suc k) (true ∷ rest) =
+  let next : i + suc k ≡ i + 1 + k = omega in
+  let ih = exact (i + 1) k rest in
+  rw next ((elim [ inl same ↦ absurd omega | inr found ↦ ih.0 found ]), λ h. inr (ih.1 h))

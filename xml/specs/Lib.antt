@@ -607,3 +607,9 @@ ReadDocument input collect (Ok nodes) = Document (document_body input) [] false 
 abbrev pub DocumentCheck : List ℕ → Option ℕ → Type 0
 DocumentCheck input None = Document (document_body input) [] false true
 DocumentCheck input (Some i) = Fault input i
+
+-- One bit per arena row. Enumerating from left to right gives indices
+-- in document order even if multiple ancestors qualify a descendant.
+abbrev pub positions : ℕ → List Bool → List ℕ
+positions _ [] = []
+positions i (hit ∷ rest) = cond hit [ i ] [] ++ positions (i + 1) rest
