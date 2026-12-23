@@ -581,3 +581,29 @@ abbrev pub Parsed : List ℕ → Option Nodes → Type 0
 Parsed input None = Document (document_body input) [] false false
 Parsed input (Some nodes) = Document (document_body input) [] false true ×
   ((path : List ℕ) × Built (document_body input) [] [] true path nodes)
+
+-- An error points to the first step that cannot advance, or to EOF
+-- when the root is absent or an element is still open. Count from the
+-- original byte stream, including BOM and declaration, not the body.
+pub data Failure : ℕ → List ℕ → Stack → Bool → ℕ → Type 0 where
+  bad_step : (size : ℕ) (xs : List ℕ) (stack : Stack) (seen : Bool) →
+    0 < length xs → Step xs stack seen None → Failure size xs stack seen (size - length xs)
+  unfinished : (size : ℕ) (xs : List ℕ) (stack : Stack) (seen : Bool) →
+    length xs ≡ 0 → (seen && eqb (length stack) 0) ≡ false → Failure size xs stack seen size
+  past : (size : ℕ) (xs : List ℕ) (stack : Stack) (seen : Bool) (rest : List ℕ)
+    (next : Stack) (started : Bool) (offset : ℕ) →
+    length rest < length xs → Step xs stack seen (Some (rest, next, started)) →
+    Failure size rest next started offset → Failure size xs stack seen offset
+
+abbrev pub Fault : List ℕ → ℕ → Type 0
+Fault input i = Document (document_body input) [] false false × (i ≤ length input) ×
+  Failure (length input) (document_body input) [] false i
+
+abbrev pub ReadDocument : List ℕ → Bool → Result Nodes ℕ → Type 0
+ReadDocument input _ (Err i) = Fault input i
+ReadDocument input collect (Ok nodes) = Document (document_body input) [] false true ×
+  (collect ≡ true → (path : List ℕ) × Built (document_body input) [] [] true path nodes)
+
+abbrev pub DocumentCheck : List ℕ → Option ℕ → Type 0
+DocumentCheck input None = Document (document_body input) [] false true
+DocumentCheck input (Some i) = Fault input i

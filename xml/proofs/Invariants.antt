@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, ℕ, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
-from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, is_document-given, parse_dom-given
+from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 use Rattle.xml.specs as specs
 
@@ -85,17 +85,16 @@ marker = record {
   loop-rest-measure = λ now. length now.rest;
 }
 
-abbrev pub is_document {𝓁} : is_document-given {𝓁, _}
-is_document = record {
-  loop-rest = λ now. (ok : Bool) → specs.Document now.rest.now now.stack now.seen ok →
-    specs.Document (specs.document_body now.input.now) [] false ok;
-  loop-rest-measure = λ now. length now.rest;
-}
-
-abbrev pub parse_dom {𝓁} : parse_dom-given {𝓁, _}
-parse_dom = record {
-  loop-rest = λ now. specs.Built (specs.document_body now.input.now) now.rest.now now.stack now.seen now.path now.nodes ×
+abbrev pub read_document {𝓁} : read_document-given {𝓁, _}
+read_document = record {
+  loop-rest = λ now.
+    let body = specs.document_body now.input.now in
+    let size = length now.input.now in
+    (length now.rest.now ≤ size) ×
+    (now.collect ≡ true → specs.Built body now.rest.now now.stack now.seen now.path now.nodes) ×
     ((ok : Bool) → specs.Document now.rest.now now.stack now.seen ok →
-      specs.Document (specs.document_body now.input.now) [] false ok);
+      specs.Document body [] false ok) ×
+    ((i : ℕ) → specs.Failure size now.rest.now now.stack now.seen i →
+      specs.Failure size body [] false i);
   loop-rest-measure = λ now. length now.rest;
 }

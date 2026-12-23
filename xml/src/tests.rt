@@ -551,3 +551,20 @@ fn instruction_nodes() {
     assert!(super::parse_dom(b"<a><?pi\xff?></a>").is_none());
     assert!(super::parse_dom(b"<?a?><a/><?b?><b/>").is_none());
 }
+
+#[test]
+fn document_failure_offsets() {
+    let bad: [(&[u8], usize); 12] = [
+        (b"", 0), (b"<a>", 3), (b"<?pi?>", 6), (b"\xef\xbb\xbf<?xml?>", 3),
+        (b"<r/>  <s/>", 6), (b" <r><!--bad", 4), (b"<a/>\r\n<?bad", 6),
+        ("<茶>水</冰>".as_bytes(), 8), (b"<a>text &missing;</a>", 3),
+        (b"<a><x a='1' a='2'/></a>", 3), (b"<a/>\x00", 4), (b"<?xml version='1.0'?><x>", 24),
+    ];
+    for (input, expected) in bad {
+        assert!(super::document_error_offset(input) == Some(expected));
+        let Err(actual) = super::try_parse_dom(input) else { panic!() };
+        assert!(actual == expected);
+    }
+    assert!(super::document_error_offset(b"<a/>").is_none());
+    assert!(super::try_parse_dom(b"<?pi?><a/>").is_ok());
+}

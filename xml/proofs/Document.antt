@@ -3,29 +3,11 @@ mod Document ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use List, None, Some, [], cond, eqb, length, refl, take, true, ℕ,
     ◌&&◌, ◌++◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≢◌
-from Rattle.xml.specs use Stack, advance, close_top, eof, rejected
+from Rattle.xml.specs use Stack, close_top
 from native.List use get_elem?, length-append
 from std.Path use ap
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
-use Rattle.xml.crate.needs as needs
-
-pub is_document-returns-else-document_step {𝓁} : needs.is_document-returns-else-document_step-goal {𝓁}
-is_document-returns-else-document_step known =
-  let failed = rw known.in-None.is at known.document_step-tail.ensures.value in
-  known.loop-rest.invariant _ (rejected _ _ _ (grind) failed)
-
-pub is_document-loop-rest-preserved {𝓁} : needs.is_document-loop-rest-preserved-goal {𝓁}
-is_document-loop-rest-preserved known ok run =
-  let step = rw known.in-Some.is at known.document_step-tail.ensures.value in
-  let shorter = rw known.in-Some.is at known.document_step-tail.ensures.progress in
-  known.loop-rest.invariant ok (advance _ _ _ _ _ _ ok shorter step run)
-
-pub is_document-returns {𝓁} : needs.is_document-returns-goal {𝓁}
-is_document-returns known =
-  let final : known.after-if-seen.value ≡
-        (known.loop-rest.seen && eqb (length known.loop-rest.stack) 0) = grind in
-  rw final (known.loop-rest.invariant _ (eof _ _ _ (grind)))
 
 -- Relate the implementation's last-index operation to nested elements.
 last_pair : (stack : Stack) (key : List ℕ) →

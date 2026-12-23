@@ -7,7 +7,7 @@ from Rattle.xml.specs use Attribute, AttrResult, DetailedScan, DetailedTag, Fiel
     OpenBody, OpenFinish, RawValue, ReadFields, Value, done, duplicate, malformed, more,
     detailed_branch, Content, ContentValue, ContentResult, content_parts, Document, Step, Stack, Next,
     advance, dispatch, eof, outside_space, rejected, tag_prefix
-from Rattle.xml.specs use Instruction, InstructionResult, InstructionBody, InstructionValue, pi_prefix
+from Rattle.xml.specs use Failure, bad_step, unfinished, past, Instruction, InstructionResult, InstructionBody, InstructionValue, pi_prefix
 from RattleGenerated.Prelude use drop, cond
 from Rattle.xml.types use ContentKind
 from Rattle.xml.crate.proofs.Names use name_unique, body_unique
@@ -134,3 +134,24 @@ document_unique (advance bytes initial had_root xs stack seen _ _ p a) (advance 
   let names : other ≡ stack = cc only (same) in
   let root : started ≡ seen = cc only (same) in
   document_unique a (rw (input, names, root) at b)
+
+-- No alternative path can reject the same input at a different position.
+pub failure_unique : {size : ℕ} {xs : List ℕ} {stack : Stack} {seen : Bool} {i j : ℕ} →
+  Failure size xs stack seen i → Failure size xs stack seen j → i ≡ j
+failure_unique (bad_step _ _ _ _ _ _) (bad_step _ _ _ _ _ _) = refl
+failure_unique (bad_step _ _ _ _ pos _) (unfinished _ _ _ _ empty _) = absurd omega
+failure_unique (bad_step _ xs stack seen _ p) (past _ _ _ _ ys next started _ _ q _) =
+  absurd (cc (step_unique {xs = xs} {stack = stack} {seen = seen} {r = None} {s = Some (ys, next, started)} p q))
+failure_unique (unfinished _ _ _ _ empty _) (bad_step _ _ _ _ pos _) = absurd omega
+failure_unique (unfinished _ _ _ _ _ _) (unfinished _ _ _ _ _ _) = refl
+failure_unique (unfinished _ _ _ _ empty _) (past _ _ _ _ _ _ _ _ shorter _ _) = absurd omega
+failure_unique (past _ xs stack seen ys next started _ _ p _) (bad_step _ _ _ _ _ q) =
+  absurd (cc (step_unique {xs = xs} {stack = stack} {seen = seen} {r = None} {s = Some (ys, next, started)} q p))
+failure_unique (past _ _ _ _ _ _ _ _ shorter _ _) (unfinished _ _ _ _ empty _) = absurd omega
+failure_unique (past _ bytes initial had_root xs stack seen _ _ p a) (past _ _ _ _ ys other started _ _ q b) =
+  let same = step_unique {xs = bytes} {stack = initial} {seen = had_root}
+        {r = Some (xs, stack, seen)} {s = Some (ys, other, started)} p q in
+  let input : ys ≡ xs = cc only (same) in
+  let names : other ≡ stack = cc only (same) in
+  let root : started ≡ seen = cc only (same) in
+  failure_unique a (rw (input, names, root) at b)

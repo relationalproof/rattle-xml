@@ -873,12 +873,10 @@ fn document_body(input: &[u8]) -> &[u8]
     body
 }
 
-/// Check one complete UTF-8 document in the supported XML subset.
-/// An optional UTF-8 BOM and XML 1.0 declaration precede the document.
-/// DTD and namespace processing are unsupported.
+// Validation and DOM construction share one driver and failure location.
 #[total]
-pub fn is_document(input: &[u8]) -> bool
-    ensures { specs.Document (specs.document_body input.now) [] false result }
+fn read_document(input: &[u8], collect: bool) -> Result<Nodes, usize>
+    ensures { specs.ReadDocument input.now collect result }
 {
     let mut stack = Vec::new();
     let mut path = Vec::new();
@@ -886,13 +884,46 @@ pub fn is_document(input: &[u8]) -> bool
     let mut seen = false;
     let mut rest = document_body(input);
     while rest.len() > 0 {
-        let Some((tail, started)) = document_step(rest, &mut stack, seen, false, &mut path, &mut nodes) else {
-            return false;
+        let Some((tail, started)) = document_step(rest, &mut stack, seen, collect, &mut path, &mut nodes) else {
+            return Err(input.len() - rest.len());
         };
         rest = tail;
         seen = started;
     }
-    seen && stack.len() == 0
+    if seen && stack.len() == 0 {
+        return Ok(nodes);
+    }
+    Err(input.len())
+}
+
+/// Byte offset of the first rejected token, or input length for an
+/// incomplete document at EOF. No node arena is built.
+#[total]
+pub fn document_error_offset(input: &[u8]) -> Option<usize>
+    ensures { specs.DocumentCheck input.now result }
+{
+    match read_document(input, false) {
+        Ok(_) => None,
+        Err(i) => Some(i),
+    }
+}
+
+/// Check one complete UTF-8 document in the supported XML subset.
+/// An optional UTF-8 BOM and XML 1.0 declaration precede the document.
+/// DTD and namespace processing are unsupported.
+#[total]
+pub fn is_document(input: &[u8]) -> bool
+    ensures { specs.Document (specs.document_body input.now) [] false result }
+{
+    document_error_offset(input).is_none()
+}
+
+/// Parse once, returning the byte offset of a rejected token on failure.
+#[total]
+pub fn try_parse_dom(input: &[u8]) -> Result<Nodes, usize>
+    ensures { specs.ReadDocument input.now true result }
+{
+    read_document(input, true)
 }
 
 /// Parse the same document subset as is_document into a parent-linked
@@ -901,22 +932,10 @@ pub fn is_document(input: &[u8]) -> bool
 pub fn parse_dom(input: &[u8]) -> Option<Nodes>
     ensures { specs.Parsed input.now result }
 {
-    let mut stack = Vec::new();
-    let mut path = Vec::new();
-    let mut nodes = Vec::new();
-    let mut seen = false;
-    let mut rest = document_body(input);
-    while rest.len() > 0 {
-        let Some((tail, started)) = document_step(rest, &mut stack, seen, true, &mut path, &mut nodes) else {
-            return None;
-        };
-        rest = tail;
-        seen = started;
+    match try_parse_dom(input) {
+        Ok(nodes) => Some(nodes),
+        Err(_) => None,
     }
-    if seen && stack.len() == 0 {
-        return Some(nodes);
-    }
-    None
 }
 
 #[cfg(test)]

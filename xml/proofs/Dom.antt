@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Dom ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use [], eqb, false, length, refl, true, ◌&&◌, ◌≡◌
-from Rattle.xml.specs use advance, emitted, eof, initial, outside_space, pi_prefix, rejected, tag_prefix
+from RattleGenerated.Prelude use [], eqb, false, length, refl, true, ◌-◌, ◌&&◌, ◌≡◌
+from Rattle.xml.specs use advance, bad_step, past, unfinished, emitted, eof, initial, outside_space, pi_prefix, rejected, tag_prefix
 use Rattle.xml.crate.needs as needs
 
 pub document_step-returns-then-matches-clause-arena {𝓁} :
@@ -15,34 +15,44 @@ document_step-returns-then-matches-clause-arena known enabled =
   let part = rw known.in_ok-kind-2.is at known.split_content-kind.ensures.value in
   rw (space, pi, tag) ((_, _, _), part, grind)
 
-pub parse_dom-loop-rest-init {𝓁} : needs.parse_dom-loop-rest-init-goal {𝓁}
-parse_dom-loop-rest-init known =
-  rw (known.document_body-rest.ensures.value, known.new-stack.ensures.value, known.new-path.ensures.value, known.new-nodes.ensures.value)
-    (initial _, λ ok run. run)
+pub read_document-loop-rest-init {𝓁} : needs.read_document-loop-rest-init-goal {𝓁}
+read_document-loop-rest-init known =
+  rw (known.document_body-rest.ensures.value, known.new-stack.ensures.value,
+      known.new-path.ensures.value, known.new-nodes.ensures.value)
+    (grind, λ _. initial _, λ ok run. run, λ i fault. fault)
 
-pub parse_dom-returns-else-document_step {𝓁} : needs.parse_dom-returns-else-document_step-goal {𝓁}
-parse_dom-returns-else-document_step known =
+pub read_document-returns-else-document_step {𝓁} : needs.read_document-returns-else-document_step-goal {𝓁}
+read_document-returns-else-document_step known =
   let failed = rw known.in-None.is at known.document_step-tail.ensures.value in
-  known.loop-rest.invariant.1 _ (rejected _ _ _ (grind) failed)
+  let pos : known.len-else-document_step.result - known.len-else-document_step-2.result ≡
+        length known.args.input.now - length known.loop-rest.rest.now = grind in
+  rw pos
+  (known.loop-rest.invariant.2 _ (rejected _ _ _ (grind) failed), grind,
+   known.loop-rest.invariant.3 _ (bad_step _ _ _ _ (grind) failed))
 
-pub parse_dom-loop-rest-preserved {𝓁} : needs.parse_dom-loop-rest-preserved-goal {𝓁}
-parse_dom-loop-rest-preserved known =
+pub read_document-loop-rest-preserved {𝓁} : needs.read_document-loop-rest-preserved-goal {𝓁}
+read_document-loop-rest-preserved known =
   let step = rw known.in-Some.is at known.document_step-tail.ensures.value in
   let shorter = rw known.in-Some.is at known.document_step-tail.ensures.progress in
-  let wrote = rw known.in-Some.is at known.document_step-tail.ensures.arena refl in
-  (emitted _ _ _ _ _ _ _ _ _ _ _ known.loop-rest.invariant.0 shorter step wrote,
-    λ ok run. known.loop-rest.invariant.1 ok (advance _ _ _ _ _ _ ok shorter step run))
+  let wrote = rw known.in-Some.is at known.document_step-tail.ensures.arena in
+  (grind, λ enabled. emitted _ _ _ _ _ _ _ _ _ _ _ (known.loop-rest.invariant.1 enabled)
+     shorter step (wrote enabled),
+   λ ok run. known.loop-rest.invariant.2 ok (advance _ _ _ _ _ _ ok shorter step run),
+   λ i fault. known.loop-rest.invariant.3 i (past _ _ _ _ _ _ _ i shorter step fault))
 
-pub parse_dom-returns-then-len-eq0 {𝓁} : needs.parse_dom-returns-then-len-eq0-goal {𝓁}
-parse_dom-returns-then-len-eq0 known =
+pub read_document-returns-then-len-eq0 {𝓁} : needs.read_document-returns-then-len-eq0-goal {𝓁}
+read_document-returns-then-len-eq0 known =
   let empty : known.loop-rest.rest.now ≡ [] = grind in
   let closed : known.loop-rest.stack ≡ [] = grind in
-  let ok = known.loop-rest.invariant.1 _ (eof _ _ _ (grind)) in
+  let ok = known.loop-rest.invariant.2 _ (eof _ _ _ (grind)) in
   (rw (known.if-seen.is, closed) at ok,
-   (known.loop-rest.path, rw (empty, closed, known.if-seen.is) at known.loop-rest.invariant.0))
+   λ enabled. (known.loop-rest.path,
+     rw (empty, closed, known.if-seen.is) at known.loop-rest.invariant.1 enabled))
 
-pub parse_dom-returns {𝓁} : needs.parse_dom-returns-goal {𝓁}
-parse_dom-returns known =
+pub read_document-returns {𝓁} : needs.read_document-returns-goal {𝓁}
+read_document-returns known =
   let failed : (known.loop-rest.seen && eqb (length known.loop-rest.stack) 0) ≡ false = grind in
-  let ended = known.loop-rest.invariant.1 _ (eof _ _ _ (grind)) in
-  rw failed at ended
+  let ended = known.loop-rest.invariant.2 _ (eof _ _ _ (grind)) in
+  let size : known.len-2.result ≡ length known.args.input.now = grind in
+  rw size
+  (rw failed at ended, grind, known.loop-rest.invariant.3 _ (unfinished _ _ _ _ (grind) failed))
