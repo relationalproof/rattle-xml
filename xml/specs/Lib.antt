@@ -1,3 +1,6 @@
+from RattleGenerated.Prelude use length, refl, ◌*◌, ◌≤◌, ◌≡◌
+from std.List use append_assoc
+from native.List use length-append
 from RattleGenerated.Prelude use List, [], cond, eqb, ℕ, ◌++◌, ◌∷◌
 
 -- XML 1.0 element character data, expressed as UTF-8 bytes.
@@ -12,3 +15,21 @@ text_byte b =
 abbrev pub escape_text : List ℕ → List ℕ
 escape_text [] = []
 escape_text (b ∷ rest) = text_byte b ++ escape_text rest
+
+-- A byte boundary, even inside a UTF-8 sequence, can split two input chunks.
+pub escape_append : (xs ys : List ℕ) →
+  escape_text (xs ++ ys) ≡ escape_text xs ++ escape_text ys
+escape_append [] _ = refl
+escape_append (x ∷ xs) ys = grind (append_assoc, escape_append xs ys)
+
+pub byte_bounds : (x : ℕ) → (1 ≤ length (text_byte x)) × (length (text_byte x) ≤ 5)
+byte_bounds x = (grind, grind)
+
+pub expansion : (xs : List ℕ) →
+  (length xs ≤ length (escape_text xs)) × (length (escape_text xs) ≤ 5 * length xs)
+expansion [] = (omega, omega)
+expansion (x ∷ xs) =
+  let more = length-append (text_byte x) (escape_text xs) in
+  let b = byte_bounds x in
+  let ih = expansion xs in
+  (omega (more, b.0, ih.0), omega (more, b.1, ih.1))

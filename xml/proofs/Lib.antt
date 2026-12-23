@@ -2,14 +2,6 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from RattleGenerated.Prelude use List, [], refl, ℕ, ◌++◌, ◌∷◌, ◌≡◌
-from Rattle.xml.specs use escape_text
 from std.List use append-nil, append_assoc
-
--- A byte boundary, even inside a UTF-8 sequence, can split two input chunks.
-pub escape_append : (xs ys : List ℕ) →
-  escape_text (xs ++ ys) ≡ escape_text xs ++ escape_text ys
-escape_append [] _ = refl
-escape_append (x ∷ xs) ys = grind (append_assoc, escape_append xs ys)
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
