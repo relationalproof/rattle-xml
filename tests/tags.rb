@@ -179,8 +179,19 @@ alphabets.each_with_index do |tokens, index|
             }
             let ok = (expected[i / 8] & (1u8 << (i % 8))) != 0;
             assert!(xml::is_document(&input) == ok);
-            assert!(xml::parse_dom(&input).is_some() == ok);
+            let parsed = xml::parse_dom(&input);
+            assert!(parsed.is_some() == ok);
             assert!(xml::document_error_offset(&input).is_none() == ok);
+            if let Some(rows) = parsed {
+                let Some(encoded) = xml::serialize_dom(&rows) else { panic!() };
+                let Some(again) = xml::parse_dom(&encoded) else { panic!() };
+                assert!(again.len() == rows.len());
+                for j in 0..rows.len() {
+                    assert!(again[j].1 == rows[j].1);
+                    assert!(again[j].2.as_slice() == rows[j].2.as_slice());
+                    assert!(again[j].3.len() == rows[j].3.len());
+                }
+            }
         }
     }
   RT
@@ -240,5 +251,5 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
          chdir: ROOT, exception: true)
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
-puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted)"
+puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted, all serialized and round-tripped)"
 puts "PASS matched #{plans.length} compiled two-step paths against Nokogiri XPath"
