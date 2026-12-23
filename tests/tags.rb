@@ -45,6 +45,7 @@ tests = names.each_with_index.map do |name, i|
     #[test]
     fn document_#{i}() {
         let mut rest: &[u8] = #{bytes(xml)};
+        assert!(xml::is_document(rest));
         #{steps.join}
         assert!(rest.len() == 0);
     }
@@ -85,6 +86,7 @@ samples.each_with_index do |xml, i|
     #[test]
     fn attributes_#{i}() {
         let mut rest: &[u8] = #{bytes(xml)};
+        assert!(xml::is_document(rest));
         #{steps.join}
         assert!(rest.len() == 0);
     }
@@ -104,10 +106,76 @@ invalid.each_with_index do |xml, i|
       #[test]
       fn rejected_#{i}() {
           assert!(xml::split_tag_with_attributes(#{bytes(xml)}).is_none());
+          assert!(!xml::is_document(#{bytes(xml)}));
       }
     RT
   end
 end
+
+# Reader can preserve CR in CDATA. The DOM provides the XML 1.0
+# end-of-line normalization required by the content API.
+content = [
+  "茶 &amp; &#x1f331;&#13;\n",
+  "a\r\nb\rc\t]]&gt;d",
+  "<![CDATA[x\r\ny\rz<&amp;]]>",
+  "<!--a\r\nb-c<&no;-->",
+  "left<![CDATA[<]]><!--a-b-->right",
+  "<!--before-->&lt;<![CDATA[]]]><!--after-->",
+]
+nodes = 0
+content.each_with_index do |body, i|
+  xml = "<r>#{body}</r>"
+  root = Nokogiri::XML(xml) { |config| config.strict.nonet }.root
+  checks = root.children.map do |node|
+    kind = { 3 => "Text", 4 => "CData", 8 => "Comment" }.fetch(node.type)
+    nodes += 1
+    <<~RT
+      let Some((xml::ContentKind::#{kind}, value, tail)) = xml::split_content(rest) else { panic!() };
+      assert!(value.as_slice() == #{bytes(node.content)});
+      rest = tail;
+    RT
+  end
+  tests << <<~RT
+    #[test]
+    fn content_#{i}() {
+        assert!(xml::is_document(#{bytes(xml)}));
+        let mut rest: &[u8] = #{bytes(body + "</r>")};
+        #{checks.join}
+        assert!(rest == b"</r>");
+    }
+  RT
+end
+
+# Every sequence of four tokens, including the empty token. The bit at
+# position i records strict acceptance of the i-th document in base 8.
+tokens = ["", "<a>", "</a>", "<b>", "</b>", "<e/>", "x", "<!--c-->"]
+outcomes = tokens.repeated_permutation(4).map do |parts|
+  begin
+    Nokogiri::XML(parts.join) { |cfg| cfg.strict.nonet }
+    "1"
+  rescue Nokogiri::XML::SyntaxError
+    "0"
+  end
+end
+expected = [outcomes.join].pack("b*")
+tests << <<~RT
+  #[test]
+  fn short_documents() {
+      let tokens: [&[u8]; 8] = [#{tokens.map { |t| bytes(t) }.join(", ")}];
+      let expected = #{bytes(expected)};
+      for i in 0usize..4096 {
+          let mut input = Vec::new();
+          for divisor in [512usize, 64, 8, 1] {
+              assert!(divisor > 0);
+              for &b in tokens[(i / divisor) % 8] {
+                  input.push(b);
+              }
+          }
+          let ok = (expected[i / 8] & (1u8 << (i % 8))) != 0;
+          assert!(xml::is_document(&input) == ok);
+      }
+  }
+RT
 
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
@@ -128,3 +196,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
          chdir: ROOT, exception: true)
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
+puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted)"
