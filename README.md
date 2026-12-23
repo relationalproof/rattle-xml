@@ -139,11 +139,13 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 | 案例 | 未加入 | 加入後 |
 | --- | --- | --- |
 | [TextApp](tests/rails/text_app.rb) | 載入 TextHelper 時缺少原生擴充 | 55 個初始化工作全部完成，輸出逐行符合 CRuby |
-| RattleRuby 的 `rails/app.rb` | 完成 110/116，缺少 `nokogiri/nokogiri` | 完成 110/116，接著編譯 Action View 時遇到下列已知語法錯誤之一 |
+| RattleRuby 的 `rails/app.rb` | 完成 110/116，缺少 `nokogiri/nokogiri` | 完成 110/116，進入 `finisher_hook` 後遇到下列已知錯誤之一 |
 
 TextApp 使用原版 Action View 的文字助手，直接呼叫應用註冊的 Rack endpoint，檢查 200 與 404 回應。這個測試不經過 Rails 路由、中介層或資料庫。另有 [10 個拒絕測試](tests/rails/reject.rb)，逐一確認未支援的呼叫會拋出預期的例外。
 
-本機測過兩個 RattleRuby 版本。較早的版本停在 `active_model_helper.rb` 的 `super : error_wrapping(super)`。後來的版本能繼續載入，停在 `date_helper.rb` 第 111 行的 `return … ? … : … unless …`。
+不同 RattleRuby 版本的停止位置會變動。較早的版本停在 `active_model_helper.rb` 的 `super : error_wrapping(super)`。後來的版本能繼續載入，停在 `date_helper.rb` 第 111 行的 `return … ? … : … unless …`。
+
+最近一次執行在同一個初始化工作遇到 `undefined method 'encode!'`。[獨立測試](tests/rails/encode.rb)不載入 Rails 或本專案的相容層，先確認無參數的 `String#encode!` 可用，再設定 `Encoding.default_internal = Encoding::UTF_8` 重現錯誤。只有獨立測試也符合這個結果時，驗收腳本才會辨識此狀態。
 
 一般模式僅在初始化紀錄符合預期且命中上述已知錯誤之一時印出 `PENDING`。其他非預期結果會讓測試失敗。`--require-full-boot` 要求完整應用也能完成初始化並回傳與 CRuby 相同的兩筆 SQLite 查詢結果，目前會回傳狀態碼 1。
 

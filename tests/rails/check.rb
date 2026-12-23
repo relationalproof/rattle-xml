@@ -27,6 +27,18 @@ def baseline(vm, args, file, prefix)
         "unexpected baseline for #{file}\n#{out.lines.last(5).join}#{err}")
 end
 
+# A method name alone is too broad to identify a known failure. Check the
+# same VM with no load paths and require the default-encoding control to pass.
+def encoding_failure?(ruby, vm, err)
+  message = "uncaught exception: undefined method 'encode!'\nrattleruby: unhandled Ruby exception\n"
+  return false unless err.end_with?(message)
+
+  probe = File.join(__dir__, "encode.rb")
+  check(run!(ruby, probe) == "xml\nxml\n", "CRuby String#encode! control")
+  out, error, status = Open3.capture3(vm, probe)
+  status.exitstatus == 1 && out == "xml\n" && error == message
+end
+
 strict = ARGV.delete("--require-full-boot")
 abort "usage: check.rb [--require-full-boot]" unless ARGV.empty?
 check(File.executable?(VM), "build //examples/rattleruby:rattleruby.openssl or set RATTLERUBY")
@@ -108,6 +120,8 @@ Dir.mktmpdir("rattlexml-rails") do |dir|
                 elsif err.include?("/action_view/helpers/date_helper.rb") &&
                       err.include?('near token 256 "unless"') && err.include?("rattleruby: expected newline or ';' after statement")
                   "date_helper.rb (unless)"
+                elsif encoding_failure?(ruby, vm, err)
+                  "String#encode! (reproduced separately with UTF-8 default_internal)"
                 end
       unless status.exitstatus == 1 && out == prefix && pending
         abort "Unexpected ProbeApp result (#{status})\n#{out.lines.last(8).join}#{err}"
