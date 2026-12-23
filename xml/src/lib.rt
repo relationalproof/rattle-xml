@@ -738,5 +738,29 @@ pub fn is_document(input: &[u8]) -> bool
     seen && stack.len() == 0
 }
 
+/// Parse the same document subset as is_document into a parent-linked
+/// arena in preorder. Reject the entire document on any invalid token.
+#[total]
+pub fn parse_dom(input: &[u8]) -> Option<Nodes>
+    ensures { specs.Parsed input.now result }
+{
+    let mut stack = Vec::new();
+    let mut path = Vec::new();
+    let mut nodes = Vec::new();
+    let mut seen = false;
+    let mut rest = input;
+    while rest.len() > 0 {
+        let Some((tail, started)) = document_step(rest, &mut stack, seen, true, &mut path, &mut nodes) else {
+            return None;
+        };
+        rest = tail;
+        seen = started;
+    }
+    if seen && stack.len() == 0 {
+        return Some(nodes);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests;

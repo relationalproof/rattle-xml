@@ -474,3 +474,18 @@ emit spaces tag xs path nodes after out =
 
 abbrev pub Emit : List ℕ → Stack → List ℕ → Nodes → List ℕ → Nodes → Type 0
 Emit xs stack = emit (outside_space xs stack) (tag_prefix xs) xs
+
+-- Each emitted node must come from the very same input and open elements
+-- as an accepted document step. A rejected document exposes no partial tree.
+pub data Built : List ℕ → List ℕ → Stack → Bool → List ℕ → Nodes → Type 0 where
+  initial : (input : List ℕ) → Built input input [] false [] []
+  emitted : (input xs : List ℕ) (stack : Stack) (seen : Bool) (path : List ℕ) (nodes : Nodes)
+    (rest : List ℕ) (next : Stack) (started : Bool) (after : List ℕ) (out : Nodes) →
+    Built input xs stack seen path nodes → length rest < length xs →
+    Step xs stack seen (Some (rest, next, started)) → Emit xs stack path nodes after out →
+    Built input rest next started after out
+
+abbrev pub Parsed : List ℕ → Option Nodes → Type 0
+Parsed input None = Document input [] false false
+Parsed input (Some nodes) = Document input [] false true ×
+  ((path : List ℕ) × Built input [] [] true path nodes)

@@ -453,3 +453,35 @@ fn arena_parent_order() {
     assert!(matches!(nodes[0].0, NodeKind::Element));
     assert!(nodes[0].1.is_none() && nodes[1].1 == Some(0) && nodes[3].1 == Some(0));
 }
+
+#[test]
+fn document_arena() {
+    use super::NodeKind;
+    let input = "<!--前--><茶 n='&#50;'><b/>水&amp;冰<c><![CDATA[<&]]></c><!--內--></茶><!--後-->".as_bytes();
+    let Some(rows) = super::parse_dom(input) else { panic!() };
+    assert!(rows.len() == 8);
+    assert!(matches!(rows[0].0, NodeKind::CommentNode) && rows[0].1.is_none());
+    assert!(rows[0].2.as_slice() == "前".as_bytes());
+    assert!(matches!(rows[1].0, NodeKind::Element) && rows[1].1.is_none());
+    assert!(rows[1].2.as_slice() == "茶".as_bytes());
+    assert!(rows[1].3.len() == 1 && rows[1].3[0].0.as_slice() == b"n");
+    assert!(rows[1].3[0].1.as_slice() == b"2");
+    assert!(rows[2].1 == Some(1) && rows[2].2.as_slice() == b"b");
+    assert!(matches!(rows[3].0, NodeKind::TextNode) && rows[3].1 == Some(1));
+    assert!(rows[3].2.as_slice() == "水&冰".as_bytes());
+    assert!(rows[4].1 == Some(1) && rows[4].2.as_slice() == b"c");
+    assert!(matches!(rows[5].0, NodeKind::CDataNode) && rows[5].1 == Some(4));
+    assert!(rows[5].2.as_slice() == b"<&");
+    assert!(rows[6].1 == Some(1) && rows[7].1.is_none());
+}
+
+#[test]
+fn no_partial_dom() {
+    assert!(super::parse_dom(b"").is_none());
+    assert!(super::parse_dom(b"<!--only-->").is_none());
+    assert!(super::parse_dom(b"<a><b/>").is_none());
+    assert!(super::parse_dom(b"<a x='1' x='2'/>").is_none());
+    assert!(super::parse_dom(b"<a></b>").is_none());
+    assert!(super::parse_dom(b"<a/>tail").is_none());
+    assert!(super::parse_dom(b"<a/><b/>").is_none());
+}

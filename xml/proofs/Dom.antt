@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Dom ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use false, ◌≡◌
-from Rattle.xml.specs use outside_space, tag_prefix
+from RattleGenerated.Prelude use [], eqb, false, length, refl, true, ◌&&◌, ◌≡◌
+from Rattle.xml.specs use advance, emitted, eof, initial, outside_space, rejected, tag_prefix
 use Rattle.xml.crate.needs as needs
 
 pub document_step-returns-then-matches-clause-arena {𝓁} :
@@ -13,3 +13,35 @@ document_step-returns-then-matches-clause-arena known enabled =
   let tag : tag_prefix xs ≡ false = grind in
   let part = rw known.in_ok-kind-2.is at known.split_content-kind.ensures.value in
   rw (space, tag) ((_, _, _), part, grind)
+
+pub parse_dom-loop-rest-init {𝓁} : needs.parse_dom-loop-rest-init-goal {𝓁}
+parse_dom-loop-rest-init known =
+  rw (known.new-stack.ensures.value, known.new-path.ensures.value, known.new-nodes.ensures.value)
+    (initial _, λ ok run. run)
+
+pub parse_dom-returns-else-document_step {𝓁} : needs.parse_dom-returns-else-document_step-goal {𝓁}
+parse_dom-returns-else-document_step known =
+  let failed = rw known.in-None.is at known.document_step-tail.ensures.value in
+  known.loop-rest.invariant.1 _ (rejected _ _ _ (grind) failed)
+
+pub parse_dom-loop-rest-preserved {𝓁} : needs.parse_dom-loop-rest-preserved-goal {𝓁}
+parse_dom-loop-rest-preserved known =
+  let step = rw known.in-Some.is at known.document_step-tail.ensures.value in
+  let shorter = rw known.in-Some.is at known.document_step-tail.ensures.progress in
+  let wrote = rw known.in-Some.is at known.document_step-tail.ensures.arena refl in
+  (emitted _ _ _ _ _ _ _ _ _ _ _ known.loop-rest.invariant.0 shorter step wrote,
+    λ ok run. known.loop-rest.invariant.1 ok (advance _ _ _ _ _ _ ok shorter step run))
+
+pub parse_dom-returns-then-len-eq0 {𝓁} : needs.parse_dom-returns-then-len-eq0-goal {𝓁}
+parse_dom-returns-then-len-eq0 known =
+  let empty : known.loop-rest.rest.now ≡ [] = grind in
+  let closed : known.loop-rest.stack ≡ [] = grind in
+  let ok = known.loop-rest.invariant.1 _ (eof _ _ _ (grind)) in
+  (rw (known.if-seen.is, closed) at ok,
+   (known.loop-rest.path, rw (empty, closed, known.if-seen.is) at known.loop-rest.invariant.0))
+
+pub parse_dom-returns {𝓁} : needs.parse_dom-returns-goal {𝓁}
+parse_dom-returns known =
+  let failed : (known.loop-rest.seen && eqb (length known.loop-rest.stack) 0) ≡ false = grind in
+  let ended = known.loop-rest.invariant.1 _ (eof _ _ _ (grind)) in
+  rw failed at ended
