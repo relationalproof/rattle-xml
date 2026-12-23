@@ -1,134 +1,132 @@
 # RattleXML
 
-A Rattle scanner, document checker, DOM parser and element query engine for a subset of XML 1.0 encoded in UTF-8, with AnTT proofs for the library and streaming Linux CLI. RattleRuby can opt into a read-only subset of the Nokogiri XML API. A separate load shim supports selected Rails helpers. HTML sanitization is unavailable.
+A Rattle scanner, document checker, DOM parser, and element query engine for a subset of XML 1.0 encoded in UTF-8, with AnTT proofs for the library and streaming Linux CLI. RattleRuby can opt into a read-only subset of the Nokogiri XML API. A separate load shim supports selected Rails helpers. HTML sanitization is unavailable.
 
-RattleXML 是以 Rattle 寫成的 XML 工具庫，使用 AnTT 描述與驗證核心函式。長期目標是讓 RattleRuby 在執行 Rails 時能使用 Nokogiri 相容介面。
+RattleXML is written in Rattle and uses AnTT to specify and verify its core functions, with the long-term goal of providing a Nokogiri-compatible interface for running Rails on RattleRuby. It currently supports XML 1.0 element text validation, escaping, and single-reference decoding, as well as scanning tags, attributes, text, CDATA, comments, and processing instructions. It can validate complete documents within the supported subset or build a DOM for reading and querying from Rattle and RattleRuby. The `escape_text` CLI performs escaping only. An optional [RattleRuby load shim](compat/lib/nokogiri.rb) lets Rails load selected Action View helpers. Full XML specification coverage, HTML parsing, and HTML sanitization are not yet supported.
 
-目前支援 XML 1.0 元素內的文字驗證、轉義、單一參照解碼，以及標籤、屬性、文字、CDATA、註解和處理指令的掃描。可檢查支援範圍內的整份文件，或建立 DOM 供 Rattle 和 RattleRuby 讀取及查詢。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未支援完整 XML 規格、HTML 解析與清理。
+## Running Locally
 
-## 在本機執行
-
-將 `rattle-xml` 與 [Rattle](https://github.com/RattleNative/rattle) 放在同一層，先依照 Rattle 的[建置說明](https://github.com/RattleNative/rattle/blob/main/rattle/README.md#building-from-source)準備好 `../rattle/rattle/build/rattle`。本專案用 x86-64 Linux、Bazel 9.3.1 和 Python 3 測試。可重現的 Rattle 原始碼版本為 [7c0765227](https://github.com/RattleNative/rattle/tree/7c0765227a32f948c446ee9b950e872c74937faf)。編譯器與這份原始碼的 Linux 模型必須一致。
+Place `rattle-xml` alongside [Rattle](https://github.com/RattleNative/rattle) and build `../rattle/rattle/build/rattle` following Rattle's [build instructions](https://github.com/RattleNative/rattle/blob/main/rattle/README.md#building-from-source). This project is tested on x86-64 Linux with Bazel 9.3.1 and Python 3. The reproducible Rattle source revision is [7c0765227](https://github.com/RattleNative/rattle/tree/7c0765227a32f948c446ee9b950e872c74937faf). The compiler and this source tree's Linux model must match.
 
 ```sh
 ./check.sh
-printf '%s' '紅茶 & 牛奶 <3' | ./bazel-bin/cli/escape_text
+printf '%s' 'café & milk <3' | ./bazel-bin/cli/escape_text
 ```
 
-預期輸出為 `紅茶 &amp; 牛奶 &lt;3`。工具從標準輸入逐段讀取，沒有額外的換行。建置腳本優先使用 `BAZEL` 指定的程式，接著尋找 `../rattle/rattle/build/bazel` 或 PATH 中的 `bazel`。
+The expected output is `café &amp; milk &lt;3`. The CLI reads standard input in chunks without adding a trailing newline. Build scripts prefer the executable set in `BAZEL`, then fall back to `../rattle/rattle/build/bazel` or `bazel` on `PATH`.
 
-如果本機的 Ruby 已安裝 Nokogiri，還可以執行下列相容性測試。它將輸出包在根元素裡，交給 Nokogiri 嚴格解析，確認只產生文字節點且文字和輸入相同。
+If your local Ruby installation has Nokogiri, you can also run the compatibility test below. It wraps the escaped output in a root element, parses it strictly with Nokogiri, and verifies that it yields only a text node whose text matches the input.
 
 ```sh
 ruby tests/nokogiri.rb
 ```
 
-若使用與 RattleRuby 相同的 mise 環境，可執行 `mise exec ruby@3.4.13 -- ruby tests/nokogiri.rb`。
+If you use the same mise environment as RattleRuby, run `mise exec ruby@3.4.13 -- ruby tests/nokogiri.rb`.
 
-GitHub Actions 會在 x86-64 Linux 上取出同一份 Rattle 原始碼，下載並核對 [v0.4.0-preview](https://github.com/RattleNative/rattle/releases/tag/v0.4.0-preview) 的 Linux 編譯器發行檔，再執行 `./verify.sh`。該腳本會檢查證明、比對 `escape_text` 與 `.verdict`，並跑 Nokogiri 互通測試與突變測試。若發行檔缺失或校驗失敗，工作流程會直接失敗，不會改為略過證明。該預編譯器需要 x86-64-v3（AVX2）。
+GitHub Actions checks out the same Rattle source revision on x86-64 Linux, downloads and verifies the [v0.4.0-preview](https://github.com/RattleNative/rattle/releases/tag/v0.4.0-preview) Linux compiler release asset, and runs `./verify.sh`. That script checks the proofs, compares `escape_text` against `.verdict`, and runs the Nokogiri interoperability tests and mutation tests. If the release asset is missing or fails checksum verification, the workflow fails rather than skipping proofs. The prebuilt compiler requires x86-64-v3 (AVX2).
 
-## 函式庫介面
+## Library API
 
-在 Rattle 目標的 `deps` 加入 `//xml`。以下函式接受位元組切片或 Unicode 碼位。
+Add `//xml` to `deps` on your Rattle target. The functions below accept byte slices or Unicode code points.
 
-| 函式 | 用途 |
+| Function | Purpose |
 | --- | --- |
-| `xml::try_escape_text` | 先檢查整段原始文字。成功回傳 `Ok(Vec<u8>)`，否則回傳 `Err(usize)`，指出第一個錯誤位元組序列的起點。 |
-| `xml::invalid_offset` | 僅做驗證，合法時回傳 `None`。偏移量從 0 起算，單位為位元組。 |
-| `xml::is_xml_char` | 判斷 `u32` 是否符合 [XML 1.0 字元範圍](https://www.w3.org/TR/xml/#charsets)。 |
-| `xml::escape_text` | 直接轉義。呼叫端已確認輸入合法時，可以分段處理。 |
-| `xml::decode_char_ref` | 解碼一個完整的[十進位或十六進位字元參照](https://www.w3.org/TR/xml/#sec-references)，回傳 `Option<char>`。 |
-| `xml::decode_reference` | 另支援[五個預定義實體](https://www.w3.org/TR/xml/#sec-predefined-ent)，包含 `&amp;`、`&lt;`、`&gt;`、`&quot;` 和 `&apos;`。 |
+| `xml::try_escape_text` | Validates the entire raw text first. Returns `Ok(Vec<u8>)` on success, or `Err(usize)` with the starting byte offset of the first invalid byte sequence. |
+| `xml::invalid_offset` | Validates only; returns `None` when valid. Offsets are 0-based in bytes. |
+| `xml::is_xml_char` | Checks whether a `u32` falls within the [XML 1.0 character ranges](https://www.w3.org/TR/xml/#charsets). |
+| `xml::escape_text` | Escapes directly. Callers that have already validated the input can process it in chunks. |
+| `xml::decode_char_ref` | Decodes a single complete [decimal or hexadecimal character reference](https://www.w3.org/TR/xml/#sec-references), returning `Option<char>`. |
+| `xml::decode_reference` | Also supports the [five predefined entities](https://www.w3.org/TR/xml/#sec-predefined-ent): `&amp;`, `&lt;`, `&gt;`, `&quot;`, and `&apos;`. |
 
 ```rattle
-assert!(xml::invalid_offset("中文".as_bytes()).is_none());
-assert!(xml::invalid_offset("中文\x00".as_bytes()) == Some(6));
-assert!(xml::decode_reference(b"&#x4E2D;") == Some('中'));
+assert!(xml::invalid_offset("café".as_bytes()).is_none());
+assert!(xml::invalid_offset("café\x00".as_bytes()) == Some(5));
+assert!(xml::decode_reference(b"&#xE9;") == Some('é'));
 assert!(xml::decode_reference(b"&amp;") == Some('&'));
 assert!(xml::decode_reference(b"&nbsp;").is_none());
 ```
 
-驗證器會拒絕截斷的 UTF-8 序列。多段輸入應先組合完整字元再驗證。解碼器要求輸入恰好是一個帶分號的參照，遇到非法碼位、未知名稱或多餘內容時回傳 `None`。不讀取 DTD，不存取外部資源，也不做遞迴展開。
+The validator rejects truncated UTF-8 sequences. Multi-chunk input should be reassembled into complete characters before validation. The decoder requires the input to be exactly one semicolon-terminated reference, returning `None` on forbidden code points, unknown names, or extra data. It does not read DTDs, access external resources, or perform recursive expansion.
 
-### 逐個讀取標籤
+### Scanning Tags One at a Time
 
-`xml::split_tag` 從第一個位元組開始讀取一個[無屬性的 XML 標籤](https://www.w3.org/TR/xml/#sec-starttags)。成功時回傳種類、名稱和剩餘輸入。兩個切片都直接借用原始資料。用原輸入長度減去剩餘長度即為這次讀取的位元組數。
+`xml::split_tag` reads a single [attribute-free XML tag](https://www.w3.org/TR/xml/#sec-starttags) starting from byte 0. On success it returns the kind, name, and remaining input. Both slices borrow directly from the original input. Subtracting the remaining length from the original input length gives the number of bytes consumed.
 
 ```rattle
-let input = "<茶 /><水>".as_bytes();
+let input = b"<tea /><cup>";
 let Some((xml::TagKind::Empty, name, rest)) = xml::split_tag(input) else { panic!() };
-assert!(name == "茶".as_bytes());
-assert!(rest == "<水>".as_bytes());
+assert!(name == b"tea");
+assert!(rest == b"<cup>");
 assert!(input.len() - rest.len() == 7);
 ```
 
-| 輸入開頭 | 結果 |
+| Leading input | Result |
 | --- | --- |
-| `<茶>` | `TagKind::Start` |
-| `</茶 >` | `TagKind::End` |
-| `<茶/>` 或 `<茶 />` | `TagKind::Empty` |
-| `<茶`、`<1/>`、`<茶 id="1">` 或文字 | `None` |
+| `<tea>` | `TagKind::Start` |
+| `</tea >` | `TagKind::End` |
+| `<tea/>` or `<tea />` | `TagKind::Empty` |
+| `<tea`, `<1/>`, `<tea id="1">`, or text | `None` |
 
-`None` 同時涵蓋輸入不完整、格式錯誤和未支援的語法。掃描器只看當前標籤，不配對開始與結束標籤，也不驗證後面的資料。檢查整份文件時請用 `xml::is_document`。
+`None` covers incomplete input, malformed syntax, and unsupported constructs alike. The scanner inspects only the current tag; it does not match start and end tags or validate trailing data. Use `xml::is_document` to check a complete document.
 
-`xml::is_name_start` 和 `xml::is_name_char` 對應 [XML 1.0 名稱規則](https://www.w3.org/TR/xml/#sec-common-syn)。`xml::split_name` 回傳最長名稱和剩餘輸入，遇到無法解碼的 UTF-8 時停在該序列之前。若開頭沒有名稱，就回傳空名稱與原輸入。名稱允許冒號，目前未檢查命名空間。
+`xml::is_name_start` and `xml::is_name_char` follow the [XML 1.0 Name rules](https://www.w3.org/TR/xml/#sec-common-syn). `xml::split_name` returns the longest leading name and the remaining input, stopping before undecodable UTF-8. If the input does not begin with a name, it returns an empty name and the original input. Colons are allowed in names; namespaces are not currently checked.
 
-### 讀取帶屬性的標籤
+### Scanning Tags with Attributes
 
-`xml::split_tag_with_attributes` 同時支援有屬性與無屬性的標籤。它回傳標籤種類、借用的標籤名稱、依原始順序排列的屬性，以及借用的剩餘輸入。屬性型別 `xml::Attributes` 是 `Vec<(Vec<u8>, Vec<u8>)>`，每一對分別存放名稱和正規化後的值。
+`xml::split_tag_with_attributes` handles tags both with and without attributes. It returns the tag kind, borrowed tag name, attributes in source order, and borrowed remaining input. `xml::Attributes` is `Vec<(Vec<u8>, Vec<u8>)>`, where each pair stores the attribute name and its normalized value.
 
 ```rattle
-let input = "<茶 id='1' 產地=\"台灣 &amp; 日本\"/>尾".as_bytes();
+let input = "<tea id='1' origin=\"café &amp; bar\"/>tail".as_bytes();
 let Some((xml::TagKind::Empty, name, attrs, rest)) =
     xml::split_tag_with_attributes(input) else { panic!() };
-assert!(name == "茶".as_bytes() && rest == "尾".as_bytes());
+assert!(name == b"tea" && rest == b"tail");
 assert!(attrs.len() == 2);
 assert!(attrs[0].0.as_slice() == b"id" && attrs[0].1.as_slice() == b"1");
-assert!(attrs[1].0.as_slice() == "產地".as_bytes());
-assert!(attrs[1].1.as_slice() == "台灣 & 日本".as_bytes());
+assert!(attrs[1].0.as_slice() == b"origin");
+assert!(attrs[1].1.as_slice() == "café & bar".as_bytes());
 ```
 
-`xml::split_attribute` 從屬性名稱的第一個位元組開始讀取一組 `Name = AttValue`，回傳借用的名稱、正規化後的值與剩餘輸入。它接受單引號或雙引號，允許等號兩側有 XML 空白，讀到配對的引號就停止。屬性之間的空白與名稱重複問題由 `split_tag_with_attributes` 檢查。
+`xml::split_attribute` reads a single `Name = AttValue` starting at the first byte of the attribute name, returning the borrowed name, normalized value, and remaining input. It accepts single or double quotes, allows XML whitespace around `=`, and stops at the matching closing quote. Whitespace between attributes and duplicate attribute names are checked by `split_tag_with_attributes`.
 
-- 依照 [XML 1.0 屬性值正規化規則](https://www.w3.org/TR/xml/#AVNormalize)，在沒有 DTD 的情況下按 CDATA 屬性處理。原文中的 Tab、LF、CR 各轉成一個空格，CRLF 合併成一個空格。`&#9;`、`&#10;` 和 `&#13;` 則保留所指的字元。
-- 支援十進位、十六進位參照及五種預定義實體，只解碼一次。無效 UTF-8、XML 禁用字元、未轉義的 `<`、未知實體或缺少結尾引號都會被拒絕。
-- [開始標籤和空元素標籤](https://www.w3.org/TR/xml/#sec-starttags)中的每個屬性前都要有 XML 空白。結束標籤不能有屬性。名稱逐位元組比較，區分大小寫，尚未解析命名空間。逐一檢查先前的名稱，最壞情況下名稱比較次數隨屬性數量呈平方成長。
+- Follows [XML 1.0 attribute-value normalization](https://www.w3.org/TR/xml/#AVNormalize) for CDATA attributes when no DTD is present. Literal Tab, LF, and CR each become a single space, and CRLF collapses to a single space. `&#9;`, `&#10;`, and `&#13;` preserve their referenced characters.
+- Supports decimal and hexadecimal character references and the five predefined entities, decoded once. Invalid UTF-8, forbidden XML characters, unescaped `<`, unknown entities, or a missing closing quote are rejected.
+- Every attribute in a [start tag or empty-element tag](https://www.w3.org/TR/xml/#sec-starttags) must be preceded by XML whitespace. End tags cannot have attributes. Names are compared byte-for-byte, case-sensitively, without namespace resolution. Duplicate checking compares each name against previous names, so worst-case comparisons grow quadratically with the number of attributes.
 
-### 元素內容與文件檢查
+### Element Content and Document Validation
 
-`xml::split_content` 從輸入開頭讀取一段文字、一個 CDATA 區段或一則註解。成功時回傳種類、去掉分隔符號的內容和剩餘輸入。若輸入為空、以元素標籤開頭或內容不合法，回傳 `None`。
+`xml::split_content` reads a text segment, a CDATA section, or a comment from the start of the input. On success it returns the kind, delimiter-stripped content, and remaining input. Returns `None` if the input is empty, starts with an element tag, or contains invalid content.
 
-| 種類 | 讀取規則 |
+| Kind | Scanning rules |
 | --- | --- |
-| `ContentKind::Text` | 讀到下一個 `<` 或輸入結尾，解碼字元參照與五種預定義實體。拒絕原文中的 `]]>`。 |
-| `ContentKind::CData` | 從 `<![CDATA[` 讀到第一個 `]]>`，保留內部的 `<`、`&` 與參照拼法。 |
-| `ContentKind::Comment` | 從 `<!--` 開始，第一個 `--` 後必須緊接 `>`。不展開參照。 |
+| `ContentKind::Text` | Reads up to the next `<` or end of input, decoding character references and the five predefined entities. Rejects literal `]]>`. |
+| `ContentKind::CData` | Reads from `<![CDATA[` to the first `]]>`, preserving inner `<`, `&`, and literal reference spellings. |
+| `ContentKind::Comment` | Starts with `<!--`; the first `--` must be immediately followed by `>`. Does not expand references. |
 
-三種內容都檢查 UTF-8 和 XML 字元，依照 [XML 1.0 §2.11](https://www.w3.org/TR/xml/#sec-line-ends) 將原文中的 CRLF 或 CR 轉成 LF。文字中的 `&#13;` 仍解碼為 CR。[CDATA](https://www.w3.org/TR/xml/#sec-cdata-sect) 和[註解](https://www.w3.org/TR/xml/#sec-comments)裡的 `&#13;` 則保留原文。
+All three content kinds validate UTF-8 and XML characters and normalize literal CRLF or CR to LF per [XML 1.0 §2.11](https://www.w3.org/TR/xml/#sec-line-ends). `&#13;` in text still decodes to CR, whereas `&#13;` in [CDATA](https://www.w3.org/TR/xml/#sec-cdata-sect) and [comments](https://www.w3.org/TR/xml/#sec-comments) is kept verbatim.
 
 ```rattle
-let input = "茶 &amp; 水<![CDATA[&amp;]]></杯>".as_bytes();
+let input = b"tea &amp; water<![CDATA[&amp;]]></cup>";
 let Some((xml::ContentKind::Text, text, rest)) = xml::split_content(input) else { panic!() };
-assert!(text.as_slice() == "茶 & 水".as_bytes());
+assert!(text.as_slice() == b"tea & water");
 let Some((xml::ContentKind::CData, data, end)) = xml::split_content(rest) else { panic!() };
-assert!(data.as_slice() == b"&amp;" && end == "</杯>".as_bytes());
+assert!(data.as_slice() == b"&amp;" && end == b"</cup>");
 ```
 
-`xml::is_document` 檢查整份 UTF-8 輸入是否符合本專案支援的 XML 子集。文件須有且僅有一個根元素，起訖標籤名稱必須逐位元組配對。根元素前後允許 XML 空白、註解和處理指令。每次成功讀取都會消耗輸入，使用堆疊追蹤未關閉的元素，無須遞迴或建立 DOM。
+`xml::is_document` checks whether an entire UTF-8 input conforms to the supported XML subset. A document must have exactly one root element, and start/end tag names must match byte-for-byte. XML whitespace, comments, and processing instructions are allowed before and after the root element. Each successful step consumes input and tracks open elements on an explicit stack without recursion or building a DOM.
 
 ```rattle
-assert!(xml::is_document("<!--單據--><單 id='1'><茶/>水 &amp; 冰</單>".as_bytes()));
+assert!(xml::is_document(b"<!--order--><order id='1'><tea/>water &amp; ice</order>"));
 assert!(!xml::is_document(b"<a><b></a></b>"));
 assert!(!xml::is_document(b"<a/><b/>"));
 ```
 
-此介面只回傳布林值。遇到 DTD 會回傳 `false`。名稱允許冒號，但不解析命名空間或檢查前綴綁定。檢查時仍會配置屬性、內容和元素名稱所需的記憶體。
+This interface returns only a boolean. Documents containing a DTD return `false`. Colons are allowed in names, but namespaces are not resolved and prefix bindings are not checked. Checking still allocates memory for attributes, content, and element names.
 
-### 文件開頭與處理指令
+### Prolog and Processing Instructions
 
-輸入最前面可以有一個 UTF-8 BOM，緊接著可以有一份 [XML 宣告](https://www.w3.org/TR/xml/#sec-prolog-dtd)。宣告前不能有空白或註解。宣告必須從 `version="1.0"` 開始，接著可依序指定 `encoding` 和 `standalone`。編碼限 `UTF-8`，大小寫不限。`standalone` 限 `yes` 或 `no`。支援兩種引號與等號兩側的 XML 空白，宣告值不展開參照。
+The input may start with a UTF-8 BOM, immediately followed by an optional [XML declaration](https://www.w3.org/TR/xml/#sec-prolog-dtd). No whitespace or comments may precede the declaration. The declaration must start with `version="1.0"`, optionally followed in order by `encoding` and `standalone`. `encoding` is restricted to `UTF-8` (case-insensitive) and `standalone` to `yes` or `no`. Both quote styles and XML whitespace around `=` are supported; references are not expanded in declaration values.
 
-`xml::split_instruction` 從第一個位元組讀取一個[處理指令](https://www.w3.org/TR/xml/#sec-pi)，回傳目標名稱、資料與剩餘輸入。目標必須是 XML 名稱。剛好等於 `xml` 的所有大小寫組合都保留給宣告，`xml-stylesheet` 仍然合法。資料前的分隔空白會被移除，尾端空白保留。資料讀至第一個 `?>`，檢查 UTF-8 與 XML 字元並正規化換行，不展開參照，也不執行指令。
+`xml::split_instruction` reads a [processing instruction](https://www.w3.org/TR/xml/#sec-pi) from byte 0, returning the target name, data, and remaining input. The target must be an XML name. Exact `xml` in any case combination is reserved for the XML declaration; names like `xml-stylesheet` remain valid. Separating whitespace before the data is stripped, while trailing whitespace is preserved. Data is read up to the first `?>`, checked for UTF-8 and XML characters with line-ending normalization, and is neither entity-expanded nor executed.
 
 ```rattle
 let input = b"<?xml version='1.0' encoding='UTF-8'?><?go x?><r/>";
@@ -137,22 +135,22 @@ let Some((target, data, rest)) = xml::split_instruction(b"<?go  &amp; ?><r/>") e
 assert!(target == b"go" && data.as_slice() == b"&amp; " && rest == b"<r/>");
 ```
 
-### 文件錯誤位置
+### Document Error Offsets
 
-`xml::document_error_offset` 驗證整份文件，成功回傳 `None`。`xml::try_parse_dom` 同時建立 DOM，成功回傳 `Ok(nodes)`。失敗時前者回傳 `Some(i)`，後者回傳 `Err(i)`。兩者使用相同的解析步驟。
+`xml::document_error_offset` validates a complete document and returns `None` on success. `xml::try_parse_dom` builds the DOM at the same time and returns `Ok(nodes)` on success. On failure, they return `Some(i)` and `Err(i)` respectively, using the same parsing steps.
 
-`i` 從原始輸入的第 0 個位元組起算，包含 BOM 和宣告。它指向第一個無法解析的單位開頭，例如錯配的結束標籤、含錯誤參照的整段文字或不合法的宣告。若到結尾才發現缺少根元素或尚有未關閉的元素，`i` 等於輸入的位元組長度。
+`i` is a 0-based byte offset from the start of the original input, including any BOM and XML declaration. It points to the start of the first unparseable unit, such as a mismatched end tag, a text segment containing an invalid reference, or a malformed declaration. If a missing root element or unclosed element is only detected at end of input, `i` equals the input byte length.
 
 ```rattle
-assert!(xml::document_error_offset("<茶>水</冰>".as_bytes()) == Some(8));
+assert!(xml::document_error_offset(b"<tea>water</ice>") == Some(10));
 assert!(xml::document_error_offset(b"<a>text &missing;</a>") == Some(3));
 let Err(i) = xml::try_parse_dom(b"<a>") else { panic!() };
 assert!(i == 3);
 ```
 
-### 建立 DOM
+### Building a DOM
 
-`xml::parse_dom` 和 `xml::is_document` 使用同一套文件規則。解析整份文件成功才回傳 `Some(nodes)`，失敗時回傳 `None`，不會提供部分結果。
+`xml::parse_dom` uses the same document rules as `xml::is_document`. It returns `Some(nodes)` only when the entire document parses successfully, and `None` on failure without returning partial results.
 
 ```rattle
 let Some(nodes) = xml::parse_dom(b"<r><a/>text</r>") else { panic!() };
@@ -161,18 +159,18 @@ assert!(nodes[1].1 == Some(0) && nodes[2].1 == Some(0));
 assert!(nodes[2].2.as_slice() == b"text");
 ```
 
-`xml::Nodes` 按文件出現順序保存節點，每筆為 `(NodeKind, Option<usize>, Vec<u8>, Attributes)`。
+`xml::Nodes` stores nodes in document order, each as `(NodeKind, Option<usize>, Vec<u8>, Attributes)`.
 
-- `Element` 的資料是元素名稱，屬性依輸入順序保存。`TextNode`、`CDataNode`、`CommentNode` 的資料是內容，屬性清單為空。
-- `NodeKind::ProcessingInstruction(target)` 持有目標名稱，資料欄存放指令內容，屬性清單為空。因為目標使用 `Vec<u8>`，`NodeKind` 不再實作 `Copy`。可用 `&nodes[i].0` 借用目標。
-- 父元素索引從 0 起算。根元素、根外註解與根外處理指令的父節點是文件，以 `None` 表示。文件本身、BOM、XML 宣告、根外空白和結束標籤不佔用索引。
-- 解析器會保留所有節點。只需判斷文件是否有效時可用 `xml::is_document` 節省記憶體。
+- For `Element`, the payload is the element name and attributes are stored in input order. For `TextNode`, `CDataNode`, and `CommentNode`, the payload is the content and the attribute list is empty.
+- `NodeKind::ProcessingInstruction(target)` owns the target name, stores the instruction content in the payload field, and has an empty attribute list. Because the target uses `Vec<u8>`, `NodeKind` does not implement `Copy`; borrow it with `&nodes[i].0`.
+- Parent indices are 0-based. The root element and any top-level comments or processing instructions have the document as parent, represented by `None`. The document itself, BOM, XML declaration, outside-root whitespace, and end tags do not occupy indices.
+- The parser retains all nodes. Use `xml::is_document` to save memory when you only need to validate a document.
 
-### 在 Rattle 查詢元素
+### Querying Elements in Rattle
 
-`xml::select(&nodes, context, &steps)` 接受 `parse_dom` 建立的節點、起點和一系列 `xml::QueryStep`，依文件順序回傳不重複的元素索引。`None` 從文件開始，`Some(i)` 從第 i 個節點下方開始。空路徑不會選取任何節點。
+`xml::select(&nodes, context, &steps)` takes nodes produced by `parse_dom`, a starting context, and a slice of `xml::QueryStep`, returning deduplicated element indices in document order. `None` starts at the document; `Some(i)` starts below node `i`. An empty path selects no nodes.
 
-每一步使用 `(deep, name, filters)`。`deep` 為 `true` 時搜尋所有後代，`false` 時只搜尋直接子元素。空名稱代表萬用字元。每一個篩選條件都必須成立，條件格式為 `(屬性名, AttrOp, 比對值)`。`Present` 只要求有該屬性，`Equal` 比對完整值，`Word` 在以 XML 空白分隔的詞中尋找完整相符的詞。
+Each step has the form `(deep, name, filters)`. When `deep` is `true`, it searches all descendants; when `false`, only direct children. An empty name acts as a wildcard. Every filter must hold, where each filter is `(attr_name, AttrOp, value)`. `Present` requires the attribute to exist, `Equal` matches the full value, and `Word` looks for a complete match among XML-whitespace-delimited words.
 
 ```rattle
 let Some(rows) = xml::parse_dom(b"<r><a class='red hot'/><a class='redder'/></r>") else { panic!() };
@@ -183,119 +181,119 @@ let hits = xml::select(&rows, None, &steps);
 assert!(hits.len() == 1 && hits[0] == 1);
 ```
 
-每一步按順序掃描全部節點一次，利用父索引判斷搜尋範圍。即使多個祖先符合前一步，同一個後代仍只會出現一次。暫存空間隨節點數線性成長。比對屬性的額外成本取決於條件數、屬性數量及字串長度。
+Each step scans all nodes once in order, using parent indices to determine scope. Even when multiple ancestors match the previous step, a descendant appears at most once. Scratch space scales linearly with node count. Attribute matching adds cost proportional to the number of filters, attribute count, and string lengths.
 
-## 在 RattleRuby 讀取 XML
+## Reading XML in RattleRuby
 
-這是選用功能。需要同層 Rattle 專案中的 `rattle/examples/rattleruby` 原始碼，前述公開版本 `7c0765227` 尚未包含它。[建置腳本](build-rattleruby.py)在暫存副本加入 [VM 介面](integration/rattle_xml.rt)，將 `//xml` 直接連結到 `build/rattleruby-xml`。原本的 RattleRuby 原始碼和執行檔不會改動。
+This feature is optional. It requires the `rattle/examples/rattleruby` sources in the sibling Rattle checkout, which are not yet included in the public revision `7c0765227` noted above. The [build script](build-rattleruby.py) patches a temporary copy with the [VM bridge](integration/rattle_xml.rt) and links `//xml` directly into `build/rattleruby-xml`. The original RattleRuby sources and binary are left untouched.
 
 ```sh
-# 只建置可執行檔時用 ./build-rattleruby.py
-# 建置並用已安裝 Nokogiri 的 CRuby 做比對
+# Build the binary only with ./build-rattleruby.py
+# Build and compare against CRuby with Nokogiri installed
 mise exec ruby@3.4.13 -- ./check-dom.sh
 ./build/rattleruby-xml -I "$PWD/compat/lib" <<'RB'
 require "rattle_xml"
-doc = Nokogiri.XML("<茶 id='1'>水<b>冰</b><!--略--></茶>")
+doc = Nokogiri.XML("<tea id='1'>water<b>ice</b><!--skip--></tea>")
 puts doc.root["id"]
 puts doc.root.text
 RB
 ```
 
-範例依序輸出 `1` 和 `水冰`。用 `require "rattle_xml"` 或 `-r rattle_xml` 啟用[唯讀介面](compat/lib/rattle_xml.rb)。只載入 `nokogiri` 時，仍沿用下方 Rails 載入相容層的行為。
+The example prints `1` and `waterice`. Enable the [read-only API](compat/lib/rattle_xml.rb) with `require "rattle_xml"` or `-r rattle_xml`. Requiring only `nokogiri` retains the Rails load-shim behavior described below.
 
-- `RattleXML.parse`、`Nokogiri.XML`、`Nokogiri::XML.parse` 和 `Nokogiri::XML::Document.parse` 都只接受一個 UTF-8 字串。格式錯誤或超出支援範圍會拋出 `Nokogiri::XML::SyntaxError`，訊息包含上述錯誤位元組位置。不提供錯誤修復、額外參數或設定區塊。
-- 可讀取 `root`、`parent`、`document`、`children`、`element_children`、`name`、`type`、`keys` 和 `node["id"]`。`children` 是凍結的 Ruby 陣列，沒有 Nokogiri `NodeSet` 的查詢功能。
-- 元素和文件的 `text` 與 `content` 依序串接後代文字與 CDATA，略過註解與處理指令。處理指令節點支援 `processing_instruction?`、`name` 和 `content`。尚無序列化、片段解析或 HTML 清理。
+- `RattleXML.parse`, `Nokogiri.XML`, `Nokogiri::XML.parse`, and `Nokogiri::XML::Document.parse` each accept a single UTF-8 string. Malformed input or unsupported constructs raise `Nokogiri::XML::SyntaxError` whose message includes the byte error offset described above. Error recovery, extra arguments, and configuration blocks are not supported.
+- Supported accessors include `root`, `parent`, `document`, `children`, `element_children`, `name`, `type`, `keys`, and `node["id"]`. `children` is a frozen Ruby `Array` and does not provide Nokogiri `NodeSet` query methods.
+- `text` and `content` on elements and documents concatenate descendant text and CDATA nodes in order, skipping comments and processing instructions. Processing instruction nodes support `processing_instruction?`, `name`, and `content`. Serialization, fragment parsing, and HTML sanitization are not yet available.
 
-### 使用 CSS 與 XPath 子集
+### Using the CSS and XPath Subset
 
 ```ruby
 require "rattle_xml"
-doc = Nokogiri.XML("<menu><tea id='1' class='hot'>紅茶</tea><tea id='2'>綠茶</tea></menu>")
+doc = Nokogiri.XML("<menu><tea id='1' class='hot'>black tea</tea><tea id='2'>green tea</tea></menu>")
 puts doc.css("menu > tea").map { |tea| tea["id"] }.join(",")  # 1,2
-puts doc.at_css("tea.hot").text                              # 紅茶
+puts doc.at_css("tea.hot").text                              # black tea
 puts doc.root.xpath("./tea[@id]").size                       # 2
-puts doc.at_xpath("//tea[@id='2']").text                     # 綠茶
+puts doc.at_xpath("//tea[@id='2']").text                     # green tea
 ```
 
-| 查詢 | 支援的寫法 |
+| Query | Supported syntax |
 | --- | --- |
-| CSS | `tea`、`*`、`#one`、`.hot`、`tea.hot[lang='zh']`、`[id]`、`menu tea`、`menu > tea` |
-| XPath | `/menu/tea`、`//tea`、`tea`、`./tea`、`.//tea`、`*`、`tea[@id]`、`tea[@id="2"]` |
+| CSS | `tea`, `*`, `#one`, `.hot`, `tea.hot[lang='en']`, `[id]`, `menu tea`, `menu > tea` |
+| XPath | `/menu/tea`, `//tea`, `tea`, `./tea`, `.//tea`, `*`, `tea[@id]`, `tea[@id="2"]` |
 
-`css` 從目前節點下方找後代。XPath 的 `/` 和 `//` 從文件開始，`./`、`.//` 和不帶前綴的路徑從目前節點開始。名稱與屬性值區分大小寫。屬性值比對的是解析後的字串。查詢只適用於不使用命名空間的 XML，無法解析前綴或套用預設命名空間。
+`css` searches descendants below the current node. XPath `/` and `//` start at the document, while `./`, `.//`, and unprefixed paths start at the current node. Names and attribute values are case-sensitive. Attribute filters match parsed values. Queries apply only to XML without namespaces; prefixes cannot be resolved and default namespaces are not applied.
 
-`css` 和 `xpath` 回傳唯讀 `Nokogiri::XML::NodeSet`，可用 `each`、`map`、`[]`、`size`、`first`、`last`、`empty?` 和 `text`。`at_css` 和 `at_xpath` 回傳第一個符合的原始節點，找不到時回傳 `nil`。每次查詢會從已解析的資料複製元素名稱和屬性供核心比對。即使只取第一筆，目前仍會計算整份結果。
+`css` and `xpath` return a read-only `Nokogiri::XML::NodeSet` supporting `each`, `map`, `[]`, `size`, `first`, `last`, `empty?`, and `text`. `at_css` and `at_xpath` return the first matching original node, or `nil` if none matches. Each query copies element names and attributes from parsed data for the core engine to match, and currently computes the full result even when only the first match is requested.
 
-每次限傳一個字串。尚未支援 CSS 群組、跳脫、虛擬類別、XPath 位置條件、函式、聯集與回傳屬性節點。無法解析的查詢會拋出 `Nokogiri::CSS::SyntaxError` 或 `Nokogiri::XML::XPath::SyntaxError`，不會執行已讀取的部分路徑。
+Only a single query string is accepted per call. CSS selector groups, escapes, and pseudo-classes, as well as XPath positional predicates, functions, unions, and returning attribute nodes, are not yet supported. Unparseable queries raise `Nokogiri::CSS::SyntaxError` or `Nokogiri::XML::XPath::SyntaxError` without executing any partial path.
 
-[驗收腳本](tests/dom/check.rb)在 CRuby／Nokogiri 和 RattleRuby 上執行同一份程式，比對 5 份文件的 35 個節點，另比對 [58 組查詢](tests/dom/query.rb)、第一筆結果及節點身分。256 層巢狀元素測試涵蓋文字讀取和重疊祖先。RattleRuby 還會測試 15 個錯誤位置、26 個拒絕查詢、未支援的操作和節點凍結。這組測試獨立於 `./verify.sh`。AnTT 證明涵蓋 Rattle XML 核心，CSS 和 XPath 字串編譯、VM 轉換與 Ruby 介面目前由測試檢查。
+The [acceptance script](tests/dom/check.rb) runs the same program on CRuby/Nokogiri and RattleRuby, comparing 35 nodes across 5 documents as well as [58 queries](tests/dom/query.rb), first-match results, and node identity. A 256-level nested element test covers text extraction and overlapping ancestors. RattleRuby also tests 15 error offsets, 26 rejected queries, unsupported operations, and node freezing. This suite is separate from `./verify.sh`. AnTT proofs cover the Rattle XML core; CSS and XPath string compilation, VM bridging, and the Ruby layer are currently verified by tests.
 
-## 形式化驗證與測試
+## Formal Verification and Testing
 
 ```sh
-# 需要相同版本的 Rattle 原始碼與編譯器，以及安裝了 Nokogiri 的 Ruby
+# Requires matching Rattle sources and compiler, plus Ruby with Nokogiri installed
 ./verify.sh
-# 使用 mise 時也可以執行
+# Or when using mise
 mise exec ruby@3.4.13 -- ./verify.sh
 ```
 
-[驗證腳本](verify.sh)執行 Rattle 的證明檢查與單元測試，並逐位元組比對測試使用的 CLI 和 Rattle 產生的 `.verdict`。下列性質適用於任意輸入位元組串，證明以 Rattle [信任模型](https://github.com/RattleNative/rattle/blob/7c0765227a32f948c446ee9b950e872c74937faf/rattle/docs/THREAT_MODEL.md)為前提。
+The [verification script](verify.sh) runs Rattle proof checking and unit tests, and compares the tested CLI byte-for-byte against the `.verdict` produced by Rattle. The properties below hold for arbitrary input byte sequences under Rattle's [threat model](https://github.com/RattleNative/rattle/blob/7c0765227a32f948c446ee9b950e872c74937faf/rattle/docs/THREAT_MODEL.md).
 
-| 範圍 | 已證明的性質 |
+| Area | Proven properties |
 | --- | --- |
-| [核心函式](xml/src/lib.rt) | 所有非測試函式均標記 `#[total]`，輸出符合 AnTT 規格。 |
-| [輸入驗證](xml/proofs/Lib.antt) | 錯誤位置之前的位元組形成合法字串，從該位置開始無法讀出合法 XML 字元。檢查成功時，原文和轉義輸出都符合 XML 字元規則。 |
-| [參照解碼](xml/specs/Lib.antt) | 數值累積不溢位，結果符合參照規格。[來回驗證](xml/proofs/Properties.antt)涵蓋轉義器會產生的每一種參照。 |
-| [名稱與標籤](xml/proofs/Names.antt) | 名稱與剩餘資料可拼回輸入，下一個字元無法再接到名稱上。名稱切分和標籤結果各自唯一。每次成功讀取標籤後，剩餘位元組數嚴格減少。 |
-| [屬性解析](xml/proofs/Attributes.antt) | 成功回傳的屬性名稱兩兩不同。屬性值符合正規化規格，成功讀取屬性或標籤時，剩餘位元組數嚴格減少。 |
-| [文件結構](xml/proofs/Document.antt) | 每一步消耗輸入。只有和最內層元素同名的結束標籤能移除該名稱，錯配會失敗。到達輸入結尾時必須已讀到根元素且堆疊為空。 |
-| [DOM 建立](xml/proofs/Dom.antt) | 回傳節點時文件必須通過檢查，節點序列符合各步驟的輸出規格。回傳 `None` 時文件規格判定為拒絕。 |
-| [父節點索引](xml/proofs/Parents.antt) | 每個存在的父索引都指向先前的元素節點。沿父索引回溯時索引嚴格遞減，不會形成循環。 |
-| [文件錯誤位置](xml/proofs/Dom.antt) | 失敗位置在輸入長度範圍內。到達該位置之前的每一步都成功，當前步驟被拒絕或在結尾缺少完整根元素。 |
-| [結果唯一性](xml/proofs/Determinism.antt) | 對同一輸入，單一屬性、屬性清單、標籤、內容、處理指令與文件規格都至多允許一個結果。拒絕文件時，錯誤位置也唯一。 |
-| [元素查詢](xml/proofs/Query.antt) | 對每條已編譯路徑，索引出現在結果中若且唯若對應節點符合 [AnTT 路徑求值規格](xml/specs/Lib.antt)。所有結果都是範圍內的元素索引，且嚴格遞增。 |
-| [分段與長度](xml/specs/Lib.antt) | 任意切分後再串接等於一次轉義。長度為 n 的輸入，輸出介於 n 和 5n 位元組。 |
-| [語法與可逆性](xml/proofs/Properties.antt) | 輸出不含原始小於號、大於號或 CR，每個 `&` 都開始一個完整的指定參照。規格中的左逆函式能還原原文，因此不同輸入不會得到相同輸出。 |
-| [CLI 系統呼叫](cli/specs/Lib.antt) | 寫出的資料是已讀資料轉義後的前綴，最多還有 40,960 位元組待寫。退出碼 0 表示讀至 EOF 且完整輸出，退出碼 1 對應讀寫失敗，包含成功但寫入 0 位元組。 |
-| [CLI 證明](cli/proofs/Lib.antt) | 包含短寫入、寫入 0 位元組與錯誤處理。[入口合約檢查](cli/proofs/Guarantee.antt)固定 `main` 的保證。 |
+| [Core functions](xml/src/lib.rt) | All non-test functions are marked `#[total]` and match their AnTT specifications. |
+| [Input validation](xml/proofs/Lib.antt) | Bytes before the error offset form a valid string, and no valid XML character can be read starting at that offset. When validation succeeds, both raw input and escaped output satisfy XML character rules. |
+| [Reference decoding](xml/specs/Lib.antt) | Numeric accumulation does not overflow and results match the reference specification. [Round-trip proofs](xml/proofs/Properties.antt) cover every reference the escaper can emit. |
+| [Names and tags](xml/proofs/Names.antt) | The scanned name and remainder reassemble to the original input, and the next character cannot extend the name. Name splitting and tag results are each unique. Every successful tag scan strictly reduces remaining byte length. |
+| [Attribute parsing](xml/proofs/Attributes.antt) | Returned attribute names are pairwise distinct. Values satisfy the normalization specification, and every successful attribute or tag scan strictly reduces remaining byte length. |
+| [Document structure](xml/proofs/Document.antt) | Every step consumes input. Only an end tag matching the innermost open element pops that name; mismatches fail. Reaching end of input requires a root element to have been seen and an empty stack. |
+| [DOM construction](xml/proofs/Dom.antt) | Returning nodes implies the document passes validation and the node sequence matches each step's output specification. Returning `None` implies the document specification rejects the input. |
+| [Parent indices](xml/proofs/Parents.antt) | Every present parent index points to an earlier element node. Walking parent links strictly decreases indices, ruling out cycles. |
+| [Document error offsets](xml/proofs/Dom.antt) | Failure offsets are within the input length. Every step before the offset succeeds, and the step at the offset is rejected or end of input lacks a complete root element. |
+| [Result determinism](xml/proofs/Determinism.antt) | For any given input, the single-attribute, attribute-list, tag, content, processing-instruction, and document specifications each allow at most one result. Rejected documents also have a unique error offset. |
+| [Element queries](xml/proofs/Query.antt) | For every compiled path, an index appears in the result if and only if its node satisfies the [AnTT path evaluation specification](xml/specs/Lib.antt). All results are in-bounds element indices in strictly ascending order. |
+| [Chunking and length](xml/specs/Lib.antt) | Escaping arbitrary splits and concatenating equals escaping once. For input length `n`, output length is between `n` and `5n` bytes. |
+| [Syntax and invertibility](xml/proofs/Properties.antt) | Output contains no raw `<`, `>`, or CR, and every `&` starts a complete specified reference. A left inverse in the specification recovers the original input, so distinct inputs never produce identical output. |
+| [CLI syscalls](cli/specs/Lib.antt) | Bytes written are a prefix of the escaped bytes read so far, with at most 40,960 bytes pending. Exit code 0 means EOF was reached and all output flushed; exit code 1 corresponds to a read or write failure, including a successful zero-byte write. |
+| [CLI proofs](cli/proofs/Lib.antt) | Covers short writes, zero-byte writes, and error handling. The [entrypoint contract check](cli/proofs/Guarantee.antt) pins `main`'s guarantee. |
 
-CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排除資源耗盡。規格中的還原函式只用於證明，外部解析器與 Ruby 程式不在 AnTT 證明範圍內。
+The CLI may block waiting for input. The proofs do not promise runtime bounds, memory usage, or freedom from resource exhaustion. The inverse function in the specification is used only for proofs; external parsers and Ruby code are outside the AnTT proof boundary.
 
-| 測試 | 覆蓋範圍 |
+| Test suite | Coverage |
 | --- | --- |
-| [Rattle 單元測試](xml/src/tests.rt) | 49 個案例，涵蓋 UTF-8 錯誤、首錯位置、實體、屬性、混合內容、宣告、處理指令、文件結構、DOM 與查詢，包含 4,096 層巢狀元素。遍歷 1,114,112 個 Unicode 碼位，逐一測試名稱規則和十進位、十六進位參照。 |
-| [串流測試](tests/stream.py) | 所有 65,536 種位元組配對、8 KiB 和 16 KiB 邊界、讀取目錄與寫入 `/dev/full` 的失敗路徑。 |
-| [Nokogiri 互通測試](tests/nokogiri.rb) | 6 個範例和 XML 1.0 允許的全部 1,112,033 個字元值，分批嚴格解析並逐一比對文字。 |
-| [標籤互通測試](tests/tags.rb) | 用 Nokogiri Reader 讀取 16 份文件，逐一比對 50 個標籤事件的種類、名稱和順序、19 組屬性的名稱與值，確認讀完整份輸入。另比對 8 份格式錯誤文件的拒絕結果。 |
-| [內容與文件互通測試](tests/tags.rb) | 與 Nokogiri DOM 比對 12 個內容節點。以兩套各 8 種符號（含空字串）組合 8,192 組長度為 4 的序列，逐組比對 `is_document`、`document_error_offset`、`parse_dom` 與 Nokogiri 嚴格模式的接受或拒絕結果。Nokogiri 1.19.7 的 Reader 對 CDATA 保留原始 CRLF，故此處用 DOM 檢查換行。 |
-| [查詢互通測試](tests/tags.rb) | 用 4 個起點和兩步路徑組合成 144 個案例，逐筆比對 Nokogiri XPath 的完整結果與順序。無須安裝 RattleRuby。 |
-| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。另改壞名稱上限、首字元狀態、空白判定與兩種標籤的辨識。屬性測試涵蓋空白替換、CRLF、引號、等號與兩種名稱比較錯誤。另含 7 項內容和文件錯誤，以及 4 項 DOM 錯誤（父索引、遺漏屬性、CDATA 種類、遺漏父節點）。另測 8 項 BOM、宣告、處理指令和錯誤位置的變更。新增 8 項查詢錯誤，涵蓋索引、屬性、起點與搜尋範圍。46 項都必須在指定位置被拒絕。 |
+| [Rattle unit tests](xml/src/tests.rt) | 49 cases covering UTF-8 errors, first error offsets, entities, attributes, mixed content, declarations, processing instructions, document structure, DOM, and queries, including 4,096-level nested elements. Walks all 1,114,112 Unicode code points to test name rules and decimal/hexadecimal references. |
+| [Streaming tests](tests/stream.py) | All 65,536 byte pairs, 8 KiB and 16 KiB boundaries, plus failure paths for reading a directory and writing to `/dev/full`. |
+| [Nokogiri interop tests](tests/nokogiri.rb) | 6 examples and all 1,112,033 XML 1.0 valid character values, strictly parsed in batches and compared verbatim. |
+| [Tag interop tests](tests/tags.rb) | Reads 16 documents with Nokogiri Reader, comparing 50 tag events for kind, name, and order, plus 19 attribute names and values, confirming full input consumption. Also checks rejection of 8 malformed documents. |
+| [Content and document interop tests](tests/tags.rb) | Compares 12 content nodes against Nokogiri DOM. Combines two sets of 8 tokens (including empty string) into 8,192 sequences of length 4, comparing `is_document`, `document_error_offset`, and `parse_dom` against Nokogiri strict mode acceptance/rejection. Because Nokogiri 1.19.7's Reader preserves raw CRLF in CDATA, DOM mode is used here to check line endings. |
+| [Query interop tests](tests/tags.rb) | Combines 4 contexts and two-step paths into 144 cases, comparing complete results and order against Nokogiri XPath. Does not require RattleRuby. |
+| [Proof mutation tests](tests/mutations.py) | Mutates character ranges, offsets, escaping outputs, reference carry, entity substitution, escape table, exit codes, and left inverse in a temporary package. Also breaks name bounds, start-character state, whitespace checks, and both tag recognizers. Attribute mutations cover whitespace replacement, CRLF, quotes, `=`, and two name-comparison bugs. Includes 7 content/document mutations, 4 DOM mutations (parent index, dropped attribute, CDATA kind, missing parent), 8 BOM/declaration/PI/error-offset mutations, and 8 query mutations covering indices, attributes, context, and search scope. All 46 mutations must fail at their designated locations. |
 
-## 轉義規則
+## Escaping Rules
 
-依 [XML 1.0 §2.4](https://www.w3.org/TR/xml/#syntax) 和 [§2.11](https://www.w3.org/TR/xml/#sec-line-ends) 處理元素內的原始文字。
+Handles raw text inside elements per [XML 1.0 §2.4](https://www.w3.org/TR/xml/#syntax) and [§2.11](https://www.w3.org/TR/xml/#sec-line-ends).
 
-| 輸入 | 輸出 | 用途 |
+| Input | Output | Purpose |
 | --- | --- | --- |
-| `&` | `&amp;` | 保留字面值，即使輸入是 `&amp;` |
-| `<` | `&lt;` | 保留小於符號 |
-| `>` | `&gt;` | 防止形成 `]]>` |
-| CR | `&#13;` | 保留 XML 讀取時會被正規化的換行字元 |
+| `&` | `&amp;` | Preserves literal ampersands, even for input like `&amp;` |
+| `<` | `&lt;` | Preserves literal less-than signs |
+| `>` | `&gt;` | Prevents forming `]]>` |
+| CR | `&#13;` | Preserves carriage returns that XML parsers otherwise normalize |
 
-其餘位元組原樣保留，包含引號、LF 及 UTF-8 多位元組字元。`escape_text` 和同名 CLI 由呼叫者確保輸入合法。需要檢查時請用 `try_escape_text`。兩種轉義介面都不適用於屬性值、CDATA 區段或 HTML 清理。
+All other bytes are preserved verbatim, including quotes, LF, and multi-byte UTF-8 characters. Callers of `escape_text` and the CLI must ensure the input is valid; use `try_escape_text` when validation is needed. Neither escaping interface is intended for attribute values, CDATA sections, or HTML sanitization.
 
-[程式與合約](xml/src/lib.rt)規定輸出必須等於 [AnTT 規格](xml/specs/Lib.antt)所定義的位元組序列。[迴圈不變量](xml/proofs/Invariants.antt)將已寫出的前綴和剩餘輸入的轉義結果連接起來。[分段性質](xml/specs/Lib.antt)證明在任意位元組位置切分輸入，兩段各自轉義再串接的結果都和一次處理相同。命令列的輸入輸出與 Nokogiri 的解析行為由測試檢查。
+The [implementation and contracts](xml/src/lib.rt) require the output to equal the byte sequence defined by the [AnTT specification](xml/specs/Lib.antt). The [loop invariant](xml/proofs/Invariants.antt) connects the emitted prefix with the escaped remaining input. The [chunking property](xml/specs/Lib.antt) proves that splitting input at any byte boundary, escaping each half, and concatenating the outputs equals escaping the whole input at once. CLI I/O and Nokogiri parsing behavior are verified by tests.
 
-## 在 RattleRuby 載入 Rails 文字助手
+## Loading Rails Text Helpers in RattleRuby
 
-執行 RattleRuby 時將 `-I /path/to/rattle-xml/compat/lib` 放在 gems 的載入路徑之前。這個目錄只供 RattleRuby 選用，CRuby 測試仍使用原版 Nokogiri。無須修改 Rails、Loofah 或其他已安裝的 gems。
+When running RattleRuby, place `-I /path/to/rattle-xml/compat/lib` ahead of gem load paths. This directory is opt-in for RattleRuby only; CRuby tests continue to use upstream Nokogiri. No changes to Rails, Loofah, or other installed gems are needed.
 
-`compat/lib/nokogiri.rb` 用 Ruby 定義 Loofah 載入時要繼承的文件與片段類別，並回報沒有 Gumbo 和 libxml2。Rails 驗收使用 `rattleruby.openssl`，沒有載入 `rattle_xml`。這一層沒有 AnTT 證明。**不可依賴它清理 HTML**。需要解析非空文件時，`sanitize`、`strip_tags`、`strip_links` 和預設的 `simple_format` 會拋出 `NotImplementedError`。
+`compat/lib/nokogiri.rb` defines in Ruby the document and fragment classes that Loofah subclasses on load, and reports that Gumbo and libxml2 are unavailable. Rails acceptance tests use `rattleruby.openssl` without loading `rattle_xml`. This layer has no AnTT proofs. **Do not rely on it for HTML sanitization.** When non-empty input needs parsing, `sanitize`, `strip_tags`, `strip_links`, and default `simple_format` raise `NotImplementedError`.
 
-### 重跑驗收
+### Re-running Acceptance Tests
 
-此選用測試依賴尚未包含在上述公開 Rattle 版本的 `rattle/examples/rattleruby`。需要旁邊的 RattleRuby 原始碼（含 `rails/activated_gems.rb` 和 `rails/routed_json.rb`）、已建置的 `rattleruby.openssl` 和 RattleRuby 的 Rails 測試用 gems。本機使用 CRuby 3.4.13、Rails 8.1.4.1、Loofah 2.25.3、rails-html-sanitizer 1.7.2 和 Nokogiri 1.19.7。可用 `RAILS_RUBY` 和 `RATTLERUBY` 指定執行檔。
+This optional test depends on `rattle/examples/rattleruby`, which is not yet included in the public Rattle revision mentioned above. It requires the sibling RattleRuby sources (including `rails/activated_gems.rb` and `rails/routed_json.rb`), a built `rattleruby.openssl`, and RattleRuby's Rails test gems. Local testing used CRuby 3.4.13, Rails 8.1.4.1, Loofah 2.25.3, rails-html-sanitizer 1.7.2, and Nokogiri 1.19.7. Override executables with `RAILS_RUBY` and `RATTLERUBY`.
 
 ```sh
 (cd ../rattle/rattle && build/bazel build //examples/rattleruby:rattleruby.openssl)
@@ -303,27 +301,27 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 ./check-rails.sh --require-full-boot
 ```
 
-[驗收腳本](tests/rails/check.rb)在暫存目錄以同一份 RattleRuby 執行檔進行對照測試，兩組的載入差異是加入 `compat/lib`。參考結果由 CRuby 執行原版 gems 取得。測試沿用 RattleRuby 的其他相容層與單執行緒 Map 預載修正。
+The [acceptance script](tests/rails/check.rb) runs a controlled comparison in a temporary directory with the same RattleRuby binary, differing only in whether `compat/lib` is added. Reference output is produced by CRuby running the upstream gems. The tests reuse RattleRuby's other compatibility shims and single-threaded Map preload fix.
 
-| 案例 | 未加入 | 加入後 |
+| Case | Without `compat/lib` | With `compat/lib` |
 | --- | --- | --- |
-| [TextApp](tests/rails/text_app.rb) | 載入 TextHelper 時缺少原生擴充 | 55 個初始化工作全部完成，輸出逐行符合 CRuby |
-| RattleRuby 的 `rails/app.rb` | 完成 110/116，缺少 `nokogiri/nokogiri` | 完成 116/116，所有初始化紀錄符合 CRuby，之後停在 SQLite 載入 |
+| [TextApp](tests/rails/text_app.rb) | Missing native extension when loading `TextHelper` | All 55 initializers complete; output matches CRuby line-for-line |
+| RattleRuby's `rails/app.rb` | Completes 110/116; missing `nokogiri/nokogiri` | Completes 116/116; all initializer logs match CRuby, then stops on SQLite load |
 
-TextApp 使用原版 Action View 的文字助手，直接呼叫應用註冊的 Rack endpoint，檢查 200 與 404 回應。這個測試不經過 Rails 路由、中介層或資料庫。另有 [10 個拒絕測試](tests/rails/reject.rb)，逐一確認未支援的呼叫會拋出預期的例外。
+TextApp uses upstream Action View text helpers and invokes the application's registered Rack endpoint directly, checking 200 and 404 responses. This test does not go through Rails routing, middleware, or a database. An additional [10 rejection tests](tests/rails/reject.rb) confirm each unsupported call raises the expected exception.
 
-一般模式要求 ProbeApp 的 116 個初始化工作逐行符合 CRuby，並另外執行 RattleRuby 的 `rails/routed_json.rb`。這個應用經過 Rails 路由和控制器，三次請求的狀態碼依序為 200、404、200，回應內容也必須相同。此路由測試不使用資料庫。
+Default mode requires ProbeApp's 116 initializers to match CRuby line-for-line, and also runs RattleRuby's `rails/routed_json.rb`. That app exercises Rails routing and controllers; three requests must return 200, 404, and 200 with identical response bodies. This routing test does not use a database.
 
-目前 ProbeApp 在初始化完成後無法啟用 sqlite3 gem。驗收腳本另外記錄 CRuby 啟用的 gem 版本，使用 RattleRuby 的 `rails/activated_gems.rb` 重跑，確認已通過版本檢查並停在缺少 `sqlite3/sqlite3_native`。一般模式將上述已知 SQLite 錯誤列為 `PENDING`。其他未預期的失敗或退回 110 個初始化工作的舊狀態都會讓測試失敗。
+ProbeApp currently cannot activate the `sqlite3` gem after initialization finishes. The acceptance script records the gem versions activated by CRuby and re-runs using RattleRuby's `rails/activated_gems.rb`, confirming it passes version checks and stops on the missing `sqlite3/sqlite3_native`. Default mode marks this known SQLite failure as `PENDING`. Any other unexpected failure or regression back to 110 initializers fails the test.
 
-`--require-full-boot` 要求原始載入設定下的完整應用也回傳與 CRuby 相同的兩筆 SQLite 查詢結果，目前會回傳狀態碼 1。
+`--require-full-boot` requires the full app under the original load setup to also return the same two SQLite query results as CRuby, and currently exits with status 1.
 
-## 後續工作
+## Next Steps
 
-1. 將查詢字串編譯納入形式化驗證，並減少重複查詢時的資料複製。
-2. 加入 XML 序列化與來回驗證，並以 CRuby 和 Nokogiri 比對結果。
-3. 在 RattleRuby 支援 SQLite 後重跑嚴格驗收。
+1. Bring query string compilation under formal verification and reduce data copying across repeated queries.
+2. Add XML serialization with round-trip verification and compare outputs against CRuby and Nokogiri.
+3. Re-run strict acceptance checks once RattleRuby supports SQLite.
 
-## 授權
+## License
 
-[Apache License 2.0](LICENSE)。命令列讀寫合約與證明改寫自 Rattle 的 `cat` 範例，詳見 [NOTICE](NOTICE)。
+[Apache License 2.0](LICENSE). CLI read/write contracts and proofs are adapted from Rattle's `cat` example; see [NOTICE](NOTICE).
