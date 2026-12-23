@@ -450,5 +450,44 @@ fn read_fields(input: &[u8]) -> Option<(Attributes, &[u8])>
     }
 }
 
+#[total]
+fn open_body(input: &[u8]) -> Option<(TagKind, &[u8], Attributes, &[u8])>
+    ensures {
+        specs.OpenBody input.now
+            (elim result [ None ↦ None | Some t ↦ Some (t.0, t.1.now, t.2, t.3.now) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.3.now < length input.now ] }
+{
+    let (name, rest) = split_name(input);
+    if name.len() == 0 {
+        return None;
+    }
+    let (fields, end) = read_fields(rest)?;
+    let (kind, _, tail) = tag_end(false, name, end)?;
+    Some((kind, name, fields, tail))
+}
+
+/// Read a single tag, including its attributes in source order. Names are
+/// compared byte-for-byte. This scanner does not resolve namespaces.
+#[total]
+pub fn split_tag_with_attributes(input: &[u8]) -> Option<(TagKind, &[u8], Attributes, &[u8])>
+    ensures {
+        specs.DetailedScan input.now
+            (elim result [ None ↦ None | Some t ↦ Some (t.0, t.1.now, t.2, t.3.now) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.3.now < length input.now ] }
+{
+    let (&open, body) = input.split_first()?;
+    if open != b'<' {
+        return None;
+    }
+    let (&first, tail) = body.split_first()?;
+    if first == b'/' {
+        let (kind, name, rest) = tag_body(true, tail)?;
+        return Some((kind, name, Vec::new(), rest));
+    }
+    open_body(body)
+}
+
 #[cfg(test)]
 mod tests;

@@ -284,3 +284,37 @@ fn separated_fields() {
     assert!(super::read_fields(b" a='a' b='' a='b'>").is_none());
     assert!(super::read_fields(b" a='a' b>").is_none());
 }
+
+#[test]
+fn tags_with_attributes() {
+    use super::{TagKind, split_tag_with_attributes};
+    let input = "<茶 A='1' a='2' 備註 = \"&lt;&amp;>\t🍵\"><b n='&#10;'/></茶 >".as_bytes();
+    let Some((TagKind::Start, root, fields, rest)) = split_tag_with_attributes(input) else { panic!() };
+    assert!(root == "茶".as_bytes() && fields.len() == 3);
+    assert!(fields[0].0.as_slice() == b"A" && fields[1].0.as_slice() == b"a");
+    assert!(fields[2].0.as_slice() == "備註".as_bytes());
+    assert!(fields[2].1.as_slice() == "<&> 🍵".as_bytes());
+    let Some((TagKind::Empty, key, attrs, last)) = split_tag_with_attributes(rest) else { panic!() };
+    assert!(key == b"b" && attrs.len() == 1 && attrs[0].1.as_slice() == b"\n");
+    let Some((TagKind::End, end, empty, tail)) = split_tag_with_attributes(last) else { panic!() };
+    assert!(end == root && empty.len() == 0 && tail.len() == 0);
+}
+
+#[test]
+fn invalid_tag_attributes() {
+    use super::split_tag_with_attributes;
+    assert!(split_tag_with_attributes(b"<a x='1'x='2'>").is_none());
+    assert!(split_tag_with_attributes(b"<a x='1'y='2'>").is_none());
+    assert!(split_tag_with_attributes(b"<a x='1' y='' x='2'>").is_none());
+    assert!(split_tag_with_attributes("<a 茶='1' 茶='2'>".as_bytes()).is_none());
+    assert!(split_tag_with_attributes(b"<a x='1' / >").is_none());
+    assert!(split_tag_with_attributes(b"<a x='1' /").is_none());
+    assert!(split_tag_with_attributes(b"<a x='1'").is_none());
+    assert!(split_tag_with_attributes(b"<a x=\"unterminated>").is_none());
+    assert!(split_tag_with_attributes(b"<a x=\"&no;\">").is_none());
+    assert!(split_tag_with_attributes(b"<a x=\"<\">").is_none());
+    assert!(split_tag_with_attributes(b"<a\x0bx='1'>").is_none());
+    assert!(split_tag_with_attributes(b"</a x='1'>").is_none());
+    assert!(split_tag_with_attributes(b"< x='1'>").is_none());
+    assert!(split_tag_with_attributes(b"<!DOCTYPE r>").is_none());
+}

@@ -265,3 +265,31 @@ pub data ReadFields : List ℕ → Fields → FieldsResult → Type 0 where
   more : (xs : List ℕ) (seen : Fields) (k v rest : List ℕ) (r : FieldsResult) → finished xs ≡ false →
     Attribute (skip_space xs) (Some (k, v, rest)) → has_key k seen ≡ false →
     ReadFields rest (seen ++ [ (k, v) ]) r → ReadFields xs seen r
+
+abbrev pub DetailedTag : Type 0
+DetailedTag = Option (TagKind × List ℕ × Fields × List ℕ)
+
+abbrev pub with_fields : Fields → TagResult → DetailedTag
+with_fields _ None = None
+with_fields fields (Some t) = Some (t.0, t.1, fields, t.2)
+
+abbrev pub finish_start : List ℕ → FieldsResult → DetailedTag
+finish_start _ None = None
+finish_start name (Some pair) = with_fields pair.0 (tag_end false name pair.1)
+
+abbrev pub OpenBody : List ℕ → DetailedTag → Type 0
+OpenBody input r =
+  (name : List ℕ) × (rest : List ℕ) × NameScan input name rest ×
+    cond (eqb (length name) 0) (r ≡ None)
+      ((fields : FieldsResult) × ReadFields rest [] fields × (r ≡ finish_start name fields))
+
+-- End tags never have attributes. Reuse the original end-tag grammar.
+abbrev pub DetailedScan : List ℕ → DetailedTag → Type 0
+DetailedScan [] r = r ≡ None
+DetailedScan (_ ∷ []) r = r ≡ None
+DetailedScan (a ∷ b ∷ rest) r =
+  cond (eqb a 60)
+    (cond (eqb b 47)
+      ((end_tag : TagResult) × TagBody true rest end_tag × (r ≡ with_fields [] end_tag))
+      (OpenBody (b ∷ rest) r))
+    (r ≡ None)
