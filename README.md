@@ -1,10 +1,10 @@
 # RattleXML
 
-XML 1.0 element-text escaping in Rattle, with AnTT proofs for the library and streaming Linux CLI. The optional RattleRuby adapter only supports loading selected Rails helpers. HTML sanitization is unavailable.
+XML 1.0 text validation, escaping and single-reference decoding in Rattle, with AnTT proofs for the library and streaming Linux CLI. The optional RattleRuby adapter only supports loading selected Rails helpers. HTML sanitization is unavailable.
 
 RattleXML 是以 Rattle 寫成的 XML 工具庫，使用 AnTT 描述與驗證核心函式。長期目標是讓 RattleRuby 在執行 Rails 時能使用 Nokogiri 相容介面。
 
-目前提供 `xml::escape_text` 和同名命令列工具，將原始文字轉成可以放在 XML 元素內的字元資料。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未實作 XML 或 HTML 解析器、DOM 與 HTML 清理功能。
+目前支援 XML 1.0 元素內的文字驗證、轉義和單一參照解碼。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未實作完整 XML 或 HTML 文件解析器、DOM 與 HTML 清理功能。
 
 ## 在本機執行
 
@@ -25,6 +25,29 @@ ruby tests/nokogiri.rb
 
 若使用與 RattleRuby 相同的 mise 環境，可執行 `mise exec ruby@3.4.13 -- ruby tests/nokogiri.rb`。
 
+## 函式庫介面
+
+在 Rattle 目標的 `deps` 加入 `//xml`。以下函式接受完整的 UTF-8 位元組切片，只有 `is_xml_char` 接受數值。
+
+| 函式 | 用途 |
+| --- | --- |
+| `xml::try_escape_text` | 先檢查整段原始文字。成功回傳 `Ok(Vec<u8>)`，否則回傳 `Err(usize)`，指出第一個錯誤位元組序列的起點。 |
+| `xml::invalid_offset` | 僅做驗證，合法時回傳 `None`。偏移量從 0 起算，單位為位元組。 |
+| `xml::is_xml_char` | 判斷 `u32` 是否符合 [XML 1.0 字元範圍](https://www.w3.org/TR/xml/#charsets)。 |
+| `xml::escape_text` | 直接轉義。呼叫端已確認輸入合法時，可以分段處理。 |
+| `xml::decode_char_ref` | 解碼一個完整的[十進位或十六進位字元參照](https://www.w3.org/TR/xml/#sec-references)，回傳 `Option<char>`。 |
+| `xml::decode_reference` | 另支援[五個預定義實體](https://www.w3.org/TR/xml/#sec-predefined-ent)，包含 `&amp;`、`&lt;`、`&gt;`、`&quot;` 和 `&apos;`。 |
+
+```rattle
+assert!(xml::invalid_offset("中文".as_bytes()).is_none());
+assert!(xml::invalid_offset("中文\x00".as_bytes()) == Some(6));
+assert!(xml::decode_reference(b"&#x4E2D;") == Some('中'));
+assert!(xml::decode_reference(b"&amp;") == Some('&'));
+assert!(xml::decode_reference(b"&nbsp;").is_none());
+```
+
+驗證器會拒絕截斷的 UTF-8 序列。多段輸入應先組合完整字元再驗證。解碼器要求輸入恰好是一個帶分號的參照，遇到非法碼位、未知名稱或多餘內容時回傳 `None`。不讀取 DTD，不存取外部資源，也不做遞迴展開。
+
 ## 形式化驗證與測試
 
 ```sh
@@ -38,7 +61,9 @@ mise exec ruby@3.4.13 -- ./verify.sh
 
 | 範圍 | 已證明的性質 |
 | --- | --- |
-| [核心函式](xml/src/lib.rt) | 三個函式均標記 `#[total]`，輸出符合 AnTT 規格。 |
+| [核心函式](xml/src/lib.rt) | 所有非測試函式均標記 `#[total]`，輸出符合 AnTT 規格。 |
+| [輸入驗證](xml/proofs/Lib.antt) | 錯誤位置之前的位元組形成合法字串，從該位置開始無法讀出合法 XML 字元。檢查成功時，原文和轉義輸出都符合 XML 字元規則。 |
+| [參照解碼](xml/specs/Lib.antt) | 數值累積不溢位，結果符合參照規格。[來回驗證](xml/proofs/Properties.antt)涵蓋轉義器會產生的每一種參照。 |
 | [分段與長度](xml/specs/Lib.antt) | 任意切分後再串接等於一次轉義。長度為 n 的輸入，輸出介於 n 和 5n 位元組。 |
 | [語法與可逆性](xml/proofs/Properties.antt) | 輸出不含原始小於號、大於號或 CR，每個 `&` 都開始一個完整的指定參照。規格中的左逆函式能還原原文，因此不同輸入不會得到相同輸出。 |
 | [CLI 系統呼叫](cli/specs/Lib.antt) | 寫出的資料是已讀資料轉義後的前綴，最多還有 40,960 位元組待寫。退出碼 0 表示讀至 EOF 且完整輸出，退出碼 1 對應讀寫失敗。 |
@@ -48,10 +73,10 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 
 | 測試 | 覆蓋範圍 |
 | --- | --- |
-| [Rattle 單元測試](xml/src/tests.rt) | 5 個案例，涵蓋空輸入、標記、實體字面值、換行和 UTF-8。 |
+| [Rattle 單元測試](xml/src/tests.rt) | 15 個案例，涵蓋 UTF-8 錯誤、首錯位置和實體邊界。遍歷 1,114,112 個 Unicode 碼位，並逐一測試十進位及十六進位參照。 |
 | [串流測試](tests/stream.py) | 所有 65,536 種位元組配對、8 KiB 和 16 KiB 邊界、讀取目錄與寫入 `/dev/full` 的失敗路徑。 |
 | [Nokogiri 互通測試](tests/nokogiri.rb) | 6 個範例和 XML 1.0 允許的全部 1,112,033 個字元值，分批嚴格解析並逐一比對文字。 |
-| [證明反向測試](tests/mutations.py) | 在暫存套件中修改轉義字串、錯誤退出碼、左逆函式。三項都必須在指定證明位置被拒絕。 |
+| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。8 項都必須在指定位置被拒絕。 |
 
 ## 轉義規則
 
@@ -64,9 +89,9 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 | `>` | `&gt;` | 防止形成 `]]>` |
 | CR | `&#13;` | 保留 XML 讀取時會被正規化的換行字元 |
 
-其餘位元組原樣保留，包含引號、LF 及 UTF-8 多位元組字元。呼叫者須提供符合 [XML 1.0 字元範圍](https://www.w3.org/TR/xml/#charsets)的 UTF-8。這個函式不檢查字元合法性，不能用於屬性值、CDATA 區段或 HTML 清理。
+其餘位元組原樣保留，包含引號、LF 及 UTF-8 多位元組字元。`escape_text` 和同名 CLI 由呼叫者確保輸入合法。需要檢查時請用 `try_escape_text`。兩種轉義介面都不適用於屬性值、CDATA 區段或 HTML 清理。
 
-[程式與合約](xml/src/lib.rt)規定輸出必須等於 [AnTT 規格](xml/specs/Lib.antt)所定義的位元組序列。[迴圈不變量](xml/proofs/Invariants.antt)將已寫出的前綴和剩餘輸入的轉義結果連接起來。[分段性質](xml/proofs/Lib.antt)證明在任意位元組位置切分輸入，兩段各自轉義再串接的結果都和一次處理相同。命令列的輸入輸出與 Nokogiri 的解析行為由測試檢查。
+[程式與合約](xml/src/lib.rt)規定輸出必須等於 [AnTT 規格](xml/specs/Lib.antt)所定義的位元組序列。[迴圈不變量](xml/proofs/Invariants.antt)將已寫出的前綴和剩餘輸入的轉義結果連接起來。[分段性質](xml/specs/Lib.antt)證明在任意位元組位置切分輸入，兩段各自轉義再串接的結果都和一次處理相同。命令列的輸入輸出與 Nokogiri 的解析行為由測試檢查。
 
 ## 在 RattleRuby 載入 Rails 文字助手
 
@@ -98,7 +123,7 @@ TextApp 使用原版 Action View 的文字助手，直接呼叫應用註冊的 R
 ## 後續工作
 
 1. 在 RattleRuby 處理 Action View 使用的 Ruby 語法，持續用完整應用追蹤進度。
-2. 為 RattleXML 建立字元驗證、詞法分析和 DOM 的獨立規格，分別測試 XML 嚴格解析與 HTML 片段的錯誤復原。
+2. 以現有字元驗證和參照解碼為基礎，建立詞法分析和 DOM 的獨立規格，分別測試 XML 嚴格解析與 HTML 片段的錯誤復原。
 3. 使用 CRuby 與 Nokogiri 比對節點、序列化和 Rails 的清理結果。
 
 ## 授權
