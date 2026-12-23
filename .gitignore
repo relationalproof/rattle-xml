@@ -2,3 +2,5 @@
 /MODULE.bazel.lock
 /mutant_*/
 /reader_*/
+/xmlvm_*/
+/build/
