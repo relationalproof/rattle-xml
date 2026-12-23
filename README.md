@@ -1,12 +1,14 @@
 # RattleXML
 
+XML 1.0 element-text escaping in Rattle, with AnTT proofs for the library and streaming Linux CLI. The optional RattleRuby adapter only supports loading selected Rails helpers. HTML sanitization is unavailable.
+
 RattleXML 是以 Rattle 寫成的 XML 工具庫，使用 AnTT 描述與驗證核心函式。長期目標是讓 RattleRuby 在執行 Rails 時能使用 Nokogiri 相容介面。
 
 目前提供 `xml::escape_text` 和同名命令列工具，將原始文字轉成可以放在 XML 元素內的字元資料。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未實作 XML 或 HTML 解析器、DOM 與 HTML 清理功能。
 
 ## 在本機執行
 
-將 `rattle-xml` 與 [Rattle](https://github.com/RattleNative/rattle) 放在同一層，先依照 Rattle 的[建置說明](https://github.com/RattleNative/rattle/blob/main/rattle/README.md#building-from-source)準備好 `../rattle/rattle/build/rattle`。本專案用 x86-64 Linux 測試。
+將 `rattle-xml` 與 [Rattle](https://github.com/RattleNative/rattle) 放在同一層，先依照 Rattle 的[建置說明](https://github.com/RattleNative/rattle/blob/main/rattle/README.md#building-from-source)準備好 `../rattle/rattle/build/rattle`。本專案用 x86-64 Linux、Bazel 9.3.1 和 Python 3 測試。可重現的 Rattle 原始碼版本為 [e3dac16cc](https://github.com/RattleNative/rattle/tree/e3dac16ccf1e5d5c568347de5b41387f3382b0d9)。編譯器與這份原始碼的 Linux 模型必須一致。
 
 ```sh
 ./check.sh
@@ -22,6 +24,34 @@ ruby tests/nokogiri.rb
 ```
 
 若使用與 RattleRuby 相同的 mise 環境，可執行 `mise exec ruby@3.4.13 -- ruby tests/nokogiri.rb`。
+
+## 形式化驗證與測試
+
+```sh
+# 需要相同版本的 Rattle 原始碼與編譯器，以及安裝了 Nokogiri 的 Ruby
+./verify.sh
+# 使用 mise 時也可以執行
+mise exec ruby@3.4.13 -- ./verify.sh
+```
+
+[驗證腳本](verify.sh)執行 Rattle 的證明檢查與單元測試，並逐位元組比對測試使用的 CLI 和 Rattle 產生的 `.verdict`。下列性質適用於任意輸入位元組串，證明以 Rattle [信任模型](https://github.com/RattleNative/rattle/blob/e3dac16ccf1e5d5c568347de5b41387f3382b0d9/rattle/docs/THREAT_MODEL.md)為前提。
+
+| 範圍 | 已證明的性質 |
+| --- | --- |
+| [核心函式](xml/src/lib.rt) | 三個函式均標記 `#[total]`，輸出符合 AnTT 規格。 |
+| [分段與長度](xml/specs/Lib.antt) | 任意切分後再串接等於一次轉義。長度為 n 的輸入，輸出介於 n 和 5n 位元組。 |
+| [語法與可逆性](xml/proofs/Properties.antt) | 輸出不含原始小於號、大於號或 CR，每個 `&` 都開始一個完整的指定參照。規格中的左逆函式能還原原文，因此不同輸入不會得到相同輸出。 |
+| [CLI 系統呼叫](cli/specs/Lib.antt) | 寫出的資料是已讀資料轉義後的前綴，最多還有 40,960 位元組待寫。退出碼 0 表示讀至 EOF 且完整輸出，退出碼 1 對應讀寫失敗。 |
+| [CLI 證明](cli/proofs/Lib.antt) | 包含短寫入與錯誤處理。[入口合約檢查](cli/proofs/Guarantee.antt)固定 `main` 的保證。 |
+
+CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排除資源耗盡。規格中的還原函式只用於證明，外部解析器與 Ruby 程式不在 AnTT 證明範圍內。
+
+| 測試 | 覆蓋範圍 |
+| --- | --- |
+| [Rattle 單元測試](xml/src/tests.rt) | 5 個案例，涵蓋空輸入、標記、實體字面值、換行和 UTF-8。 |
+| [串流測試](tests/stream.py) | 所有 65,536 種位元組配對、8 KiB 和 16 KiB 邊界、讀取目錄與寫入 `/dev/full` 的失敗路徑。 |
+| [Nokogiri 互通測試](tests/nokogiri.rb) | 6 個範例和 XML 1.0 允許的全部 1,112,033 個字元值，分批嚴格解析並逐一比對文字。 |
+| [證明反向測試](tests/mutations.py) | 在暫存套件中修改轉義字串、錯誤退出碼、左逆函式。三項都必須在指定證明位置被拒絕。 |
 
 ## 轉義規則
 
@@ -46,7 +76,7 @@ ruby tests/nokogiri.rb
 
 ### 重跑驗收
 
-需要旁邊的 RattleRuby 原始碼、已建置的 `rattleruby.openssl` 和 RattleRuby 的 Rails 測試用 gems。本機使用 CRuby 3.4.13、Rails 8.1.4.1、Loofah 2.25.3、rails-html-sanitizer 1.7.2 和 Nokogiri 1.19.7。可用 `RAILS_RUBY` 和 `RATTLERUBY` 指定執行檔。
+此選用測試依賴尚未包含在上述公開 Rattle 版本的 `rattle/examples/rattleruby`。需要旁邊的 RattleRuby 原始碼、已建置的 `rattleruby.openssl` 和 RattleRuby 的 Rails 測試用 gems。本機使用 CRuby 3.4.13、Rails 8.1.4.1、Loofah 2.25.3、rails-html-sanitizer 1.7.2 和 Nokogiri 1.19.7。可用 `RAILS_RUBY` 和 `RATTLERUBY` 指定執行檔。
 
 ```sh
 (cd ../rattle/rattle && build/bazel build //examples/rattleruby:rattleruby.openssl)
@@ -70,3 +100,7 @@ TextApp 使用原版 Action View 的文字助手，直接呼叫應用註冊的 R
 1. 在 RattleRuby 處理 Action View 使用的 Ruby 語法，持續用完整應用追蹤進度。
 2. 為 RattleXML 建立字元驗證、詞法分析和 DOM 的獨立規格，分別測試 XML 嚴格解析與 HTML 片段的錯誤復原。
 3. 使用 CRuby 與 Nokogiri 比對節點、序列化和 Rails 的清理結果。
+
+## 授權
+
+[Apache License 2.0](LICENSE)。命令列讀寫合約與證明改寫自 Rattle 的 `cat` 範例，詳見 [NOTICE](NOTICE)。
