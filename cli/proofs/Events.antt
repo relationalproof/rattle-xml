@@ -6,7 +6,8 @@
 
 from Rattle.xml.specs use escape_text, escape_append, expansion
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
-from Rattle.escape_text.specs use Behind, Escaping, HasFailed, IsDone, Lags, has_succeeded, is_filtering
+from Rattle.escape_text.specs use
+    Behind, Escaping, HasFailed, IsDone, Lags, Stopped, WroteZero, has_succeeded, is_filtering
 from Rattle.std.specs.System.Io use
     Exchange, Reads, StartsWith, Writes, bytes_in, bytes_out, bytes_read, count_of, decode,
     is_transfer
@@ -132,6 +133,27 @@ mod _ (io after : List Exchange) where
         by_answer _ it.call it.call.result it.is_next (writing_filters it) refl is λ count answered.
           subst (λ n. Behind after (drop n waiting)) (count_is it.call count answered)
             (after_write it before.0, still_succeeding it.call it.is_next answered ∙ before.1)
+
+  -- A successful write of 0 bytes leaves the remaining output unchanged.
+  pub wrote_zero : (waiting : List ℕ)
+      → (it : Writes 1 waiting io after)
+      → it.call.result ≡ pos 0
+      → WroteZero after
+  wrote_zero _ it answered =
+      (io, it.call, it.is_next, (is_a_write it, answered))
+
+pub stopped_after_failure : {calls : List Exchange} → HasFailed calls → Stopped calls
+stopped_after_failure = inl
+
+pub stopped_after_zero : {calls : List Exchange} → WroteZero calls → Stopped calls
+stopped_after_zero = inr
+
+-- `write` reports `Ok count` only when the kernel answered `pos count`.
+pub ok_answer : (answer : ℤ) (count : ℕ)
+    → decode Ok as_error answer ≡ Ok count
+    → answer ≡ pos count
+ok_answer (pos n) count eq = ap pos (cc only eq)
+ok_answer (negsuc _) _ eq = absurd cc
 
 pub empty_if_no_length : (bytes : List ℕ) → length bytes ≡ 0 → bytes ≡ []
 empty_if_no_length [] _ = refl

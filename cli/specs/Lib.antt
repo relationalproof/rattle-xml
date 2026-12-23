@@ -43,6 +43,15 @@ abbrev pub HasFailed : List Exchange → Type 0
 HasFailed calls =
     EndsWith calls λ last. (is_filtering last ≡ true) × (error : ℕ) × (last.result ≡ negsuc error)
 
+-- A write that succeeds with 0 bytes cannot empty the remaining output.
+abbrev pub WroteZero : List Exchange → Type 0
+WroteZero calls =
+    EndsWith calls λ last. (is_transfer "write" 1 last ≡ true) × (last.result ≡ pos 0)
+
+-- The filter stops after a failed read or write, or after a write that made no progress.
+abbrev pub Stopped : List Exchange → Type 0
+Stopped calls = HasFailed calls ⊎ WroteZero calls
+
 -- The input has ended, and the output is its full escaped form.
 abbrev pub IsDone : List Exchange → Type 0
 IsDone calls =
@@ -50,4 +59,4 @@ IsDone calls =
     × Behind calls []
 
 abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
-Exits status calls = ((status ≡ 0) × IsDone calls) ⊎ ((status ≡ 1) × HasFailed calls)
+Exits status calls = ((status ≡ 0) × IsDone calls) ⊎ ((status ≡ 1) × Stopped calls)

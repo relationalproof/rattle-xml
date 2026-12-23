@@ -13,12 +13,15 @@ from Rattle.std.specs.Lemmas.Claims use only_own
 from RattleStatements.Proofs.OwnCalls use own_steps
 from Rattle.escape_text.crate.needs use filter-needs, main-needs, write_all-needs
 from Rattle.escape_text.crate.proofs.Events use
-    drop_shortens, empty_if_no_length, length-replicate, read_filters, take_shortens, was_read,
-    was_written, write_filters
+    drop_shortens, empty_if_no_length, length-replicate, ok_answer, read_filters,
+    stopped_after_failure, stopped_after_zero, take_shortens, was_read, was_written,
+    write_filters, wrote_zero
 from Rattle.escape_text.specs use Behind
+from Rattle.std.specs.System.Io use decode
+from RattleIntegers.Integer use pos
 from native.List use drop, length, take
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 pub write_all {𝓁} : write_all-needs {𝓁}
 write_all = record {
@@ -27,7 +30,21 @@ write_all = record {
   write-written-always = λ known. own_steps λ _. write_filters _ _ _ known.loop-bytes.invariant;
   returns-in_err-written = λ known. elim (was_written _ _ known.write-written.result known.loop-bytes.bytes.now known.loop-bytes.invariant.0 known.write-written.ensures.io) [
     | inl (_, is, _) ↦ absurd cc
-    | inr (_, _, has_failed) ↦ record { plain = tt; io = has_failed }
+    | inr (_, _, has_failed) ↦ record { plain = tt; io = stopped_after_failure has_failed }
+  ];
+  returns-then-written-eq0 = λ known. elim (was_written _ _ known.write-written.result known.loop-bytes.bytes.now known.loop-bytes.invariant.0 known.write-written.ensures.io) [
+    | inl (count, is, _) ↦
+        let answered : known.write-written.ensures.io.0.call.result ≡ pos count =
+            ok_answer _ count (sym known.write-written.ensures.io.1 ∙ is) in
+        let same : count ≡ known.in_ok-written.field-0 = cc in
+        let is_zero : count ≡ 0 = same ∙ known.if-written-eq0.is in
+        record {
+          plain = tt;
+          io = stopped_after_zero
+            (wrote_zero _ _ known.loop-bytes.bytes.now known.write-written.ensures.io.0
+              (answered ∙ ap pos is_zero));
+        }
+    | inr (_, is, _) ↦ absurd cc
   ];
   split_at-bytes-requires = λ known. grind;
   loop-bytes-preserved = λ known. elim (was_written _ _ known.write-written.result known.loop-bytes.bytes.now known.loop-bytes.invariant.0 known.write-written.ensures.io) [
@@ -48,7 +65,7 @@ filter = record {
   read-count-always = λ known. own_steps λ _. read_filters _ _ _ known.loop-count.invariant;
   returns-in_err-count = λ known. elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.loop-count.invariant.0 known.read-count.ensures.io) [
     | inl (_, is, _) ↦ absurd cc
-    | inr (_, _, has_failed) ↦ record { plain = tt; io = has_failed }
+    | inr (_, _, has_failed) ↦ record { plain = tt; io = stopped_after_failure has_failed }
   ];
   returns-then-count-eq0 = λ known. elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.loop-count.invariant.0 known.read-count.ensures.io) [
     | inl (count, is, it) ↦ record { plain = tt; io = it.1 cc }

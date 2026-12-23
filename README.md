@@ -6,7 +6,7 @@ RattleXML is written in Rattle and uses AnTT to specify and verify its core func
 
 ## Running Locally
 
-Place `rattle-xml` alongside [Rattle](https://github.com/RattleNative/rattle) and build `../rattle/rattle/build/rattle` following Rattle's [build instructions](https://github.com/RattleNative/rattle/blob/main/rattle/README.md#building-from-source). This project is tested on x86-64 Linux with Bazel 9.3.1 and Python 3. The reproducible Rattle source revision is [e3dac16cc](https://github.com/RattleNative/rattle/tree/e3dac16ccf1e5d5c568347de5b41387f3382b0d9). The compiler and this source tree's Linux model must match.
+Place `rattle-xml` alongside [Rattle](https://github.com/RattleNative/rattle) and build `../rattle/rattle/build/rattle` following Rattle's [build instructions](https://github.com/RattleNative/rattle/blob/main/rattle/README.md#building-from-source). This project is tested on x86-64 Linux with Bazel 9.3.1 and Python 3. The reproducible Rattle source revision is [7c0765227](https://github.com/RattleNative/rattle/tree/7c0765227a32f948c446ee9b950e872c74937faf). The compiler and this source tree's Linux model must match.
 
 ```sh
 ./check.sh
@@ -22,6 +22,8 @@ ruby tests/nokogiri.rb
 ```
 
 If you use the same mise environment as RattleRuby, run `mise exec ruby@3.4.13 -- ruby tests/nokogiri.rb`.
+
+GitHub Actions checks out the same Rattle source revision on x86-64 Linux, downloads and verifies the [v0.4.0-preview](https://github.com/RattleNative/rattle/releases/tag/v0.4.0-preview) Linux compiler release asset, and runs `./verify.sh`. That script checks the proofs, compares `escape_text` against `.verdict`, and runs the Nokogiri interoperability tests and mutation tests. If the release asset is missing or fails checksum verification, the workflow fails rather than skipping proofs. The prebuilt compiler requires x86-64-v3 (AVX2).
 
 ## Library API
 
@@ -183,7 +185,7 @@ Each step scans all nodes once in order, using parent indices to determine scope
 
 ## Reading XML in RattleRuby
 
-This feature is optional. It requires the `rattle/examples/rattleruby` sources in the sibling Rattle checkout, which are not yet included in the public revision `e3dac16cc` noted above. The [build script](build-rattleruby.py) patches a temporary copy with the [VM bridge](integration/rattle_xml.rt) and links `//xml` directly into `build/rattleruby-xml`. The original RattleRuby sources and binary are left untouched.
+This feature is optional. It requires the `rattle/examples/rattleruby` sources in the sibling Rattle checkout, which are not yet included in the public revision `7c0765227` noted above. The [build script](build-rattleruby.py) patches a temporary copy with the [VM bridge](integration/rattle_xml.rt) and links `//xml` directly into `build/rattleruby-xml`. The original RattleRuby sources and binary are left untouched.
 
 ```sh
 # Build the binary only with ./build-rattleruby.py
@@ -236,7 +238,7 @@ The [acceptance script](tests/dom/check.rb) runs the same program on CRuby/Nokog
 mise exec ruby@3.4.13 -- ./verify.sh
 ```
 
-The [verification script](verify.sh) runs Rattle proof checking and unit tests, and compares the tested CLI byte-for-byte against the `.verdict` produced by Rattle. The properties below hold for arbitrary input byte sequences under Rattle's [threat model](https://github.com/RattleNative/rattle/blob/e3dac16ccf1e5d5c568347de5b41387f3382b0d9/rattle/docs/THREAT_MODEL.md).
+The [verification script](verify.sh) runs Rattle proof checking and unit tests, and compares the tested CLI byte-for-byte against the `.verdict` produced by Rattle. The properties below hold for arbitrary input byte sequences under Rattle's [threat model](https://github.com/RattleNative/rattle/blob/7c0765227a32f948c446ee9b950e872c74937faf/rattle/docs/THREAT_MODEL.md).
 
 | Area | Proven properties |
 | --- | --- |
@@ -253,15 +255,15 @@ The [verification script](verify.sh) runs Rattle proof checking and unit tests, 
 | [Element queries](xml/proofs/Query.antt) | For every compiled path, an index appears in the result if and only if its node satisfies the [AnTT path evaluation specification](xml/specs/Lib.antt). All results are in-bounds element indices in strictly ascending order. |
 | [Chunking and length](xml/specs/Lib.antt) | Escaping arbitrary splits and concatenating equals escaping once. For input length `n`, output length is between `n` and `5n` bytes. |
 | [Syntax and invertibility](xml/proofs/Properties.antt) | Output contains no raw `<`, `>`, or CR, and every `&` starts a complete specified reference. A left inverse in the specification recovers the original input, so distinct inputs never produce identical output. |
-| [CLI syscalls](cli/specs/Lib.antt) | Bytes written are a prefix of the escaped bytes read so far, with at most 40,960 bytes pending. Exit code 0 means EOF was reached and all output flushed; exit code 1 corresponds to a read or write failure. |
-| [CLI proofs](cli/proofs/Lib.antt) | Covers short writes and error handling. The [entrypoint contract check](cli/proofs/Guarantee.antt) pins `main`'s guarantee. |
+| [CLI syscalls](cli/specs/Lib.antt) | Bytes written are a prefix of the escaped bytes read so far, with at most 40,960 bytes pending. Exit code 0 means EOF was reached and all output flushed; exit code 1 corresponds to a read or write failure, including a successful zero-byte write. |
+| [CLI proofs](cli/proofs/Lib.antt) | Covers short writes, zero-byte writes, and error handling. The [entrypoint contract check](cli/proofs/Guarantee.antt) pins `main`'s guarantee. |
 
 The CLI may block waiting for input. The proofs do not promise runtime bounds, memory usage, or freedom from resource exhaustion. The inverse function in the specification is used only for proofs; external parsers and Ruby code are outside the AnTT proof boundary.
 
 | Test suite | Coverage |
 | --- | --- |
 | [Rattle unit tests](xml/src/tests.rt) | 49 cases covering UTF-8 errors, first error offsets, entities, attributes, mixed content, declarations, processing instructions, document structure, DOM, and queries, including 4,096-level nested elements. Walks all 1,114,112 Unicode code points to test name rules and decimal/hexadecimal references. |
-| [Streaming tests](tests/stream.py) | All 65,536 byte pairs, 8 KiB and 16 KiB boundaries, plus failure paths for reading a directory and writing to `/dev/full`. |
+| [Streaming tests](tests/stream.py) | All 65,536 byte pairs, 8 KiB and 16 KiB boundaries, read failure on a directory, write failure on `/dev/full`, and deterministic `ptrace` zero-byte write fault injection (immediate and after a partial write). |
 | [Nokogiri interop tests](tests/nokogiri.rb) | 6 examples and all 1,112,033 XML 1.0 valid character values, strictly parsed in batches and compared verbatim. |
 | [Tag interop tests](tests/tags.rb) | Reads 16 documents with Nokogiri Reader, comparing 50 tag events for kind, name, and order, plus 19 attribute names and values, confirming full input consumption. Also checks rejection of 8 malformed documents. |
 | [Content and document interop tests](tests/tags.rb) | Compares 12 content nodes against Nokogiri DOM. Combines two sets of 8 tokens (including empty string) into 8,192 sequences of length 4, comparing `is_document`, `document_error_offset`, and `parse_dom` against Nokogiri strict mode acceptance/rejection. Because Nokogiri 1.19.7's Reader preserves raw CRLF in CDATA, DOM mode is used here to check line endings. |
