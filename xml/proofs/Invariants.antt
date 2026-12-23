@@ -88,14 +88,14 @@ marker = record {
 abbrev pub is_document {𝓁} : is_document-given {𝓁, _}
 is_document = record {
   loop-rest = λ now. (ok : Bool) → specs.Document now.rest.now now.stack now.seen ok →
-    specs.Document now.input.now [] false ok;
+    specs.Document (specs.document_body now.input.now) [] false ok;
   loop-rest-measure = λ now. length now.rest;
 }
 
 abbrev pub parse_dom {𝓁} : parse_dom-given {𝓁, _}
 parse_dom = record {
-  loop-rest = λ now. specs.Built now.input.now now.rest.now now.stack now.seen now.path now.nodes ×
+  loop-rest = λ now. specs.Built (specs.document_body now.input.now) now.rest.now now.stack now.seen now.path now.nodes ×
     ((ok : Bool) → specs.Document now.rest.now now.stack now.seen ok →
-      specs.Document now.input.now [] false ok);
+      specs.Document (specs.document_body now.input.now) [] false ok);
   loop-rest-measure = λ now. length now.rest;
 }

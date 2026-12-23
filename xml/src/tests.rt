@@ -420,8 +420,7 @@ fn document_structure() {
 #[test]
 fn unsupported_document_markup() {
     use super::is_document;
-    assert!(!is_document(b"<?xml version='1.0'?><a/>"));
-    assert!(!is_document(b"\xef\xbb\xbf<a/>"));
+    assert!(!is_document(b"<?xml version='1.1'?><a/>"));
     assert!(!is_document(b"<!DOCTYPE a><a/>"));
     assert!(!is_document(b"<a><?pi x?></a>"));
 }
@@ -484,4 +483,36 @@ fn no_partial_dom() {
     assert!(super::parse_dom(b"<a></b>").is_none());
     assert!(super::parse_dom(b"<a/>tail").is_none());
     assert!(super::parse_dom(b"<a/><b/>").is_none());
+}
+
+#[test]
+fn document_preamble() {
+    use super::is_document;
+    assert!(is_document(b"\xef\xbb\xbf<a/>"));
+    assert!(is_document(b"<?xml version='1.0'?><a/>"));
+    assert!(is_document(b"<?xml version = \"1.0\" standalone='no' ?><a/>"));
+    let input = b"\xef\xbb\xbf<?xml\r\nversion='1.0'\tencoding='uTf-8' standalone = 'yes'?>\n<r/>";
+    assert!(is_document(input));
+    let Some(rows) = super::parse_dom(input) else { panic!() };
+    assert!(rows.len() == 1 && rows[0].2.as_slice() == b"r");
+}
+
+#[test]
+fn malformed_preamble() {
+    let invalid: [&[u8]; 16] = [
+        b"\xef\xbb", b"\xef\xbb\xbf\xef\xbb\xbf<a/>", b" \xef\xbb\xbf<a/>",
+        b" <?xml version='1.0'?><a/>", b"<?xml?><a/>", b"<?xml encoding='UTF-8'?><a/>",
+        b"<?xml version='1.0'encoding='UTF-8'?><a/>",
+        b"<?xml version='1.0' encoding='UTF-16'?><a/>",
+        b"<?xml version='1.0' standalone='true'?><a/>",
+        b"<?xml version='1.0' standalone='no' encoding='UTF-8'?><a/>",
+        b"<?xml version='1.0' version='1.0'?><a/>",
+        b"<?xml version='1.0'?><?xml version='1.0'?><a/>",
+        b"<?xml version='1.&#48;'?><a/>", b"<?xml version='1.0'> <a/>",
+        b"<a><?xml version='1.0'?></a>", b"<?xml version='1.0'?>",
+    ];
+    for input in invalid {
+        assert!(!super::is_document(input));
+        assert!(super::parse_dom(input).is_none());
+    }
 }

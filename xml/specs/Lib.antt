@@ -377,6 +377,48 @@ ContentValue kind (Some t) r =
 abbrev pub Content : List ℕ → ContentResult → Type 0
 Content xs = ContentValue (content_parts xs).0 (content_parts xs).1
 
+-- XML 1.0 [23], [24], [32] and [80]. Require literal pseudo-attribute
+-- values in order. Only version 1.0 and UTF-8 are implemented.
+abbrev pub decl_field : List ℕ → List ℕ → RawValue
+decl_field key xs =
+  let rest = skip_space xs in
+  cond (eqb (length rest) (length xs) || not (starts_with eqb rest key))
+    None (assignment (skip_space (drop (length key) rest)))
+
+abbrev pub utf8_label : List ℕ → Bool
+utf8_label xs =
+  list_eq eqb xs [ 85, 84, 70, 45, 56 ] || list_eq eqb xs [ 85, 84, 102, 45, 56 ] ||
+  list_eq eqb xs [ 85, 116, 70, 45, 56 ] || list_eq eqb xs [ 85, 116, 102, 45, 56 ] ||
+  list_eq eqb xs [ 117, 84, 70, 45, 56 ] || list_eq eqb xs [ 117, 84, 102, 45, 56 ] ||
+  list_eq eqb xs [ 117, 116, 70, 45, 56 ] || list_eq eqb xs [ 117, 116, 102, 45, 56 ]
+
+abbrev pub decl_end : List ℕ → Option (List ℕ)
+decl_end xs =
+  let rest = skip_space xs in
+  cond (starts_with eqb rest [ 63, 62 ]) (Some (drop 2 rest)) None
+
+abbrev pub standalone : List ℕ → Option (List ℕ)
+standalone xs = elim (decl_field [ 115, 116, 97, 110, 100, 97, 108, 111, 110, 101 ] xs) [
+    None ↦ decl_end xs
+  | Some t ↦ cond (list_eq eqb t.0 [ 121, 101, 115 ] || list_eq eqb t.0 [ 110, 111 ])
+      (decl_end t.1) None ]
+
+abbrev pub encoding : List ℕ → Option (List ℕ)
+encoding xs = elim (decl_field [ 101, 110, 99, 111, 100, 105, 110, 103 ] xs) [
+    None ↦ standalone xs
+  | Some t ↦ cond (utf8_label t.0) (standalone t.1) None ]
+
+abbrev pub declaration : List ℕ → Option (List ℕ)
+declaration xs = cond (starts_with eqb xs [ 60, 63, 120, 109, 108 ])
+  (elim (decl_field [ 118, 101, 114, 115, 105, 111, 110 ] (drop 5 xs)) [
+      None ↦ None
+    | Some t ↦ cond (list_eq eqb t.0 [ 49, 46, 48 ]) (encoding t.1) None ]) None
+
+abbrev pub document_body : List ℕ → List ℕ
+document_body xs =
+  let rest = cond (starts_with eqb xs [ 239, 187, 191 ]) (drop 3 xs) xs in
+  elim (declaration rest) [ None ↦ rest | Some body ↦ body ]
+
 -- Document state. The last name on the stack is the innermost open
 -- element. Once a root has been seen, an empty stack forbids a new root.
 abbrev pub Stack : Type 0
@@ -486,6 +528,6 @@ pub data Built : List ℕ → List ℕ → Stack → Bool → List ℕ → Nodes
     Built input rest next started after out
 
 abbrev pub Parsed : List ℕ → Option Nodes → Type 0
-Parsed input None = Document input [] false false
-Parsed input (Some nodes) = Document input [] false true ×
-  ((path : List ℕ) × Built input [] [] true path nodes)
+Parsed input None = Document (document_body input) [] false false
+Parsed input (Some nodes) = Document (document_body input) [] false true ×
+  ((path : List ℕ) × Built (document_body input) [] [] true path nodes)

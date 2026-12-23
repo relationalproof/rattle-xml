@@ -16,7 +16,7 @@ document_step-returns-then-matches-clause-arena known enabled =
 
 pub parse_dom-loop-rest-init {𝓁} : needs.parse_dom-loop-rest-init-goal {𝓁}
 parse_dom-loop-rest-init known =
-  rw (known.new-stack.ensures.value, known.new-path.ensures.value, known.new-nodes.ensures.value)
+  rw (known.document_body-rest.ensures.value, known.new-stack.ensures.value, known.new-path.ensures.value, known.new-nodes.ensures.value)
     (initial _, λ ok run. run)
 
 pub parse_dom-returns-else-document_step {𝓁} : needs.parse_dom-returns-else-document_step-goal {𝓁}
