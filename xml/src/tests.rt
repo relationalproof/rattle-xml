@@ -223,3 +223,23 @@ fn incomplete_or_unsupported_tags() {
     assert!(super::split_tag(b"<!-- -->").is_none());
     assert!(super::split_tag(b"text<a>").is_none());
 }
+
+#[test]
+fn attribute_normalization() {
+    let Some(out) = super::normalize(b"\r\n\n\t\r&#9;&#xA;&#13;\n") else { panic!() };
+    assert!(out.as_slice() == b"    \t\n\r ");
+    let Some(decoded) = super::normalize(b"&lt;&gt;&quot;&apos;&amp;amp;&#x8336;") else { panic!() };
+    assert!(decoded.as_slice() == "<>\"'&amp;茶".as_bytes());
+    let Some(blank) = super::normalize(b"") else { panic!() };
+    assert!(blank.len() == 0);
+}
+
+#[test]
+fn malformed_attribute_content() {
+    assert!(super::normalize(b"raw<markup").is_none());
+    assert!(super::normalize(b"x & y").is_none());
+    assert!(super::normalize(b"&amp").is_none());
+    assert!(super::normalize(b"&unknown;").is_none());
+    assert!(super::normalize(b"&#x0;").is_none());
+    assert!(super::normalize(b"&amp;&;").is_none());
+}

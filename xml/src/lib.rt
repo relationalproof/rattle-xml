@@ -296,5 +296,42 @@ pub fn split_tag(input: &[u8]) -> Option<(TagKind, &[u8], &[u8])>
     }
 }
 
+#[total]
+fn normalize(raw: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.normalize [] [] false raw.now }
+{
+    let mut out = Vec::new();
+    let mut pending = Vec::new();
+    let mut cr = false;
+    for &b in raw {
+        if b == b'<' {
+            return None;
+        }
+        if pending.len() > 0 {
+            pending.push(b);
+            if b == b';' {
+                let c = decode_reference(&pending)?;
+                let mut bytes = [0u8; 4];
+                append_bytes(&mut out, c.encode_utf8(&mut bytes).as_bytes());
+                pending.clear();
+            }
+            cr = false;
+        } else if b == b'&' {
+            pending.push(b);
+            cr = false;
+        } else {
+            if !(cr && b == b'\n') {
+                if b == b'\t' || b == b'\n' || b == b'\r' {
+                    out.push(b' ');
+                } else {
+                    out.push(b);
+                }
+            }
+            cr = b == b'\r';
+        }
+    }
+    if pending.len() == 0 { Some(out) } else { None }
+}
+
 #[cfg(test)]
 mod tests;
