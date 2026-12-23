@@ -1,10 +1,10 @@
 # RattleXML
 
-XML 1.0 text validation, escaping, reference decoding and tag scanning with attribute normalization in Rattle, with AnTT proofs for the library and streaming Linux CLI. The optional RattleRuby adapter only supports loading selected Rails helpers. HTML sanitization is unavailable.
+A Rattle scanner and document checker for a subset of XML 1.0 encoded in UTF-8, with AnTT proofs for the library and streaming Linux CLI. The optional RattleRuby adapter only supports loading selected Rails helpers. HTML sanitization is unavailable.
 
 RattleXML 是以 Rattle 寫成的 XML 工具庫，使用 AnTT 描述與驗證核心函式。長期目標是讓 RattleRuby 在執行 Rails 時能使用 Nokogiri 相容介面。
 
-目前支援 XML 1.0 元素內的文字驗證、轉義、單一參照解碼，以及名稱、標籤和屬性的掃描。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未實作完整 XML 或 HTML 文件解析器、DOM 與 HTML 清理功能。
+目前支援 XML 1.0 元素內的文字驗證、轉義、單一參照解碼，以及標籤、屬性、文字、CDATA 和註解的掃描。可檢查支援範圍內的整份文件。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未實作完整 XML 或 HTML 文件解析器、DOM 與 HTML 清理功能。
 
 ## 在本機執行
 
@@ -67,7 +67,7 @@ assert!(input.len() - rest.len() == 7);
 | `<茶/>` 或 `<茶 />` | `TagKind::Empty` |
 | `<茶`、`<1/>`、`<茶 id="1">` 或文字 | `None` |
 
-`None` 同時涵蓋輸入不完整、格式錯誤和未支援的語法。掃描器只看當前標籤，不配對開始與結束標籤，也不驗證後面的資料。完整文件驗證仍需解析器。
+`None` 同時涵蓋輸入不完整、格式錯誤和未支援的語法。掃描器只看當前標籤，不配對開始與結束標籤，也不驗證後面的資料。檢查整份文件時請用 `xml::is_document`。
 
 `xml::is_name_start` 和 `xml::is_name_char` 對應 [XML 1.0 名稱規則](https://www.w3.org/TR/xml/#sec-common-syn)。`xml::split_name` 回傳最長名稱和剩餘輸入，遇到無法解碼的 UTF-8 時停在該序列之前。若開頭沒有名稱，就回傳空名稱與原輸入。名稱允許冒號，目前未檢查命名空間。
 
@@ -92,6 +92,36 @@ assert!(attrs[1].1.as_slice() == "台灣 & 日本".as_bytes());
 - 支援十進位、十六進位參照及五種預定義實體，只解碼一次。無效 UTF-8、XML 禁用字元、未轉義的 `<`、未知實體或缺少結尾引號都會被拒絕。
 - [開始標籤和空元素標籤](https://www.w3.org/TR/xml/#sec-starttags)中的每個屬性前都要有 XML 空白。結束標籤不能有屬性。名稱逐位元組比較，區分大小寫，尚未解析命名空間。逐一檢查先前的名稱，最壞情況下名稱比較次數隨屬性數量呈平方成長。
 
+### 元素內容與文件檢查
+
+`xml::split_content` 從輸入開頭讀取一段文字、一個 CDATA 區段或一則註解。成功時回傳種類、去掉分隔符號的內容和剩餘輸入。若輸入為空、以元素標籤開頭或內容不合法，回傳 `None`。
+
+| 種類 | 讀取規則 |
+| --- | --- |
+| `ContentKind::Text` | 讀到下一個 `<` 或輸入結尾，解碼字元參照與五種預定義實體。拒絕原文中的 `]]>`。 |
+| `ContentKind::CData` | 從 `<![CDATA[` 讀到第一個 `]]>`，保留內部的 `<`、`&` 與參照拼法。 |
+| `ContentKind::Comment` | 從 `<!--` 開始，第一個 `--` 後必須緊接 `>`。不展開參照。 |
+
+三種內容都檢查 UTF-8 和 XML 字元，依照 [XML 1.0 §2.11](https://www.w3.org/TR/xml/#sec-line-ends) 將原文中的 CRLF 或 CR 轉成 LF。文字中的 `&#13;` 仍解碼為 CR。[CDATA](https://www.w3.org/TR/xml/#sec-cdata-sect) 和[註解](https://www.w3.org/TR/xml/#sec-comments)裡的 `&#13;` 則保留原文。
+
+```rattle
+let input = "茶 &amp; 水<![CDATA[&amp;]]></杯>".as_bytes();
+let Some((xml::ContentKind::Text, text, rest)) = xml::split_content(input) else { panic!() };
+assert!(text.as_slice() == "茶 & 水".as_bytes());
+let Some((xml::ContentKind::CData, data, end)) = xml::split_content(rest) else { panic!() };
+assert!(data.as_slice() == b"&amp;" && end == "</杯>".as_bytes());
+```
+
+`xml::is_document` 檢查整份 UTF-8 輸入是否符合本專案支援的 XML 子集。文件須有且僅有一個根元素，起訖標籤名稱必須逐位元組配對。根元素前後允許 XML 空白和註解。每次成功讀取都會消耗輸入，使用堆疊追蹤未關閉的元素，無須遞迴或建立 DOM。
+
+```rattle
+assert!(xml::is_document("<!--單據--><單 id='1'><茶/>水 &amp; 冰</單>".as_bytes()));
+assert!(!xml::is_document(b"<a><b></a></b>"));
+assert!(!xml::is_document(b"<a/><b/>"));
+```
+
+此介面只回傳布林值。UTF-8 BOM、XML 宣告、DTD 和處理指令尚未支援，遇到這些輸入會回傳 `false`。名稱允許冒號，但不解析命名空間或檢查前綴綁定。檢查時仍會配置屬性、內容和元素名稱所需的記憶體。
+
 ## 形式化驗證與測試
 
 ```sh
@@ -110,7 +140,8 @@ mise exec ruby@3.4.13 -- ./verify.sh
 | [參照解碼](xml/specs/Lib.antt) | 數值累積不溢位，結果符合參照規格。[來回驗證](xml/proofs/Properties.antt)涵蓋轉義器會產生的每一種參照。 |
 | [名稱與標籤](xml/proofs/Names.antt) | 名稱與剩餘資料可拼回輸入，下一個字元無法再接到名稱上。名稱切分和標籤結果各自唯一。每次成功讀取標籤後，剩餘位元組數嚴格減少。 |
 | [屬性解析](xml/proofs/Attributes.antt) | 成功回傳的屬性名稱兩兩不同。屬性值符合正規化規格，成功讀取屬性或標籤時，剩餘位元組數嚴格減少。 |
-| [結果唯一性](xml/proofs/Determinism.antt) | 對同一輸入，單一屬性、屬性清單與帶屬性的標籤規格都至多允許一個結果，包含拒絕輸入的情況。 |
+| [文件結構](xml/proofs/Document.antt) | 每一步消耗輸入。只有和最內層元素同名的結束標籤能移除該名稱，錯配會失敗。到達輸入結尾時必須已讀到根元素且堆疊為空。 |
+| [結果唯一性](xml/proofs/Determinism.antt) | 對同一輸入，單一屬性、屬性清單、標籤、內容與文件規格都至多允許一個結果，包含拒絕輸入的情況。 |
 | [分段與長度](xml/specs/Lib.antt) | 任意切分後再串接等於一次轉義。長度為 n 的輸入，輸出介於 n 和 5n 位元組。 |
 | [語法與可逆性](xml/proofs/Properties.antt) | 輸出不含原始小於號、大於號或 CR，每個 `&` 都開始一個完整的指定參照。規格中的左逆函式能還原原文，因此不同輸入不會得到相同輸出。 |
 | [CLI 系統呼叫](cli/specs/Lib.antt) | 寫出的資料是已讀資料轉義後的前綴，最多還有 40,960 位元組待寫。退出碼 0 表示讀至 EOF 且完整輸出，退出碼 1 對應讀寫失敗。 |
@@ -120,11 +151,12 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 
 | 測試 | 覆蓋範圍 |
 | --- | --- |
-| [Rattle 單元測試](xml/src/tests.rt) | 28 個案例，涵蓋 UTF-8 錯誤、首錯位置、實體、標籤邊界、屬性正規化與重複名稱。遍歷 1,114,112 個 Unicode 碼位，逐一測試名稱規則和十進位、十六進位參照。 |
+| [Rattle 單元測試](xml/src/tests.rt) | 37 個案例，涵蓋 UTF-8 錯誤、首錯位置、實體、屬性、混合內容與文件結構，包含 4,096 層巢狀元素。遍歷 1,114,112 個 Unicode 碼位，逐一測試名稱規則和十進位、十六進位參照。 |
 | [串流測試](tests/stream.py) | 所有 65,536 種位元組配對、8 KiB 和 16 KiB 邊界、讀取目錄與寫入 `/dev/full` 的失敗路徑。 |
 | [Nokogiri 互通測試](tests/nokogiri.rb) | 6 個範例和 XML 1.0 允許的全部 1,112,033 個字元值，分批嚴格解析並逐一比對文字。 |
 | [標籤互通測試](tests/tags.rb) | 用 Nokogiri Reader 讀取 16 份文件，逐一比對 50 個標籤事件的種類、名稱和順序、19 組屬性的名稱與值，確認讀完整份輸入。另比對 8 份格式錯誤文件的拒絕結果。 |
-| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。另改壞名稱上限、首字元狀態、空白判定與兩種標籤的辨識。屬性測試涵蓋空白替換、CRLF、引號、等號與兩種名稱比較錯誤。19 項都必須在指定位置被拒絕。 |
+| [內容與文件互通測試](tests/tags.rb) | 與 Nokogiri DOM 比對 12 個內容節點。以 8 種符號（含空字串）組合 4,096 組長度為 4 的序列，逐組比對嚴格解析結果。Nokogiri 1.19.7 的 Reader 對 CDATA 保留原始 CRLF，故此處用 DOM 檢查換行。 |
+| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。另改壞名稱上限、首字元狀態、空白判定與兩種標籤的辨識。屬性測試涵蓋空白替換、CRLF、引號、等號與兩種名稱比較錯誤。另含 7 項內容和文件錯誤。26 項都必須在指定位置被拒絕。 |
 
 ## 轉義規則
 
@@ -149,7 +181,7 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 
 ### 重跑驗收
 
-此選用測試依賴尚未包含在上述公開 Rattle 版本的 `rattle/examples/rattleruby`。需要旁邊的 RattleRuby 原始碼、已建置的 `rattleruby.openssl` 和 RattleRuby 的 Rails 測試用 gems。本機使用 CRuby 3.4.13、Rails 8.1.4.1、Loofah 2.25.3、rails-html-sanitizer 1.7.2 和 Nokogiri 1.19.7。可用 `RAILS_RUBY` 和 `RATTLERUBY` 指定執行檔。
+此選用測試依賴尚未包含在上述公開 Rattle 版本的 `rattle/examples/rattleruby`。需要旁邊的 RattleRuby 原始碼（含 `rails/activated_gems.rb` 和 `rails/routed_json.rb`）、已建置的 `rattleruby.openssl` 和 RattleRuby 的 Rails 測試用 gems。本機使用 CRuby 3.4.13、Rails 8.1.4.1、Loofah 2.25.3、rails-html-sanitizer 1.7.2 和 Nokogiri 1.19.7。可用 `RAILS_RUBY` 和 `RATTLERUBY` 指定執行檔。
 
 ```sh
 (cd ../rattle/rattle && build/bazel build //examples/rattleruby:rattleruby.openssl)
@@ -157,26 +189,26 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 ./check-rails.sh --require-full-boot
 ```
 
-[驗收腳本](tests/rails/check.rb)在暫存目錄以同一份 RattleRuby 執行檔測試兩次，唯一的載入差異是加入 `compat/lib`。參考結果由 CRuby 執行原版 gems 取得。測試沿用 RattleRuby 的其他相容層與單執行緒 Map 預載修正。
+[驗收腳本](tests/rails/check.rb)在暫存目錄以同一份 RattleRuby 執行檔進行對照測試，兩組的載入差異是加入 `compat/lib`。參考結果由 CRuby 執行原版 gems 取得。測試沿用 RattleRuby 的其他相容層與單執行緒 Map 預載修正。
 
 | 案例 | 未加入 | 加入後 |
 | --- | --- | --- |
 | [TextApp](tests/rails/text_app.rb) | 載入 TextHelper 時缺少原生擴充 | 55 個初始化工作全部完成，輸出逐行符合 CRuby |
-| RattleRuby 的 `rails/app.rb` | 完成 110/116，缺少 `nokogiri/nokogiri` | 完成 110/116，進入 `finisher_hook` 後遇到下列已知錯誤之一 |
+| RattleRuby 的 `rails/app.rb` | 完成 110/116，缺少 `nokogiri/nokogiri` | 完成 116/116，所有初始化紀錄符合 CRuby，之後停在 SQLite 載入 |
 
 TextApp 使用原版 Action View 的文字助手，直接呼叫應用註冊的 Rack endpoint，檢查 200 與 404 回應。這個測試不經過 Rails 路由、中介層或資料庫。另有 [10 個拒絕測試](tests/rails/reject.rb)，逐一確認未支援的呼叫會拋出預期的例外。
 
-不同 RattleRuby 版本的停止位置會變動。較早的版本停在 `active_model_helper.rb` 的 `super : error_wrapping(super)`。後來的版本能繼續載入，停在 `date_helper.rb` 第 111 行的 `return … ? … : … unless …`。
+一般模式要求 ProbeApp 的 116 個初始化工作逐行符合 CRuby，並另外執行 RattleRuby 的 `rails/routed_json.rb`。這個應用經過 Rails 路由和控制器，三次請求的狀態碼依序為 200、404、200，回應內容也必須相同。此路由測試不使用資料庫。
 
-最近一次執行在同一個初始化工作遇到 `undefined method 'encode!'`。[獨立測試](tests/rails/encode.rb)不載入 Rails 或本專案的相容層，先確認無參數的 `String#encode!` 可用，再設定 `Encoding.default_internal = Encoding::UTF_8` 重現錯誤。只有獨立測試也符合這個結果時，驗收腳本才會辨識此狀態。
+目前 ProbeApp 在初始化完成後無法啟用 sqlite3 gem。驗收腳本另外記錄 CRuby 啟用的 gem 版本，使用 RattleRuby 的 `rails/activated_gems.rb` 重跑，確認已通過版本檢查並停在缺少 `sqlite3/sqlite3_native`。一般模式將上述已知 SQLite 錯誤列為 `PENDING`。其他未預期的失敗或退回 110 個初始化工作的舊狀態都會讓測試失敗。
 
-一般模式僅在初始化紀錄符合預期且命中上述已知錯誤之一時印出 `PENDING`。其他非預期結果會讓測試失敗。`--require-full-boot` 要求完整應用也能完成初始化並回傳與 CRuby 相同的兩筆 SQLite 查詢結果，目前會回傳狀態碼 1。
+`--require-full-boot` 要求原始載入設定下的完整應用也回傳與 CRuby 相同的兩筆 SQLite 查詢結果，目前會回傳狀態碼 1。
 
 ## 後續工作
 
-1. 以獨立測試追蹤 RattleRuby 的字串編碼行為，並以完整應用驗收 Rails 啟動流程。
-2. 加入文字、註解與 CDATA 的辨識，再建立標籤配對和 DOM 的規格。
-3. 使用 CRuby 與 Nokogiri 比對節點、序列化和 Rails 的清理結果。
+1. 加入 XML 宣告、UTF-8 BOM 與處理指令，建立錯誤位置與 DOM 的規格。
+2. 以 CRuby 與 Nokogiri 比對節點、序列化和 Rails 的清理結果。
+3. 在 RattleRuby 支援 SQLite 後重跑嚴格驗收。
 
 ## 授權
 
