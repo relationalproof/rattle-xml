@@ -128,3 +128,14 @@ fn predefined_entities() {
     assert!(super::decode_reference(b"&lt").is_none());
     assert!(super::decode_reference(b"&amp;lt;").is_none());
 }
+
+#[test]
+fn all_numeric_references() {
+    for n in 0u32..0x110000 {
+        let expected = if super::is_xml_char(n) { char::from_u32(n) } else { None };
+        let decimal = format!("&#{};", n);
+        let hex = format!("&#x{:X};", n);
+        assert!(super::decode_reference(decimal.as_bytes()) == expected);
+        assert!(super::decode_reference(hex.as_bytes()) == expected);
+    }
+}
