@@ -105,7 +105,7 @@ name_unique {input} {a} {b} {left} {right} (xs, ax, ex, px, sx) (ys, ay, ey, py,
   let same = unique true xs ys left right ax ay (cc only (ex, ey, px, py)) sx sy in
   (cc only (ex, ey, same.0), same.1)
 
-body_unique : {closing : Bool} {input : List ℕ} {r s : TagResult} →
+pub body_unique : {closing : Bool} {input : List ℕ} {r s : TagResult} →
   TagBody closing input r → TagBody closing input s → r ≡ s
 body_unique (a, left, x, p) (b, right, y, q) =
   let same = name_unique x y in

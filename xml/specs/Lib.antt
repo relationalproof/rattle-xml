@@ -277,22 +277,30 @@ abbrev pub finish_start : List ℕ → FieldsResult → DetailedTag
 finish_start _ None = None
 finish_start name (Some pair) = with_fields pair.0 (tag_end false name pair.1)
 
+abbrev pub OpenFinish : Bool → List ℕ → List ℕ → DetailedTag → Type 0
+OpenFinish empty name rest r =
+  cond empty (r ≡ None)
+    ((fields : FieldsResult) × ReadFields rest [] fields × (r ≡ finish_start name fields))
+
 abbrev pub OpenBody : List ℕ → DetailedTag → Type 0
 OpenBody input r =
   (name : List ℕ) × (rest : List ℕ) × NameScan input name rest ×
-    cond (eqb (length name) 0) (r ≡ None)
-      ((fields : FieldsResult) × ReadFields rest [] fields × (r ≡ finish_start name fields))
+    OpenFinish (eqb (length name) 0) name rest r
 
 -- End tags never have attributes. Reuse the original end-tag grammar.
+abbrev pub detailed_branch : Bool → Bool → ℕ → List ℕ → DetailedTag → Type 0
+detailed_branch bracket slash b rest r =
+  cond bracket
+    (cond slash
+      ((end_tag : TagResult) × TagBody true rest end_tag × (r ≡ with_fields [] end_tag))
+      (OpenBody (b ∷ rest) r))
+    (r ≡ None)
+
 abbrev pub DetailedScan : List ℕ → DetailedTag → Type 0
 DetailedScan [] r = r ≡ None
 DetailedScan (_ ∷ []) r = r ≡ None
 DetailedScan (a ∷ b ∷ rest) r =
-  cond (eqb a 60)
-    (cond (eqb b 47)
-      ((end_tag : TagResult) × TagBody true rest end_tag × (r ≡ with_fields [] end_tag))
-      (OpenBody (b ∷ rest) r))
-    (r ≡ None)
+  detailed_branch (eqb a 60) (eqb b 47) b rest r
 
 -- Pairwise inequality stated independently of the executable search.
 abbrev pub Absent : List ℕ → Fields → Type 0

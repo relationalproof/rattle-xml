@@ -1,0 +1,72 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Determinism ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, List, None, Some, [], eqb, false, refl, true,
+    ℕ, ◌∷◌, ◌≡◌
+from Rattle.xml.specs use Attribute, AttrResult, DetailedScan, DetailedTag, Fields, FieldsResult,
+    OpenBody, OpenFinish, RawValue, ReadFields, Value, done, duplicate, malformed, more,
+    detailed_branch
+from Rattle.xml.crate.proofs.Names use name_unique, body_unique
+from std.Path use sym, ◌∙◌
+
+-- Split the disjunction on XML character validity before comparing values.
+value_unique : (key : List ℕ) (raw : RawValue) (r s : AttrResult) →
+  Value key raw r → Value key raw s → r ≡ s
+value_unique _ None _ _ p q = p ∙ sym q
+value_unique _ (Some _) _ _ p q = grind
+
+pub attribute_unique : {xs : List ℕ} {r s : AttrResult} →
+  Attribute xs r → Attribute xs s → r ≡ s
+attribute_unique {xs} {r} {s} (a, x, first, p) (b, y, second, q) =
+  let same = name_unique first second in
+  value_unique b _ r s (rw (same.0, same.1) at p) q
+
+-- Induct over a parse derivation. The only recursive case has two
+-- successful, fresh attributes, whose keys, values and tails must agree.
+pub fields_unique : {xs : List ℕ} {seen : Fields} {r s : FieldsResult} →
+  ReadFields xs seen r → ReadFields xs seen s → r ≡ s
+fields_unique (done _ _ _) (done _ _ _) = refl
+fields_unique (done _ _ p) (malformed _ _ q _) = absurd (cc)
+fields_unique (done _ _ p) (duplicate _ _ _ _ _ q _ _) = absurd (cc)
+fields_unique (done _ _ p) (more _ _ _ _ _ _ q _ _ _) = absurd (cc)
+fields_unique (malformed _ _ p _) (done _ _ q) = absurd (cc)
+fields_unique (malformed _ _ _ _) (malformed _ _ _ _) = refl
+fields_unique (malformed _ _ _ _) (duplicate _ _ _ _ _ _ _ _) = refl
+fields_unique (malformed _ _ _ p) (more _ _ _ _ _ _ _ q _ _) = absurd (cc (attribute_unique p q))
+fields_unique (duplicate _ _ _ _ _ p _ _) (done _ _ q) = absurd (cc)
+fields_unique (duplicate _ _ _ _ _ _ _ _) (malformed _ _ _ _) = refl
+fields_unique (duplicate _ _ _ _ _ _ _ _) (duplicate _ _ _ _ _ _ _ _) = refl
+fields_unique (duplicate _ _ _ _ _ _ p bad) (more _ _ _ _ _ _ _ q ok _) =
+  absurd (cc only (attribute_unique p q, bad, ok))
+fields_unique (more _ _ _ _ _ _ p _ _ _) (done _ _ q) = absurd (cc)
+fields_unique (more _ _ _ _ _ _ _ p _ _) (malformed _ _ _ q) = absurd (cc (attribute_unique p q))
+fields_unique (more _ _ _ _ _ _ _ p ok _) (duplicate _ _ _ _ _ _ q bad) =
+  absurd (cc only (attribute_unique p q, bad, ok))
+fields_unique (more _ _ k v xs _ _ p _ a) (more _ _ l w ys _ _ q _ b) =
+  let same = attribute_unique p q in
+  let keys : k ≡ l = cc only (same) in
+  let values : v ≡ w = cc only (same) in
+  let rest : xs ≡ ys = cc only (same) in
+  fields_unique a (rw (sym keys, sym values, sym rest) at b)
+
+finish_unique : (empty : Bool) (name rest : List ℕ) (r s : DetailedTag) →
+  OpenFinish empty name rest r → OpenFinish empty name rest s → r ≡ s
+finish_unique true _ _ _ _ p q = p ∙ sym q
+finish_unique false _ _ _ _ (_, a, p) (_, b, q) = cc only (fields_unique a b, p, q)
+
+open_unique : {xs : List ℕ} {r s : DetailedTag} → OpenBody xs r → OpenBody xs s → r ≡ s
+open_unique {xs} {r} {s} (a, x, first, p) (b, y, second, q) =
+  let same = name_unique first second in
+  finish_unique _ b y r s (rw (same.0, same.1) at p) q
+
+branch_unique : (bracket slash : Bool) (b : ℕ) (rest : List ℕ) (r s : DetailedTag) →
+  detailed_branch bracket slash b rest r → detailed_branch bracket slash b rest s → r ≡ s
+branch_unique false _ _ _ _ _ p q = p ∙ sym q
+branch_unique true false _ _ _ _ p q = open_unique p q
+branch_unique true true _ rest _ _ (_, a, p) (_, b, q) = cc only (body_unique {closing = true} {input = rest} a b, p, q)
+
+pub detailed_unique : (xs : List ℕ) (r s : DetailedTag) →
+  DetailedScan xs r → DetailedScan xs s → r ≡ s
+detailed_unique [] _ _ p q = p ∙ sym q
+detailed_unique (_ ∷ []) _ _ p q = p ∙ sym q
+detailed_unique (a ∷ b ∷ rest) r s p q = branch_unique (eqb a 60) (eqb b 47) b rest r s p q
