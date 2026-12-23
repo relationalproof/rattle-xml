@@ -28,6 +28,11 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", "c <= 0xeffff", "c <= 0xfffff", "xml/src/lib.rt", "is_name_start"),
+            ("xml/src/lib.rt", "first = false;", "first = true;", "xml/proofs/Names.antt", "consume known"),
+            ("xml/src/lib.rt", "b != b'\\r'", "b != b'\\x0b'", "xml/src/lib.rt", "skip_space"),
+            ("xml/src/lib.rt", "TagKind::Empty, name", "TagKind::Start, name", "xml/src/lib.rt", "tag_end"),
+            ("xml/src/lib.rt", "tag_body(true, tail)", "tag_body(false, tail)", "xml/src/lib.rt", "split_tag"),
             ("xml/src/lib.rt", "number(tail, 16)", "number(tail, 10)", "xml/src/lib.rt", "decode_char_ref"),
             ("xml/src/lib.rt", "return Some('&');", "return Some('<');", "xml/src/lib.rt", "decode_reference"),
             ("xml/src/lib.rt", "0xe000 <= c && c <= 0xfffd", "0xe000 <= c && c <= 0xfffe", "xml/src/lib.rt", "is_xml_char"),
@@ -42,7 +47,7 @@ def main():
             path = dest / file
             original = path.read_text()
             if original.count(correct) != 1:
-                raise SystemExit(f"Mutation no longer applies to {file}")
+                raise SystemExit(f"Expected exactly one match in {file} for {correct!r}")
             path.write_text(original.replace(correct, wrong))
             result = build(dest.name)
             path.write_text(original)
