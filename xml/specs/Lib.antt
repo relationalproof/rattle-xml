@@ -165,10 +165,12 @@ TagBody closing input result =
   (name : List ℕ) × (rest : List ℕ) × NameScan input name rest ×
   (result ≡ cond (eqb (length name) 0) None (tag_end closing name (skip_space rest)))
 
+abbrev pub tag_branch : Bool → Bool → ℕ → List ℕ → TagResult → Type 0
+tag_branch bracket slash b rest r =
+  cond bracket (cond slash (TagBody true rest r) (TagBody false (b ∷ rest) r)) (r ≡ None)
+
 abbrev pub TagScan : List ℕ → TagResult → Type 0
 TagScan [] result = result ≡ None
 TagScan (_ ∷ []) result = result ≡ None
 TagScan (a ∷ b ∷ rest) result =
-  cond (eqb a 60)
-    (cond (eqb b 47) (TagBody true rest result) (TagBody false (b ∷ rest) result))
-    (result ≡ None)
+  tag_branch (eqb a 60) (eqb b 47) b rest result

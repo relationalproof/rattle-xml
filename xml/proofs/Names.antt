@@ -3,10 +3,10 @@ mod Names ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use Bool, List, [], drop, eqb, false, length, refl, take, true, ℕ,
     ◌&&◌, ◌++◌, ◌-◌, ◌∷◌, ◌≡◌
-from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
+from Rattle.core.specs.Text.Utf8 use IsFirst, IsScalar, encode, encode_all
 from Rattle.core.specs.Lemmas.Text.Utf8 use first_once
 from Rattle.xml.crate.invariants use Naming
-from Rattle.xml.specs use NameChars, NameScan, Stopped, member
+from Rattle.xml.specs use NameChars, NameScan, Stopped, member, TagBody, TagResult, TagScan, tag_branch
 from native.List use length-append
 from std.List use append-nil, append_assoc
 from std.Path use ap, sym, ◌∙◌
@@ -68,3 +68,57 @@ pub split_name-returns {𝓁} : needs.split_name-returns-goal {𝓁}
 split_name-returns known =
   finish known.loop-rest.invariant (grind) (grind) λ c tail it _.
     absurd (grind only (it.1, known.len.ensures.value, known.loop-rest-test.is))
+
+-- NameScan is relational. Show that its witnesses cannot be chosen to
+-- accept a shorter name or to change the result of a tag recognition.
+scalar : (first : Bool) (c : ℕ) → member first c ≡ true → IsScalar c
+scalar first c ok = grind
+
+unique : (first : Bool) (xs ys left right : List ℕ) →
+  NameChars first xs → NameChars first ys →
+  encode_all xs ++ left ≡ encode_all ys ++ right →
+  Stopped (first && eqb (length xs) 0) left →
+  Stopped (first && eqb (length ys) 0) right →
+  (xs ≡ ys) × (left ≡ right)
+unique first [] [] _ _ _ _ eq _ _ = (refl, eq)
+unique first [] (y ∷ ys) left right _ b eq stop _ =
+  absurd (stop y (encode_all ys ++ right)
+    (scalar first y b.0, eq ∙ append_assoc (encode y) (encode_all ys) right) (grind only (b.0)))
+unique first (x ∷ xs) [] left right a _ eq _ stop =
+  absurd (stop x (encode_all xs ++ left)
+    (scalar first x a.0, sym eq ∙ append_assoc (encode x) (encode_all xs) left) (grind only (a.0)))
+unique first (x ∷ xs) (y ∷ ys) left right a b eq stop_left stop_right =
+  let both = first_once {text = encode_all (x ∷ xs) ++ left}
+        x y (encode_all xs ++ left) (encode_all ys ++ right)
+        (scalar first x a.0, append_assoc (encode x) (encode_all xs) left)
+        (scalar first y b.0, eq ∙ append_assoc (encode y) (encode_all ys) right) in
+  let xl : (first && eqb (length (x ∷ xs)) 0) ≡ false = grind in
+  let yl : (first && eqb (length (y ∷ ys)) 0) ≡ false = grind in
+  let ih = unique false xs ys left right a.1 b.1 both.1
+        (rw xl at stop_left)
+        (rw yl at stop_right) in
+  (cc only (both.0, ih.0), ih.1)
+
+pub name_unique : {input a b left right : List ℕ} →
+  NameScan input a left → NameScan input b right → (a ≡ b) × (left ≡ right)
+name_unique {input} {a} {b} {left} {right} (xs, ax, ex, px, sx) (ys, ay, ey, py, sy) =
+  let same = unique true xs ys left right ax ay (cc only (ex, ey, px, py)) sx sy in
+  (cc only (ex, ey, same.0), same.1)
+
+body_unique : {closing : Bool} {input : List ℕ} {r s : TagResult} →
+  TagBody closing input r → TagBody closing input s → r ≡ s
+body_unique (a, left, x, p) (b, right, y, q) =
+  let same = name_unique x y in
+  cc only (same.0, same.1, p, q)
+
+branch_unique : (bracket slash : Bool) (b : ℕ) (rest : List ℕ) (r s : TagResult) →
+  tag_branch bracket slash b rest r → tag_branch bracket slash b rest s → r ≡ s
+branch_unique false _ _ _ _ _ p q = p ∙ sym q
+branch_unique true true b rest r s p q = body_unique {closing = true} {input = rest} p q
+branch_unique true false b rest r s p q = body_unique {closing = false} {input = b ∷ rest} p q
+
+pub tag_unique : (input : List ℕ) (r s : TagResult) →
+  TagScan input r → TagScan input s → r ≡ s
+tag_unique [] _ _ p q = p ∙ sym q
+tag_unique (_ ∷ []) _ _ p q = p ∙ sym q
+tag_unique (a ∷ b ∷ rest) r s p q = branch_unique (eqb a 60) (eqb b 47) b rest r s p q
