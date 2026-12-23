@@ -113,3 +113,18 @@ fn invalid_numeric_references() {
     assert!(super::decode_char_ref(b"&#6a;").is_none());
     assert!(super::decode_char_ref(b"&# 65;").is_none());
 }
+
+#[test]
+fn predefined_entities() {
+    assert!(super::decode_reference(b"&amp;") == Some('&'));
+    assert!(super::decode_reference(b"&lt;") == Some('<'));
+    assert!(super::decode_reference(b"&gt;") == Some('>'));
+    assert!(super::decode_reference(b"&quot;") == Some('"'));
+    assert!(super::decode_reference(b"&apos;") == Some('\''));
+    assert!(super::decode_reference(b"&#x26;") == Some('&'));
+    assert!(super::decode_reference(b"&#13;") == Some('\r'));
+    assert!(super::decode_reference(b"&AMP;").is_none());
+    assert!(super::decode_reference(b"&nbsp;").is_none());
+    assert!(super::decode_reference(b"&lt").is_none());
+    assert!(super::decode_reference(b"&amp;lt;").is_none());
+}

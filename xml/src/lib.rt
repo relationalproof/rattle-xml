@@ -139,3 +139,27 @@ pub fn decode_char_ref(input: &[u8]) -> Option<char>
     let (&first, tail) = body.split_first()?;
     if first == b'x' { number(tail, 16) } else { number(body, 10) }
 }
+
+/// Decode one complete character reference or predefined entity.
+/// No DTD, external resolution or recursive expansion.
+#[total]
+pub fn decode_reference(input: &[u8]) -> Option<char>
+    ensures { result ≡ specs.reference input.now }
+{
+    if input == b"&amp;" {
+        return Some('&');
+    }
+    if input == b"&lt;" {
+        return Some('<');
+    }
+    if input == b"&gt;" {
+        return Some('>');
+    }
+    if input == b"&quot;" {
+        return Some('"');
+    }
+    if input == b"&apos;" {
+        return Some('\'');
+    }
+    decode_char_ref(input)
+}

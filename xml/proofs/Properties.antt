@@ -1,3 +1,5 @@
+from Rattle.xml.specs use reference as decode_reference
+from RattleGenerated.Prelude use Some, ◌⊎◌
 from Rattle.xml.specs use escape_text, text_byte
 from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, not, refl, true, ◌&&◌, ◌||◌, ℕ, ◌++◌, ◌∷◌, ◌≡◌
 from native.List use drop, get_or
@@ -50,3 +52,9 @@ clean_byte x ys = grind
 pub escaped_syntax : (xs : List ℕ) → clean (escape_text xs) ≡ true
 escaped_syntax [] = refl
 escaped_syntax (x ∷ xs) = clean_byte x (escape_text xs) ∙ escaped_syntax xs
+
+-- Every reference the serializer can emit is accepted by the real decoder.
+pub emitted_reference : (b : ℕ) →
+  (b ≡ 38 ⊎ b ≡ 60 ⊎ b ≡ 62 ⊎ b ≡ 13) →
+  decode_reference (text_byte b) ≡ Some b
+emitted_reference b special = grind

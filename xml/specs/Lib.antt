@@ -1,3 +1,4 @@
+from Rattle.core.specs.Traits.Cmp use list_eq
 from RattleGenerated.Prelude use false, ltb, ◌+◌, ◌-◌
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode_all
 from RattleGenerated.Prelude use
@@ -95,3 +96,13 @@ char_ref [] = None
 char_ref (_ ∷ []) = None
 char_ref (a ∷ b ∷ rest) =
   cond (eqb a 38 && eqb b 35) (numeric_body rest) None
+
+-- XML 1.0 §4.6. Match the full spelling, including the semicolon.
+abbrev pub reference : List ℕ → Option ℕ
+reference xs =
+  cond (list_eq eqb xs [ 38, 97, 109, 112, 59 ]) (Some 38)
+  (cond (list_eq eqb xs [ 38, 108, 116, 59 ]) (Some 60)
+  (cond (list_eq eqb xs [ 38, 103, 116, 59 ]) (Some 62)
+  (cond (list_eq eqb xs [ 38, 113, 117, 111, 116, 59 ]) (Some 34)
+  (cond (list_eq eqb xs [ 38, 97, 112, 111, 115, 59 ]) (Some 39)
+    (char_ref xs)))))
