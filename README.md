@@ -1,10 +1,10 @@
 # RattleXML
 
-A Rattle scanner, document checker and DOM parser for a subset of XML 1.0 encoded in UTF-8, with AnTT proofs for the library and streaming Linux CLI. RattleRuby can opt into a read-only subset of the Nokogiri XML API. A separate load shim supports selected Rails helpers. HTML sanitization is unavailable.
+A Rattle scanner, document checker, DOM parser and element query engine for a subset of XML 1.0 encoded in UTF-8, with AnTT proofs for the library and streaming Linux CLI. RattleRuby can opt into a read-only subset of the Nokogiri XML API. A separate load shim supports selected Rails helpers. HTML sanitization is unavailable.
 
 RattleXML 是以 Rattle 寫成的 XML 工具庫，使用 AnTT 描述與驗證核心函式。長期目標是讓 RattleRuby 在執行 Rails 時能使用 Nokogiri 相容介面。
 
-目前支援 XML 1.0 元素內的文字驗證、轉義、單一參照解碼，以及標籤、屬性、文字、CDATA、註解和處理指令的掃描。可檢查支援範圍內的整份文件，或建立 DOM 供 Rattle 和 RattleRuby 讀取。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未支援完整 XML 規格、HTML 解析與清理。
+目前支援 XML 1.0 元素內的文字驗證、轉義、單一參照解碼，以及標籤、屬性、文字、CDATA、註解和處理指令的掃描。可檢查支援範圍內的整份文件，或建立 DOM 供 Rattle 和 RattleRuby 讀取及查詢。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未支援完整 XML 規格、HTML 解析與清理。
 
 ## 在本機執行
 
@@ -166,6 +166,23 @@ assert!(nodes[2].2.as_slice() == b"text");
 - 父元素索引從 0 起算。根元素、根外註解與根外處理指令的父節點是文件，以 `None` 表示。文件本身、BOM、XML 宣告、根外空白和結束標籤不佔用索引。
 - 解析器會保留所有節點。只需判斷文件是否有效時可用 `xml::is_document` 節省記憶體。
 
+### 在 Rattle 查詢元素
+
+`xml::select(&nodes, context, &steps)` 接受 `parse_dom` 建立的節點、起點和一系列 `xml::QueryStep`，依文件順序回傳不重複的元素索引。`None` 從文件開始，`Some(i)` 從第 i 個節點下方開始。空路徑不會選取任何節點。
+
+每一步使用 `(deep, name, filters)`。`deep` 為 `true` 時搜尋所有後代，`false` 時只搜尋直接子元素。空名稱代表萬用字元。每一個篩選條件都必須成立，條件格式為 `(屬性名, AttrOp, 比對值)`。`Present` 只要求有該屬性，`Equal` 比對完整值，`Word` 在以 XML 空白分隔的詞中尋找完整相符的詞。
+
+```rattle
+let Some(rows) = xml::parse_dom(b"<r><a class='red hot'/><a class='redder'/></r>") else { panic!() };
+let mut filters = Vec::new();
+filters.push((Vec::from(b"class"), xml::AttrOp::Word, Vec::from(b"red")));
+let steps = [(true, Vec::from(b"a"), filters)];
+let hits = xml::select(&rows, None, &steps);
+assert!(hits.len() == 1 && hits[0] == 1);
+```
+
+每一步按順序掃描全部節點一次，利用父索引判斷搜尋範圍。即使多個祖先符合前一步，同一個後代仍只會出現一次。暫存空間隨節點數線性成長。比對屬性的額外成本取決於條件數、屬性數量及字串長度。
+
 ## 在 RattleRuby 讀取 XML
 
 這是選用功能。需要同層 Rattle 專案中的 `rattle/examples/rattleruby` 原始碼，前述公開版本 `e3dac16cc` 尚未包含它。[建置腳本](build-rattleruby.py)在暫存副本加入 [VM 介面](integration/rattle_xml.rt)，將 `//xml` 直接連結到 `build/rattleruby-xml`。原本的 RattleRuby 原始碼和執行檔不會改動。
@@ -186,9 +203,31 @@ RB
 
 - `RattleXML.parse`、`Nokogiri.XML`、`Nokogiri::XML.parse` 和 `Nokogiri::XML::Document.parse` 都只接受一個 UTF-8 字串。格式錯誤或超出支援範圍會拋出 `Nokogiri::XML::SyntaxError`，訊息包含上述錯誤位元組位置。不提供錯誤修復、額外參數或設定區塊。
 - 可讀取 `root`、`parent`、`document`、`children`、`element_children`、`name`、`type`、`keys` 和 `node["id"]`。`children` 是凍結的 Ruby 陣列，沒有 Nokogiri `NodeSet` 的查詢功能。
-- 元素和文件的 `text` 與 `content` 依序串接後代文字與 CDATA，略過註解與處理指令。處理指令節點支援 `processing_instruction?`、`name` 和 `content`。尚無 XPath、CSS 查詢、序列化、片段解析或 HTML 清理。
+- 元素和文件的 `text` 與 `content` 依序串接後代文字與 CDATA，略過註解與處理指令。處理指令節點支援 `processing_instruction?`、`name` 和 `content`。尚無序列化、片段解析或 HTML 清理。
 
-[驗收腳本](tests/dom/check.rb)在 CRuby／Nokogiri 和 RattleRuby 上執行同一份程式，比對 5 份文件的 35 個節點，另測 256 層巢狀元素的文字讀取。RattleRuby 還會測試 15 個錯誤位置、拒絕未支援的操作和節點凍結。這組測試獨立於 `./verify.sh`。AnTT 證明涵蓋 Rattle XML 核心，VM 轉換與 Ruby 介面目前由測試檢查。
+### 使用 CSS 與 XPath 子集
+
+```ruby
+require "rattle_xml"
+doc = Nokogiri.XML("<menu><tea id='1' class='hot'>紅茶</tea><tea id='2'>綠茶</tea></menu>")
+puts doc.css("menu > tea").map { |tea| tea["id"] }.join(",")  # 1,2
+puts doc.at_css("tea.hot").text                              # 紅茶
+puts doc.root.xpath("./tea[@id]").size                       # 2
+puts doc.at_xpath("//tea[@id='2']").text                     # 綠茶
+```
+
+| 查詢 | 支援的寫法 |
+| --- | --- |
+| CSS | `tea`、`*`、`#one`、`.hot`、`tea.hot[lang='zh']`、`[id]`、`menu tea`、`menu > tea` |
+| XPath | `/menu/tea`、`//tea`、`tea`、`./tea`、`.//tea`、`*`、`tea[@id]`、`tea[@id="2"]` |
+
+`css` 從目前節點下方找後代。XPath 的 `/` 和 `//` 從文件開始，`./`、`.//` 和不帶前綴的路徑從目前節點開始。名稱與屬性值區分大小寫。屬性值比對的是解析後的字串。查詢只適用於不使用命名空間的 XML，無法解析前綴或套用預設命名空間。
+
+`css` 和 `xpath` 回傳唯讀 `Nokogiri::XML::NodeSet`，可用 `each`、`map`、`[]`、`size`、`first`、`last`、`empty?` 和 `text`。`at_css` 和 `at_xpath` 回傳第一個符合的原始節點，找不到時回傳 `nil`。每次查詢會從已解析的資料複製元素名稱和屬性供核心比對。即使只取第一筆，目前仍會計算整份結果。
+
+每次限傳一個字串。尚未支援 CSS 群組、跳脫、虛擬類別、XPath 位置條件、函式、聯集與回傳屬性節點。無法解析的查詢會拋出 `Nokogiri::CSS::SyntaxError` 或 `Nokogiri::XML::XPath::SyntaxError`，不會執行已讀取的部分路徑。
+
+[驗收腳本](tests/dom/check.rb)在 CRuby／Nokogiri 和 RattleRuby 上執行同一份程式，比對 5 份文件的 35 個節點，另比對 [58 組查詢](tests/dom/query.rb)、第一筆結果及節點身分。256 層巢狀元素測試涵蓋文字讀取和重疊祖先。RattleRuby 還會測試 15 個錯誤位置、26 個拒絕查詢、未支援的操作和節點凍結。這組測試獨立於 `./verify.sh`。AnTT 證明涵蓋 Rattle XML 核心，CSS 和 XPath 字串編譯、VM 轉換與 Ruby 介面目前由測試檢查。
 
 ## 形式化驗證與測試
 
@@ -213,6 +252,7 @@ mise exec ruby@3.4.13 -- ./verify.sh
 | [父節點索引](xml/proofs/Parents.antt) | 每個存在的父索引都指向先前的元素節點。沿父索引回溯時索引嚴格遞減，不會形成循環。 |
 | [文件錯誤位置](xml/proofs/Dom.antt) | 失敗位置在輸入長度範圍內。到達該位置之前的每一步都成功，當前步驟被拒絕或在結尾缺少完整根元素。 |
 | [結果唯一性](xml/proofs/Determinism.antt) | 對同一輸入，單一屬性、屬性清單、標籤、內容、處理指令與文件規格都至多允許一個結果。拒絕文件時，錯誤位置也唯一。 |
+| [元素查詢](xml/proofs/Query.antt) | 對每條已編譯路徑，索引出現在結果中若且唯若對應節點符合 [AnTT 路徑求值規格](xml/specs/Lib.antt)。所有結果都是範圍內的元素索引，且嚴格遞增。 |
 | [分段與長度](xml/specs/Lib.antt) | 任意切分後再串接等於一次轉義。長度為 n 的輸入，輸出介於 n 和 5n 位元組。 |
 | [語法與可逆性](xml/proofs/Properties.antt) | 輸出不含原始小於號、大於號或 CR，每個 `&` 都開始一個完整的指定參照。規格中的左逆函式能還原原文，因此不同輸入不會得到相同輸出。 |
 | [CLI 系統呼叫](cli/specs/Lib.antt) | 寫出的資料是已讀資料轉義後的前綴，最多還有 40,960 位元組待寫。退出碼 0 表示讀至 EOF 且完整輸出，退出碼 1 對應讀寫失敗。 |
@@ -222,12 +262,13 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 
 | 測試 | 覆蓋範圍 |
 | --- | --- |
-| [Rattle 單元測試](xml/src/tests.rt) | 45 個案例，涵蓋 UTF-8 錯誤、首錯位置、實體、屬性、混合內容、宣告、處理指令、文件結構與 DOM，包含 4,096 層巢狀元素。遍歷 1,114,112 個 Unicode 碼位，逐一測試名稱規則和十進位、十六進位參照。 |
+| [Rattle 單元測試](xml/src/tests.rt) | 49 個案例，涵蓋 UTF-8 錯誤、首錯位置、實體、屬性、混合內容、宣告、處理指令、文件結構、DOM 與查詢，包含 4,096 層巢狀元素。遍歷 1,114,112 個 Unicode 碼位，逐一測試名稱規則和十進位、十六進位參照。 |
 | [串流測試](tests/stream.py) | 所有 65,536 種位元組配對、8 KiB 和 16 KiB 邊界、讀取目錄與寫入 `/dev/full` 的失敗路徑。 |
 | [Nokogiri 互通測試](tests/nokogiri.rb) | 6 個範例和 XML 1.0 允許的全部 1,112,033 個字元值，分批嚴格解析並逐一比對文字。 |
 | [標籤互通測試](tests/tags.rb) | 用 Nokogiri Reader 讀取 16 份文件，逐一比對 50 個標籤事件的種類、名稱和順序、19 組屬性的名稱與值，確認讀完整份輸入。另比對 8 份格式錯誤文件的拒絕結果。 |
 | [內容與文件互通測試](tests/tags.rb) | 與 Nokogiri DOM 比對 12 個內容節點。以兩套各 8 種符號（含空字串）組合 8,192 組長度為 4 的序列，逐組比對 `is_document`、`document_error_offset`、`parse_dom` 與 Nokogiri 嚴格模式的接受或拒絕結果。Nokogiri 1.19.7 的 Reader 對 CDATA 保留原始 CRLF，故此處用 DOM 檢查換行。 |
-| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。另改壞名稱上限、首字元狀態、空白判定與兩種標籤的辨識。屬性測試涵蓋空白替換、CRLF、引號、等號與兩種名稱比較錯誤。另含 7 項內容和文件錯誤，以及 4 項 DOM 錯誤（父索引、遺漏屬性、CDATA 種類、遺漏父節點）。另測 8 項 BOM、宣告、處理指令和錯誤位置的變更。38 項都必須在指定位置被拒絕。 |
+| [查詢互通測試](tests/tags.rb) | 用 4 個起點和兩步路徑組合成 144 個案例，逐筆比對 Nokogiri XPath 的完整結果與順序。無須安裝 RattleRuby。 |
+| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。另改壞名稱上限、首字元狀態、空白判定與兩種標籤的辨識。屬性測試涵蓋空白替換、CRLF、引號、等號與兩種名稱比較錯誤。另含 7 項內容和文件錯誤，以及 4 項 DOM 錯誤（父索引、遺漏屬性、CDATA 種類、遺漏父節點）。另測 8 項 BOM、宣告、處理指令和錯誤位置的變更。新增 8 項查詢錯誤，涵蓋索引、屬性、起點與搜尋範圍。46 項都必須在指定位置被拒絕。 |
 
 ## 轉義規則
 
@@ -277,7 +318,7 @@ TextApp 使用原版 Action View 的文字助手，直接呼叫應用註冊的 R
 
 ## 後續工作
 
-1. 加入唯讀節點查詢，先支援常用的 CSS 選擇器和 XPath 子集。
+1. 將查詢字串編譯納入形式化驗證，並減少重複查詢時的資料複製。
 2. 加入 XML 序列化與來回驗證，並以 CRuby 和 Nokogiri 比對結果。
 3. 在 RattleRuby 支援 SQLite 後重跑嚴格驗收。
 
