@@ -384,3 +384,57 @@ fn invalid_content() {
     assert!(split_content(b"<!--a--->").is_none());
     assert!(split_content(b"<!--").is_none());
 }
+
+#[test]
+fn complete_documents() {
+    use super::is_document;
+    assert!(is_document(b"<r/>"));
+    assert!(is_document(b" \t<!--before--><r><r/><r></r></r>\r\n<!--after-->"));
+    assert!(is_document("<茶 產地='台灣'>a &amp; b<葉/>\n<![CDATA[x<y]]><!-- ok --></茶>".as_bytes()));
+    assert!(is_document(b"<a><b/><c><d></d></c>e&#x21;</a>"));
+}
+
+#[test]
+fn document_structure() {
+    use super::is_document;
+    assert!(!is_document(b""));
+    assert!(!is_document(b"\t\r\n<!--empty-->"));
+    assert!(!is_document(b"<a/><b/>"));
+    assert!(!is_document(b"<a></a> <!--x--> <a/>"));
+    assert!(!is_document(b"</a>"));
+    assert!(!is_document(b"<a><b/>"));
+    assert!(!is_document(b"<a><b></a></b>"));
+    assert!(!is_document(b"<a></A>"));
+    assert!(!is_document(b"<a/></a>"));
+    assert!(!is_document(b"text<a/>"));
+    assert!(!is_document(b"<a/>text"));
+    assert!(!is_document(b"&#32;<a/>"));
+    assert!(!is_document(b"<a/><![CDATA[]]>"));
+    assert!(!is_document(b"<a x='1' x='2'/>"));
+    assert!(!is_document(b"<a>&unknown;</a>"));
+    assert!(!is_document(b"<a><!--a--b--></a>"));
+    assert!(!is_document(b"<a>]]></a>"));
+    assert!(!is_document(b"<a/>\xff"));
+}
+
+#[test]
+fn unsupported_document_markup() {
+    use super::is_document;
+    assert!(!is_document(b"<?xml version='1.0'?><a/>"));
+    assert!(!is_document(b"\xef\xbb\xbf<a/>"));
+    assert!(!is_document(b"<!DOCTYPE a><a/>"));
+    assert!(!is_document(b"<a><?pi x?></a>"));
+}
+
+#[test]
+fn iterative_nesting() {
+    let mut input = Vec::new();
+    for _ in 0..4096 {
+        super::append_bytes(&mut input, b"<x>");
+    }
+    assert!(!super::is_document(&input));
+    for _ in 0..4096 {
+        super::append_bytes(&mut input, b"</x>");
+    }
+    assert!(super::is_document(&input));
+}

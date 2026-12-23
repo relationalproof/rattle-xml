@@ -3,9 +3,9 @@ from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, 
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, take, eqb, false, leb, length, ltb, refl, true, ℕ, ⊤,
-    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
-from native.List use length-append
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, take, eqb, false, leb, length, ltb, not, refl, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, length-append
 from std.List use append_assoc
 
 -- XML 1.0 element character data, expressed as UTF-8 bytes.
@@ -376,3 +376,66 @@ ContentValue kind (Some t) r =
 
 abbrev pub Content : List ℕ → ContentResult → Type 0
 Content xs = ContentValue (content_parts xs).0 (content_parts xs).1
+
+-- Document state. The last name on the stack is the innermost open
+-- element. Once a root has been seen, an empty stack forbids a new root.
+abbrev pub Stack : Type 0
+Stack = List (List ℕ)
+
+abbrev pub close_top : Stack → List ℕ → Option Stack
+close_top stack name =
+  let last = length stack - 1 in
+  cond (eqb (length stack) 0) None
+    (elim (get_elem? stack last) [
+      None ↦ None
+    | Some key ↦ cond (list_eq eqb key name) (Some (take last stack)) None ])
+
+abbrev pub update : Bool → Stack → TagKind → List ℕ → Option Stack
+update seen stack kind name =
+  cond (seen && eqb (length stack) 0) None
+    (elim kind [
+      Start ↦ Some (stack ++ [ name ])
+    | Empty ↦ Some stack
+    | End ↦ close_top stack name ])
+
+abbrev pub Next : Type 0
+Next = Option (List ℕ × Stack × Bool)
+
+abbrev pub after_tag : Bool → Stack → DetailedTag → Next
+after_tag _ _ None = None
+after_tag seen stack (Some t) =
+  elim (update seen stack t.0 t.1) [
+    None ↦ None
+  | Some next ↦ Some (t.3, next, true) ]
+
+abbrev pub after_content : Bool → Stack → ContentResult → Next
+after_content _ _ None = None
+after_content seen stack (Some t) =
+  let comment : Bool = elim t.0 [ Text ↦ false | CData ↦ false | Comment ↦ true ] in
+  cond (ltb 0 (length stack) || comment) (Some (t.2, stack, seen)) None
+
+-- Outside the root, allow only literal XML whitespace and comments.
+-- A reference to a whitespace character is not a whitespace token.
+abbrev pub outside_space : List ℕ → Stack → Bool
+outside_space xs stack = eqb (length stack) 0 && ltb (length (skip_space xs)) (length xs)
+
+abbrev pub tag_prefix : List ℕ → Bool
+tag_prefix xs = starts_with eqb xs [ 60 ] && not (starts_with eqb xs [ 60, 33 ])
+
+abbrev pub Step : List ℕ → Stack → Bool → Next → Type 0
+Step xs stack seen r =
+  cond (outside_space xs stack) (r ≡ Some (skip_space xs, stack, seen))
+    (cond (tag_prefix xs)
+      ((t : DetailedTag) × DetailedScan xs t × (r ≡ after_tag seen stack t))
+      ((c : ContentResult) × Content xs c × (r ≡ after_content seen stack c)))
+
+-- A complete derivation must either fail at a rejected step or reach EOF.
+-- Acceptance requires one root and no unmatched start tags.
+pub data Document : List ℕ → Stack → Bool → Bool → Type 0 where
+  eof : (xs : List ℕ) (stack : Stack) (seen : Bool) → length xs ≡ 0 →
+    Document xs stack seen (seen && eqb (length stack) 0)
+  rejected : (xs : List ℕ) (stack : Stack) (seen : Bool) → 0 < length xs →
+    Step xs stack seen None → Document xs stack seen false
+  advance : (xs : List ℕ) (stack : Stack) (seen : Bool) (rest : List ℕ) (next : Stack) (started ok : Bool) →
+    length rest < length xs → Step xs stack seen (Some (rest, next, started)) →
+    Document rest next started ok → Document xs stack seen ok

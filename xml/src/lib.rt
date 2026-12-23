@@ -595,5 +595,77 @@ pub fn split_content(input: &[u8]) -> Option<(ContentKind, Vec<u8>, &[u8])>
     Some((kind, normalize(raw, false, expand)?, tail))
 }
 
+#[total]
+fn update(stack: &mut Vec<Vec<u8>>, seen: bool, kind: TagKind, name: &[u8]) -> bool
+    ensures {
+        (cond result (Some stack.new) None) ≡ specs.update seen stack.old kind name.now
+    }
+{
+    if seen && stack.len() == 0 {
+        return false;
+    }
+    match kind {
+        TagKind::Start => {
+            let mut owned = Vec::new();
+            append_bytes(&mut owned, name);
+            stack.push(owned);
+            true
+        }
+        TagKind::Empty => true,
+        TagKind::End => {
+            let Some(key) = stack.pop() else { return false };
+            key.as_slice() == name
+        }
+    }
+}
+
+#[total]
+fn document_step<'a>(input: &'a [u8], stack: &mut Vec<Vec<u8>>, seen: bool) -> Option<(&'a [u8], bool)>
+    ensures {
+        specs.Step input.now stack.old seen
+            (elim result [ None ↦ None | Some t ↦ Some (t.0.now, stack.new, t.1) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.0.now < length input.now ] }
+{
+    if stack.len() == 0 {
+        let rest = skip_space(input);
+        if rest.len() < input.len() {
+            return Some((rest, seen));
+        }
+    }
+    if input.starts_with(b"<") && !input.starts_with(b"<!") {
+        let (kind, name, _, tail) = split_tag_with_attributes(input)?;
+        if !update(stack, seen, kind, name) {
+            return None;
+        }
+        return Some((tail, true));
+    }
+    let (kind, _, tail) = split_content(input)?;
+    if stack.len() > 0 || matches!(kind, ContentKind::Comment) {
+        return Some((tail, seen));
+    }
+    None
+}
+
+/// Check one complete UTF-8 document in the supported XML subset.
+/// Accepts elements, attributes, text, CDATA and comments. No declaration,
+/// BOM, DTD, processing instructions or namespace processing.
+#[total]
+pub fn is_document(input: &[u8]) -> bool
+    ensures { specs.Document input.now [] false result }
+{
+    let mut stack = Vec::new();
+    let mut seen = false;
+    let mut rest = input;
+    while rest.len() > 0 {
+        let Some((tail, started)) = document_step(rest, &mut stack, seen) else {
+            return false;
+        };
+        rest = tail;
+        seen = started;
+    }
+    seen && stack.len() == 0
+}
+
 #[cfg(test)]
 mod tests;
