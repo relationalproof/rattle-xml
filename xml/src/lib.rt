@@ -82,3 +82,60 @@ pub fn try_escape_text(text: &[u8]) -> Result<Vec<u8>, usize>
 
 #[cfg(test)]
 mod tests;
+
+#[total]
+fn digit(b: u8) -> u32
+    ensures { result ≡ specs.digit b }
+    ensures range { result ≤ 16 }
+{
+    if b >= b'0' && b <= b'9' {
+        (b - b'0') as u32
+    } else if b >= b'A' && b <= b'F' {
+        (b - b'A') as u32 + 10
+    } else if b >= b'a' && b <= b'f' {
+        (b - b'a') as u32 + 10
+    } else {
+        16
+    }
+}
+
+#[total]
+fn number(mut rest: &[u8], radix: u32) -> Option<char>
+    requires { radix ≡ 10 ⊎ radix ≡ 16 }
+    ensures { result ≡ specs.number radix 0 rest.now }
+{
+    let mut n = 0u32;
+    while rest.len() > 0 {
+        let b = rest[0];
+        rest = rest.split_at(1).1;
+        if b == b';' {
+            if rest.len() == 0 && is_xml_char(n) {
+                return char::from_u32(n);
+            }
+            return None;
+        }
+        let d = digit(b);
+        if d >= radix {
+            return None;
+        }
+        n = n * radix + d;
+        if n > 0x10ffff {
+            return None;
+        }
+    }
+    None
+}
+
+/// Decode a single complete numeric XML character reference including its delimiters.
+#[total]
+pub fn decode_char_ref(input: &[u8]) -> Option<char>
+    ensures { result ≡ specs.char_ref input.now }
+{
+    let (&a, rest) = input.split_first()?;
+    let (&b, body) = rest.split_first()?;
+    if a != b'&' || b != b'#' {
+        return None;
+    }
+    let (&first, tail) = body.split_first()?;
+    if first == b'x' { number(tail, 16) } else { number(body, 10) }
+}

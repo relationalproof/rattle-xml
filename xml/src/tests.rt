@@ -85,3 +85,31 @@ fn every_code_point() {
         }
     }
 }
+
+#[test]
+fn numeric_references() {
+    assert!(super::decode_char_ref(b"&#13;") == Some('\r'));
+    assert!(super::decode_char_ref(b"&#00038;") == Some('&'));
+    assert!(super::decode_char_ref(b"&#x4e2D;") == Some('中'));
+    assert!(super::decode_char_ref(b"&#x1F331;") == Some('🌱'));
+    assert!(super::decode_char_ref(b"&#1114111;") == char::from_u32(0x10ffff));
+    assert!(super::decode_char_ref(b"&#x00000000000000000000000041;") == Some('A'));
+}
+
+#[test]
+fn invalid_numeric_references() {
+    assert!(super::decode_char_ref(b"").is_none());
+    assert!(super::decode_char_ref(b"&#;").is_none());
+    assert!(super::decode_char_ref(b"&#x;").is_none());
+    assert!(super::decode_char_ref(b"&#0;").is_none());
+    assert!(super::decode_char_ref(b"&#xD800;").is_none());
+    assert!(super::decode_char_ref(b"&#65535;").is_none());
+    assert!(super::decode_char_ref(b"&#x110000;").is_none());
+    assert!(super::decode_char_ref(b"&#4294967361;").is_none());
+    assert!(super::decode_char_ref(b"&#x100000041;").is_none());
+    assert!(super::decode_char_ref(b"&#X41;").is_none());
+    assert!(super::decode_char_ref(b"&#65").is_none());
+    assert!(super::decode_char_ref(b"&#65;abc").is_none());
+    assert!(super::decode_char_ref(b"&#6a;").is_none());
+    assert!(super::decode_char_ref(b"&# 65;").is_none());
+}

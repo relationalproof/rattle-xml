@@ -111,3 +111,10 @@ try_escape_text-returns known =
   let good : Valid known.args.text.now = rw known.in-None.is at known.invalid_offset.ensures.value in
   let same = known.escape_text.ensures.value in
   (good, same, subst Valid (sym (same ∙ ap escape_text good.2)) (preserves good.0 good.1))
+
+pub number-returns-then-is_xml_char {𝓁} : needs.number-returns-then-is_xml_char-goal {𝓁}
+number-returns-then-is_xml_char known =
+  let n = known.loop-rest.n in
+  let legal : xml_char n ≡ true = cc in
+  let parsed = (known.from_u32.ensures.value n).1 (refl, scalar n legal) in
+  grind (auto, parsed)
