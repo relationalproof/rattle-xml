@@ -16,45 +16,107 @@ module RattleXML
       raise Nokogiri::XML::SyntaxError, "invalid or unsupported XML at byte #{rows}"
     end
 
-    document = Nokogiri::XML::Document.new(BUILD, nil, "document", 9, nil, [])
     nodes = []
+    arena = [rows, nodes].freeze
+    document = Nokogiri::XML::Document.new(BUILD, nil, "document", 9, nil, [], arena)
     rows.each do |row|
       parent = row[1].nil? ? document : nodes[row[1]]
       value = row[2]
       case row[0]
       when :element
-        node = Nokogiri::XML::Element.new(BUILD, parent, value, 1, nil, row[3])
+        node = Nokogiri::XML::Element.new(BUILD, parent, value, 1, nil, row[3], arena)
       when :text
-        node = Nokogiri::XML::Text.new(BUILD, parent, "text", 3, value, [])
+        node = Nokogiri::XML::Text.new(BUILD, parent, "text", 3, value, [], arena)
       when :cdata
-        node = Nokogiri::XML::CDATA.new(BUILD, parent, "#cdata-section", 4, value, [])
+        node = Nokogiri::XML::CDATA.new(BUILD, parent, "#cdata-section", 4, value, [], arena)
       when :pi
-        node = Nokogiri::XML::ProcessingInstruction.new(BUILD, parent, row[4], 7, value, [])
+        node = Nokogiri::XML::ProcessingInstruction.new(BUILD, parent, row[4], 7, value, [], arena)
       when :comment
-        node = Nokogiri::XML::Comment.new(BUILD, parent, "comment", 8, value, [])
+        node = Nokogiri::XML::Comment.new(BUILD, parent, "comment", 8, value, [], arena)
       else
         raise "unexpected RattleXML node kind"
       end
       parent.children << node
       nodes << node
+      row[3].each { |pair| pair.freeze }
+      row[3].freeze
+      row.freeze
     end
     nodes.each { |n| n.children.freeze }
+    rows.freeze
+    nodes.freeze
     document.children.freeze
     document
   end
 end
 
 module Nokogiri
+  class SyntaxError < StandardError
+  end
+
+  module CSS
+    class SyntaxError < Nokogiri::SyntaxError
+    end
+  end
+
   def self.XML(*args, &block)
     RattleXML.parse(*args, &block)
   end
 
   module XML
-    class SyntaxError < StandardError
+    class SyntaxError < Nokogiri::SyntaxError
     end
 
     def self.parse(*args, &block)
       RattleXML.parse(*args, &block)
+    end
+
+    module XPath
+      class SyntaxError < Nokogiri::XML::SyntaxError
+      end
+    end
+
+    class NodeSet
+      include Enumerable
+      attr_reader :document
+
+      def initialize(document, nodes)
+        @document = document
+        @nodes = nodes.freeze
+        freeze
+      end
+
+      def each(&block)
+        return @nodes.each unless block
+        @nodes.each(&block)
+        self
+      end
+
+      def [](i)
+        @nodes[i]
+      end
+
+      def first
+        @nodes.first
+      end
+
+      def last
+        @nodes.last
+      end
+
+      def length
+        @nodes.length
+      end
+      alias_method :size, :length
+
+      def empty?
+        @nodes.empty?
+      end
+
+      def text
+        @nodes.map { |node| node.text }.join
+      end
+      alias_method :inner_text, :text
     end
 
     class Node
@@ -62,8 +124,10 @@ module Nokogiri
 
       def initialize(*args)
         # Legacy constructors and HTML/Loofah subclasses must still fail closed.
-        Nokogiri.parse(*args) unless args.length == 6 && args[0].equal?(RattleXML::BUILD)
+        Nokogiri.parse(*args) unless args.length == 7 && args[0].equal?(RattleXML::BUILD)
         @parent = args[1]
+        @arena = args[6]
+        @index = @parent ? @arena[1].length : nil
         @document = @parent ? @parent.document : self
         @name = args[2].freeze
         @type = args[3]
@@ -112,6 +176,22 @@ module Nokogiri
         @children.select { |child| child.element? }
       end
 
+      def css(*args, &block)
+        query(args, true, false, &block)
+      end
+
+      def at_css(*args, &block)
+        query(args, true, true, &block)
+      end
+
+      def xpath(*args, &block)
+        query(args, false, false, &block)
+      end
+
+      def at_xpath(*args, &block)
+        query(args, false, true, &block)
+      end
+
       # Iterative traversal avoids recursion for deeply nested XML.
       def content
         return @value if @value
@@ -128,6 +208,21 @@ module Nokogiri
         result
       end
       alias_method :text, :content
+
+      private
+
+      def query(args, css, first)
+        raise ArgumentError, "expected one selector" unless args.length == 1 && !block_given?
+        raise TypeError, "expected selector string" unless args[0].is_a?(String)
+        indices = __rattle_xml_query__(@arena[0], @index, args[0], css)
+        unless indices
+          raise Nokogiri::CSS::SyntaxError, "invalid or unsupported CSS selector" if css
+          raise Nokogiri::XML::XPath::SyntaxError, "invalid or unsupported XPath"
+        end
+        nodes = @arena[1]
+        return indices.empty? ? nil : nodes[indices.first] if first
+        NodeSet.new(@document, indices.map { |i| nodes[i] })
+      end
     end
 
     class Element < Node

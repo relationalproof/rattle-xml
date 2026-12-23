@@ -42,6 +42,8 @@ rattle_binary(
                   '        } else if implicit && name == "binding" && args.is_empty() {',
                   '''        } else if implicit && name == "__rattle_xml_parse__" && args.len() == 1 {
             f.stack.push(crate::rattle_xml::parse(heap, args[0])?);
+        } else if implicit && name == "__rattle_xml_query__" && args.len() == 4 {
+            f.stack.push(crate::rattle_xml::query(heap, &args)?);
 ''')
 
 

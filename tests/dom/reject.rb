@@ -59,3 +59,42 @@ raise "unfrozen tree" unless doc.frozen? && doc.children.frozen? && doc.root.fro
 raise "unfrozen attributes" unless doc.root.name.frozen? && doc.root["a"].frozen?
 raise "unfrozen payload" unless doc.root.children[0].content.frozen?
 puts "frozen"
+
+def reject_css(doc, selector)
+  doc.css(selector)
+  raise "accepted CSS #{selector}"
+rescue Nokogiri::CSS::SyntaxError
+  puts "css"
+end
+
+def reject_xpath(doc, selector)
+  doc.at_xpath(selector)
+  raise "accepted XPath #{selector}"
+rescue Nokogiri::XML::XPath::SyntaxError
+  puts "xpath"
+end
+
+["", "n ", "n >", "n[", "n[foo='bar]", "n#", "n.", "n, b", ":root", "n:first-child",
+ "n + n", "n|q", "n\x00"].each { |s| reject_css(doc, s) }
+["", "/", "//", "n/", "n///b", "//n[1]", "//n[text()]", "n|b", "@id", "//n[@a=v]",
+ "//n[@a='v'", "//x:y", "n\x00"].each { |s| reject_xpath(doc, s) }
+
+begin
+  doc.at_css(nil)
+  raise "accepted non-string selector"
+rescue TypeError
+  puts "type"
+end
+begin
+  doc.xpath("//n", {})
+  raise "ignored namespace options"
+rescue ArgumentError
+  puts "option"
+end
+begin
+  doc.css("n") { true }
+  raise "ignored selector block"
+rescue ArgumentError
+  puts "option"
+end
+raise "unfrozen query result" unless doc.css("n").frozen?

@@ -40,3 +40,177 @@ pub fn parse<'a>(heap: &mut Heap<'a>, input: Value<'a>) -> RubyResult<Value<'a>>
     }
     Ok(heap.array(rows))
 }
+
+// The syntax adapter accepts a deliberately small grammar. A failed parse
+// never executes a partial path. Evaluation and ordering belong to //xml.
+struct Path<'a> {
+    rest: &'a [u8],
+    css: bool,
+}
+
+impl<'a> Path<'a> {
+    fn eat(&mut self, b: u8) -> bool {
+        if self.rest.first() != Some(&b) { return false; }
+        self.rest = &self.rest[1..];
+        true
+    }
+
+    fn space(&mut self) -> bool {
+        let before = self.rest.len();
+        while matches!(self.rest.first(), Some(b' ' | b'\t' | b'\r' | b'\n')) {
+            self.rest = &self.rest[1..];
+        }
+        before != self.rest.len()
+    }
+
+    fn name(&mut self) -> Option<Vec<u8>> {
+        // Stop before a CSS class delimiter so a chain of class tests
+        // never rescans the rest of the compound selector.
+        let candidate = if self.css {
+            let n = self.rest.iter().take_while(|&&b|
+                b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b >= 128).count();
+            &self.rest[..n]
+        } else { self.rest };
+        let (key, _) = xml::split_name(candidate);
+        if key.is_empty() || key.contains(&b':') { return None; }
+        self.rest = &self.rest[key.len()..];
+        Some(key.to_vec())
+    }
+
+    fn css_value(&mut self) -> Option<Vec<u8>> {
+        if !self.rest.first()?.is_ascii_digit() { return self.name(); }
+        let n = self.rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        let value = self.rest[..n].to_vec();
+        self.rest = &self.rest[n..];
+        Some(value)
+    }
+
+    fn literal(&mut self) -> Option<Vec<u8>> {
+        let quote = *self.rest.first()?;
+        if quote != b'\'' && quote != b'"' {
+            return if self.css { self.css_value() } else { None };
+        }
+        self.rest = &self.rest[1..];
+        let n = self.rest.iter().position(|&b| b == quote)?;
+        let value = &self.rest[..n];
+        if self.css && value.iter().any(|b| matches!(*b, b'\\' | b'\n' | b'\r')) {
+            return None;
+        }
+        self.rest = &self.rest[n + 1..];
+        Some(value.to_vec())
+    }
+
+    fn predicate(&mut self) -> Option<(Vec<u8>, xml::AttrOp, Vec<u8>)> {
+        self.space();
+        if !self.css && !self.eat(b'@') { return None; }
+        let key = self.name()?;
+        self.space();
+        if self.eat(b']') { return Some((key, xml::AttrOp::Present, Vec::new())); }
+        if !self.eat(b'=') { return None; }
+        self.space();
+        let value = self.literal()?;
+        self.space();
+        if !self.eat(b']') { return None; }
+        Some((key, xml::AttrOp::Equal, value))
+    }
+
+    fn step(&mut self, deep: bool) -> Option<xml::QueryStep> {
+        let implicit = self.css && matches!(self.rest.first(), Some(b'.' | b'#' | b'['));
+        let name = if implicit || self.eat(b'*') { Vec::new() } else { self.name()? };
+        let mut filters = Vec::new();
+        loop {
+            if !self.css { self.space(); }
+            if self.eat(b'[') {
+                filters.push(self.predicate()?);
+            } else if self.css && self.eat(b'#') {
+                filters.push((b"id".to_vec(), xml::AttrOp::Equal, self.css_value()?));
+            } else if self.css && self.eat(b'.') {
+                filters.push((b"class".to_vec(), xml::AttrOp::Word, self.name()?));
+            } else {
+                break;
+            }
+        }
+        Some((deep, name, filters))
+    }
+
+    fn compile(mut self) -> Option<(bool, Vec<xml::QueryStep>)> {
+        if xml::invalid_offset(self.rest).is_some() { return None; }
+        self.space();
+        let mut absolute = false;
+        let mut deep = self.css;
+        if !self.css {
+            let relative = self.eat(b'.');
+            if self.eat(b'/') {
+                absolute = !relative;
+                deep = self.eat(b'/');
+                self.space();
+            } else if relative {
+                return None;
+            }
+        }
+        let mut steps = Vec::new();
+        loop {
+            steps.push(self.step(deep)?);
+            let gap = self.space();
+            if self.css && gap && self.rest.is_empty() { return None; }
+            if self.rest.is_empty() { return Some((absolute, steps)); }
+            if self.css {
+                if self.eat(b'>') { deep = false; }
+                else if gap { deep = true; }
+                else { return None; }
+            } else {
+                if !self.eat(b'/') { return None; }
+                deep = self.eat(b'/');
+            }
+            self.space();
+        }
+    }
+}
+
+fn index(value: Value) -> RubyResult<Option<usize>> {
+    match value {
+        Value::Nil => Ok(None),
+        Value::Int(n) => Ok(Some(usize::try_from(n).map_err(|_| "negative XML index")?)),
+        _ => Err("invalid XML index"),
+    }
+}
+
+// Keep the row numbering of the frozen Ruby tree. Text and other leaf
+// payloads need not be copied for element queries.
+fn project<'a>(heap: &Heap<'a>, id: usize) -> RubyResult<xml::Nodes> {
+    let mut nodes = Vec::new();
+    for &row in heap.array_items(id) {
+        let Value::Array(r) = row else { return Err("invalid XML row"); };
+        let [kind, owner, payload, Value::Array(fields), _] = *heap.array_items(r) else {
+            return Err("invalid XML node");
+        };
+        let owner = index(owner)?;
+        if !matches!(kind, Value::Symbol("element")) {
+            nodes.push((xml::NodeKind::TextNode, owner, Vec::new(), Vec::new()));
+            continue;
+        }
+        let mut attrs = Vec::new();
+        for &attr in heap.array_items(fields) {
+            let Value::Array(pair) = attr else { return Err("invalid XML attribute"); };
+            let [key, value] = *heap.array_items(pair) else { return Err("invalid XML field"); };
+            attrs.push((heap.raw(key)?.to_vec(), heap.raw(value)?.to_vec()));
+        }
+        nodes.push((xml::NodeKind::Element, owner, heap.raw(payload)?.to_vec(), attrs));
+    }
+    Ok(nodes)
+}
+
+pub fn query<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a>> {
+    let [Value::Array(rows), origin, expression, Value::Bool(css)] = *args else {
+        return Err("invalid XML query arguments");
+    };
+    let parser = Path { rest: heap.raw(expression)?, css };
+    let Some((absolute, steps)) = parser.compile() else { return Ok(Value::Nil); };
+    let context = if absolute { None } else { index(origin)? };
+    let nodes = project(heap, rows)?;
+    let mut result = Vec::new();
+    for i in xml::select(&nodes, context, &steps) {
+        result.push(Value::Int(i64::try_from(i).map_err(|_| "XML index too large")?));
+    }
+    Ok(heap.array(result))
+}
