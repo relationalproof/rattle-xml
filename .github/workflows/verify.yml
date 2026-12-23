@@ -98,4 +98,4 @@ jobs:
         run: |
           test -f bazel-bin/cli/escape_text.verdict
           cmp bazel-bin/cli/escape_text.verdict bazel-bin/cli/escape_text
-          printf '%s' '紅茶 & 牛奶 <3' | ./bazel-bin/cli/escape_text | cmp - <(printf '%s' '紅茶 &amp; 牛奶 &lt;3')
+          printf '%s' 'café & milk <3' | ./bazel-bin/cli/escape_text | cmp - <(printf '%s' 'café &amp; milk &lt;3')
