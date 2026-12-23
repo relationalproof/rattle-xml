@@ -7,4 +7,5 @@ cd "$(dirname "$0")"
 cmp bazel-bin/cli/escape_text.verdict bazel-bin/cli/escape_text
 echo "PASS tested executable matches the Rattle verdict"
 "${RUBY:-ruby}" tests/nokogiri.rb
+"${RUBY:-ruby}" tests/tags.rb
 python3 tests/mutations.py
