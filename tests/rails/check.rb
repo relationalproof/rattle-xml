@@ -39,6 +39,20 @@ def encoding_failure?(ruby, vm, err)
   status.exitstatus == 1 && out == "xml\n" && error == message
 end
 
+def adapter_failure?(error, reason)
+  message = "uncaught exception: Error loading the 'sqlite3' Active Record adapter. " \
+            "Missing a gem it depends on? #{reason}\nrattleruby: unhandled Ruby exception\n"
+  error.end_with?(message)
+end
+
+def check_routing(ruby, vm, enabled)
+  routed = File.join(RR, "rails/routed_json.rb")
+  expected = run!(ruby, routed)
+  check(expected.lines.map { |line| line.split.first } == %w[200 404 200], "CRuby routed JSON")
+  check(run!(vm, *enabled, routed) == expected, "routed JSON differs from CRuby")
+  puts "PASS RoutingApp 200/404/200 through Rails routes and controllers match CRuby"
+end
+
 strict = ARGV.delete("--require-full-boot")
 abort "usage: check.rb [--require-full-boot]" unless ARGV.empty?
 check(File.executable?(VM), "build //examples/rattleruby:rattleruby.openssl or set RATTLERUBY")
@@ -52,6 +66,9 @@ Dir.mktmpdir("rattlexml-rails") do |dir|
     FileUtils.cp(VM, vm)
     ruby = RbConfig.ruby
     discover = <<~'RUBY'
+      gem "sqlite3", ">= 2.1"
+      versions = Gem.loaded_specs.transform_values { |spec| spec.version.to_s }
+      File.write("activated_versions.rb", "module Gem\n  ACTIVATED_VERSIONS = #{versions.inspect}.freeze\nend\n")
       load ARGV.fetch(0)
       File.write("paths", $LOAD_PATH.join("\n"))
     RUBY
@@ -111,8 +128,28 @@ Dir.mktmpdir("rattlexml-rails") do |dir|
     baseline(vm, args, trace, prefix)
     puts "BASELINE ProbeApp 110/116, finisher_hook cannot load nokogiri/nokogiri"
     out, err, status = Open3.capture3(vm, *enabled, trace)
+    initialized = ref.delete_suffix(notes)
     if status.success? && out == ref
       puts "PASS ProbeApp 116/116 and SQLite responses match CRuby"
+      check_routing(ruby, vm, enabled)
+    elsif status.exitstatus == 1 && out == initialized && adapter_failure?(err, "cannot activate gem -- sqlite3")
+      puts "PASS ProbeApp 116/116 initializers match CRuby"
+      puts "PENDING SQLite gem activation with the original load paths"
+      check_routing(ruby, vm, enabled)
+
+      # Retry with RattleRuby's optional version check against the gems
+      # activated by CRuby. A native extension must still load on its own.
+      out, err, status = Open3.capture3(vm, *enabled, "-r", "activated_gems", trace)
+      if status.success? && out == ref
+        puts "PASS SQLite responses match CRuby with activated gem versions"
+      elsif status.exitstatus == 1 && out == initialized &&
+            adapter_failure?(err, "cannot load such file -- sqlite3/sqlite3_native")
+        puts "PENDING SQLite needs sqlite3/sqlite3_native after gem activation"
+      else
+        abort "Unexpected activated SQLite result (#{status})\n#{out.lines.last(8).join}#{err}"
+      end
+      # Strict mode requires the original profile to return both responses.
+      exit 1 if strict
     else
       pending = if err.include?("/action_view/helpers/active_model_helper.rb") &&
                    err.include?('near token 71 "error_wrapping"') && err.include?("rattleruby: expected expression")
@@ -126,8 +163,7 @@ Dir.mktmpdir("rattlexml-rails") do |dir|
       unless status.exitstatus == 1 && out == prefix && pending
         abort "Unexpected ProbeApp result (#{status})\n#{out.lines.last(8).join}#{err}"
       end
-      puts "PENDING ProbeApp 110/116, finisher_hook reaches #{pending}"
-      exit 1 if strict
+      abort "FAIL ProbeApp 110/116, finisher_hook reaches #{pending}. Expected all 116 initializers."
     end
   end
 end
