@@ -1,6 +1,7 @@
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
 from Rattle.xml.types use AttrOp, Present, Equal, Word
+from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
@@ -870,3 +871,183 @@ Serialized rows None =
   ((i : ℕ) × (active : List ℕ) × (seen : Bool) × (mid : List ℕ) ×
    SerializeTrace rows i active seen mid × (i < length rows) ×
    SerializeStep rows i active seen mid None [] [])
+
+-- XML Namespaces 1.0 (Third Edition): NCName, QName, reserved URIs,
+-- scoped prefix resolution, expanded-name uniqueness, and namespace queries.
+abbrev pub xml_prefix : List ℕ
+xml_prefix = [ 120, 109, 108 ]
+
+abbrev pub xmlns_prefix : List ℕ
+xmlns_prefix = [ 120, 109, 108, 110, 115 ]
+
+abbrev pub xmlns_colon : List ℕ
+xmlns_colon = [ 120, 109, 108, 110, 115, 58 ]
+
+abbrev pub xml_uri : List ℕ
+xml_uri = [ 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 88, 77, 76, 47, 49, 57, 57, 56, 47, 110, 97, 109, 101, 115, 112, 97, 99, 101 ]
+
+abbrev pub xmlns_uri : List ℕ
+xmlns_uri = [ 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 50, 48, 48, 48, 47, 120, 109, 108, 110, 115, 47 ]
+
+abbrev pub ValidNCName : List ℕ → Type 0
+ValidNCName input = ValidName input × (delimiter 58 0 input ≡ None)
+
+abbrev pub ValidNCNameCheck : List ℕ → Bool → Type 0
+ValidNCNameCheck input true = ValidNCName input
+ValidNCNameCheck input false = ¬ ValidNCName input
+
+abbrev pub QNameResult : Type 0
+QNameResult = Option (Option (List ℕ) × List ℕ)
+
+abbrev pub IsQName : List ℕ → Type 0
+IsQName input =
+  ValidNCName input ⊎
+  ((prefix : List ℕ) × (local : List ℕ) × ValidNCName prefix × ValidNCName local ×
+   (input ≡ prefix ++ 58 ∷ local))
+
+abbrev pub QNameSplit : List ℕ → QNameResult → Type 0
+QNameSplit input (Some (None, local)) = ValidNCName input × (local ≡ input)
+QNameSplit input (Some (Some prefix, local)) =
+  ValidNCName prefix × ValidNCName local × (input ≡ prefix ++ 58 ∷ local)
+QNameSplit input None = ¬ IsQName input
+
+abbrev pub opt_list_eq : Option (List ℕ) → Option (List ℕ) → Bool
+opt_list_eq None None = true
+opt_list_eq None (Some _) = false
+opt_list_eq (Some _) None = false
+opt_list_eq (Some a) (Some b) = list_eq eqb a b
+
+abbrev pub NsAttr : Type 0
+NsAttr = Option (List ℕ) × List ℕ × List ℕ
+
+abbrev pub NsAttrs : Type 0
+NsAttrs = List NsAttr
+
+abbrev pub NsRow : Type 0
+NsRow = NodeKind × Option ℕ × Option (List ℕ) × List ℕ × NsAttrs
+
+abbrev pub NsNodes : Type 0
+NsNodes = List NsRow
+
+abbrev pub NsFrame : Type 0
+NsFrame = ℕ × Option (List ℕ) × Fields
+
+abbrev pub find_binding : List ℕ → Fields → Option (List ℕ)
+find_binding _ [] = None
+find_binding prefix (pair ∷ rest) =
+  cond (list_eq eqb pair.0 prefix) (Some pair.1) (find_binding prefix rest)
+
+abbrev pub lookup_rev : List ℕ → List NsFrame → Option (List ℕ)
+lookup_rev _ [] = None
+lookup_rev prefix (frame ∷ rest) =
+  elim (find_binding prefix frame.2) [
+    None ↦ lookup_rev prefix rest
+  | Some uri ↦ Some uri ]
+
+abbrev pub lookup_prefix : List ℕ → List NsFrame → Option (List ℕ)
+lookup_prefix prefix frames =
+  cond (list_eq eqb prefix xml_prefix) (Some xml_uri) (lookup_rev prefix (reverse frames))
+
+abbrev pub pop_rev : List NsFrame → Option ℕ → Option (List NsFrame)
+pop_rev [] None = Some []
+pop_rev [] (Some _) = None
+pop_rev (frame ∷ rest) None = pop_rev rest None
+pop_rev (frame ∷ rest) (Some owner) =
+  cond (eqb frame.0 owner) (Some (frame ∷ rest)) (pop_rev rest (Some owner))
+
+abbrev pub PopScopes : List NsFrame → Option ℕ → Bool → List NsFrame → Type 0
+PopScopes old target true new = pop_rev (reverse old) target ≡ Some (reverse new)
+PopScopes old target false _ = pop_rev (reverse old) target ≡ None
+
+abbrev pub has_ns_attr : Option (List ℕ) → List ℕ → NsAttrs → Bool
+has_ns_attr _ _ [] = false
+has_ns_attr ns local (attr ∷ rest) =
+  (opt_list_eq attr.0 ns && list_eq eqb attr.1 local) || has_ns_attr ns local rest
+
+abbrev pub NsAbsent : Option (List ℕ) → List ℕ → NsAttrs → Type 0
+NsAbsent _ _ [] = ⊤
+NsAbsent ns local (attr ∷ rest) =
+  (◌≢◌ {A = Option (List ℕ) × List ℕ} (attr.0, attr.1) (ns, local)) × NsAbsent ns local rest
+
+abbrev pub NsDistinct : NsAttrs → Type 0
+NsDistinct [] = ⊤
+NsDistinct (attr ∷ rest) = NsAbsent attr.0 attr.1 rest × NsDistinct rest
+
+abbrev pub NsValidAttrs : NsAttrs → Type 0
+NsValidAttrs [] = ⊤
+NsValidAttrs (attr ∷ rest) = ValidNCName attr.1 × NsValidAttrs rest
+
+abbrev pub NsValidRow : Row → NsRow → Type 0
+NsValidRow (Element, owner, _, _) (Element, owner', _, local, attrs) =
+  (owner' ≡ owner) × ValidNCName local × NsDistinct attrs × NsValidAttrs attrs
+NsValidRow (TextNode, owner, payload, _) (TextNode, owner', ns', payload', attrs') =
+  (owner' ≡ owner) × (ns' ≡ None) × (payload' ≡ payload) × (attrs' ≡ [])
+NsValidRow (CDataNode, owner, payload, _) (CDataNode, owner', ns', payload', attrs') =
+  (owner' ≡ owner) × (ns' ≡ None) × (payload' ≡ payload) × (attrs' ≡ [])
+NsValidRow (CommentNode, owner, payload, _) (CommentNode, owner', ns', payload', attrs') =
+  (owner' ≡ owner) × (ns' ≡ None) × (payload' ≡ payload) × (attrs' ≡ [])
+NsValidRow (ProcessingInstruction target, owner, payload, _)
+           (ProcessingInstruction target', owner', ns', payload', attrs') =
+  (owner' ≡ owner) × (target' ≡ target) × ValidNCName target' ×
+  (ns' ≡ None) × (payload' ≡ payload) × (attrs' ≡ [])
+NsValidRow _ _ = ⊥
+
+abbrev pub NsValidRows : Nodes → NsNodes → Type 0
+NsValidRows [] [] = ⊤
+NsValidRows (r ∷ rs) (n ∷ ns) = NsValidRow r n × NsValidRows rs ns
+NsValidRows _ _ = ⊥
+
+abbrev pub NsResolved : Nodes → Option NsNodes → Type 0
+NsResolved _ None = ⊤
+NsResolved rows (Some out) = (length out ≡ length rows) × NsValidRows rows out
+
+abbrev pub ParsedNs : List ℕ → Option NsNodes → Type 0
+ParsedNs _ None = ⊤
+ParsedNs input (Some out) =
+  Document (document_body input) [] false true ×
+  ((rows : Nodes) × Parsed input (Some rows) × NsResolved rows (Some out))
+
+-- Namespace-aware element queries.
+abbrev pub matches_ns : Option (List ℕ) → NsMatch → Bool
+matches_ns _ AnyNs = true
+matches_ns None NoNs = true
+matches_ns (Some _) NoNs = false
+matches_ns None (Uri _) = false
+matches_ns (Some actual) (Uri expected) = list_eq eqb actual expected
+
+abbrev pub NsFilters : Type 0
+NsFilters = List (NsMatch × List ℕ × AttrOp × List ℕ)
+
+abbrev pub matches_ns_field : NsMatch → List ℕ → AttrOp → List ℕ → NsAttrs → Bool
+matches_ns_field _ _ _ _ [] = false
+matches_ns_field ns local op expected (attr ∷ rest) =
+  (matches_ns attr.0 ns && list_eq eqb attr.1 local && compare_value attr.2 op expected) ||
+  matches_ns_field ns local op expected rest
+
+abbrev pub matches_ns_filters : NsAttrs → NsFilters → Bool
+matches_ns_filters _ [] = true
+matches_ns_filters attrs (test ∷ rest) =
+  matches_ns_field test.0 test.1 test.2 test.3 attrs && matches_ns_filters attrs rest
+
+abbrev pub NsQueryStep : Type 0
+NsQueryStep = Bool × NsMatch × List ℕ × NsFilters
+
+abbrev pub matches_ns_row : NsRow → NsQueryStep → Bool
+matches_ns_row row step = element_kind row.0 &&
+  matches_ns row.2 step.1 &&
+  (eqb (length step.2) 0 || list_eq eqb row.3 step.2) &&
+  matches_ns_filters row.4 step.3
+
+abbrev pub walk_ns : Bool → Option ℕ → List Bool → NsQueryStep → List Bool → NsNodes → List Bool
+walk_ns _ _ _ _ _ [] = []
+walk_ns first context prev step scope (row ∷ rest) =
+  let inside = reachable first context prev step.0 scope row.1 in
+  (inside && matches_ns_row row step) ∷ walk_ns first context prev step (scope ++ [ inside ]) rest
+
+abbrev pub evaluate_ns : NsNodes → Option ℕ → Bool → List Bool → List NsQueryStep → List Bool
+evaluate_ns _ _ _ prev [] = prev
+evaluate_ns rows context first prev (step ∷ rest) =
+  evaluate_ns rows context false (walk_ns first context prev step [] rows) rest
+
+abbrev pub select_ns : NsNodes → Option ℕ → List NsQueryStep → List ℕ
+select_ns rows context steps = positions 0 (evaluate_ns rows context true [] steps)

@@ -22,6 +22,7 @@ pub mod Dom
 pub mod Parents
 pub mod Query
 pub mod Serialize
+pub mod Namespaces
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 

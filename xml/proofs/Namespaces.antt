@@ -1,0 +1,388 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Namespaces ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌+◌, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_next, with_last
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.xml.crate.proofs.Query use Contains, Ordered, exact, ordered
+from Rattle.xml.crate.proofs.Serialize use rev_snoc, take_all
+from Rattle.xml.specs use
+    IsQName, Nodes, NsAbsent, NsAttr, NsAttrs, NsDistinct, NsFrame, NsNodes, NsQueryStep,
+    NsResolved, NsRow, NsValidAttrs, NsValidRow, NsValidRows, PopScopes, QNameSplit, Row,
+    ValidNCName, delimiter, element_kind, evaluate_ns, find_binding, has_ns_attr, lookup_prefix,
+    lookup_rev, matches_ns_row, opt_list_eq, pop_rev, positions, reachable, select_ns, walk_ns,
+    xml_prefix, xml_uri
+from RattleGenerated.Prelude use ◌↔◌
+from native.List use get_elem?, length-append
+from std.List use append-nil, append_assoc, reverse
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.xml.crate.needs as needs
+
+-- Delimiter lemmas for QName splitting.
+delim_shift : (q i : ℕ) (xs : List ℕ) →
+  delimiter q i xs ≡ elim (delimiter q 0 xs) [ None ↦ None | Some n ↦ Some (i + n) ]
+delim_shift _ _ [] = refl
+delim_shift q i (b ∷ bs) =
+  let cases : (eqb b q ≡ true) ⊎ (eqb b q ≡ false) = grind in
+  elim cases [
+    | inl hit ↦ grind only (hit)
+    | inr miss ↦
+        let lhs = delim_shift q (i + 1) bs in
+        let rhs = delim_shift q 1 bs in
+        elim (delimiter q 0 bs) as (λ r.
+          delimiter q (i + 1) bs ≡ elim r [ None ↦ None | Some n ↦ Some ((i + 1) + n) ] →
+          delimiter q 1 bs ≡ elim r [ None ↦ None | Some n ↦ Some (1 + n) ] →
+          cond (eqb b q) (Some i) (delimiter q (i + 1) bs) ≡
+            elim (cond (eqb b q) (Some 0) (delimiter q 1 bs)) [ None ↦ None | Some n ↦ Some (i + n) ]) [
+          | None ↦ λ a c. grind only (miss, a, c)
+          | Some n ↦ λ a c. grind only (miss, a, c)
+        ] lhs rhs
+  ]
+
+delim_none_append : (q : ℕ) (xs ys : List ℕ) →
+  delimiter q 0 xs ≡ None → delimiter q 0 (xs ++ q ∷ ys) ≡ Some (length xs)
+delim_none_append q [] ys _ = grind
+delim_none_append q (b ∷ bs) ys none =
+  let miss : eqb b q ≡ false = grind only (none) in
+  let tl_none : delimiter q 0 bs ≡ None =
+      let sh = delim_shift q 1 bs in
+      elim (delimiter q 0 bs) as (λ r.
+        delimiter q 1 bs ≡ elim r [ None ↦ None | Some n ↦ Some (1 + n) ] →
+        delimiter q 1 bs ≡ None → r ≡ None) [
+        | None ↦ λ _ _. refl
+        | Some _ ↦ λ a c. absurd (cc only (a, c))
+      ] sh (grind only (none, miss)) in
+  let ih = delim_none_append q bs ys tl_none in
+  let sh = delim_shift q 1 (bs ++ q ∷ ys) in
+  grind only (miss, ih, sh)
+
+delim_split : (q : ℕ) (xs : List ℕ) (n : ℕ) →
+  delimiter q 0 xs ≡ Some n →
+  (delimiter q 0 (take n xs) ≡ None) × (xs ≡ take n xs ++ q ∷ drop 1 (drop n xs))
+delim_split _ [] _ hit = absurd (grind only (hit))
+delim_split q (b ∷ bs) n hit =
+  let cases : (eqb b q ≡ true) ⊎ (eqb b q ≡ false) = grind in
+  elim cases [
+    | inl eq ↦
+        let z : n ≡ 0 = grind only (hit, eq) in
+        let bq : b ≡ q = grind only (eq) in
+        subst (λ k. (delimiter q 0 (take k (b ∷ bs)) ≡ None) × (b ∷ bs ≡ take k (b ∷ bs) ++ q ∷ drop 1 (drop k (b ∷ bs))))
+          (sym z) (refl, ap (◌∷ bs) bq)
+    | inr miss ↦
+        let sh = delim_shift q 1 bs in
+        let step : delimiter q 1 bs ≡ Some n = grind only (hit, miss) in
+        elim (delimiter q 0 bs) as (λ r.
+          delimiter q 1 bs ≡ elim r [ None ↦ None | Some m ↦ Some (1 + m) ] →
+          ((m : ℕ) → r ≡ Some m → (delimiter q 0 (take m bs) ≡ None) × (bs ≡ take m bs ++ q ∷ drop 1 (drop m bs))) →
+          (delimiter q 0 (take n (b ∷ bs)) ≡ None) × (b ∷ bs ≡ take n (b ∷ bs) ++ q ∷ drop 1 (drop n (b ∷ bs)))) [
+          | None ↦ λ a _. absurd (cc only (a, step))
+          | Some m ↦ λ a go.
+              let eq_n : n ≡ 1 + m = cc only (a, step) in
+              let nm : n ≡ suc m = omega only eq_n in
+              let rec = go m refl in
+              let sh_take = delim_shift q 1 (take m bs) in
+              subst (λ k. (delimiter q 0 (take k (b ∷ bs)) ≡ None) × (b ∷ bs ≡ take k (b ∷ bs) ++ q ∷ drop 1 (drop k (b ∷ bs))))
+                (sym nm) (grind only (miss, rec.0, sh_take), ap (b ∷◌) rec.1)
+        ] sh (delim_split q bs)
+  ]
+
+take_drop_append : {A : Type 0} (xs ys : List A) →
+  (take (length xs) (xs ++ ys) ≡ xs) × (drop (length xs) (xs ++ ys) ≡ ys)
+take_drop_append [] _ = (refl, refl)
+take_drop_append (x ∷ xs) ys = (ap (x ∷◌) (take_drop_append xs ys).0, (take_drop_append xs ys).1)
+
+-- 1. split_qname
+pub split_qname-returns-then-not-is_valid_name {𝓁} : needs.split_qname-returns-then-not-is_valid_name-goal {𝓁}
+split_qname-returns-then-not-is_valid_name known =
+  let no_name : ¬ _ = rw known.if-not-is_valid_name.is at known.is_valid_name.ensures.value in
+  let no_colon : delimiter 58 0 known.args.input.now ≡ None =
+      sym known.delimiter-colon.ensures.value ∙ known.in-None.is in
+  elim [
+    | inl nc ↦ no_name nc.0
+    | inr (p, l, np, _, eq) ↦
+        let has = ap (delimiter 58 0) eq ∙ delim_none_append 58 p l np.1 in
+        absurd (cc only (no_colon, has))
+  ]
+
+pub split_qname-returns-then-not-is_ncname {𝓁} : needs.split_qname-returns-then-not-is_ncname-goal {𝓁}
+split_qname-returns-then-not-is_ncname known =
+  let has_colon : delimiter 58 0 known.args.input.now ≡ Some known.in-Some.field-0 =
+      sym known.delimiter-colon.ensures.value ∙ known.in-Some.is in
+  elim [
+    | inl nc ↦ absurd (cc only (has_colon, nc.1))
+    | inr (p, l, np, nl, eq) ↦
+        let at_p = ap (delimiter 58 0) eq ∙ delim_none_append 58 p l np.1 in
+        let col_eq : known.in-Some.field-0 ≡ length p = cc only (has_colon, at_p) in
+        let td = take_drop_append p (58 ∷ l) in
+        let p_eq : known.split_at-prefix.result.0.now ≡ p =
+            known.split_at-prefix.ensures.front ∙ ap (λ n. take n known.args.input.now) col_eq ∙
+            ap (take (length p)) eq ∙ td.0 in
+        let rest_eq : known.split_at-prefix.result.1.now ≡ 58 ∷ l =
+            known.split_at-prefix.ensures.rest ∙ ap (λ n. drop n known.args.input.now) col_eq ∙
+            ap (drop (length p)) eq ∙ td.1 in
+        let l_eq : known.split_at-local.result.1.now ≡ l =
+            known.split_at-local.ensures.rest ∙ ap (drop 1) rest_eq in
+        elim known.after-if-not-is_valid_name-2.branch [
+          | inl bad_p ↦
+              let no_p = rw bad_p.if-not-is_valid_name-2.is at known.is_valid_name-2.ensures.value in
+              no_p (rw (sym p_eq) at np.0)
+          | inr bad_l ↦
+              let no_l = rw bad_l.if-not-is_ncname.is at bad_l.is_ncname.ensures.value in
+              no_l (rw (sym l_eq) at nl)
+        ]
+  ]
+
+pub split_qname-returns {𝓁} : needs.split_qname-returns-goal {𝓁}
+split_qname-returns known =
+  let has_colon : delimiter 58 0 known.args.input.now ≡ Some known.in-Some.field-0 =
+      sym known.delimiter-colon.ensures.value ∙ known.in-Some.is in
+  let parts = delim_split 58 known.args.input.now known.in-Some.field-0 has_colon in
+  let p_valid = rw known.if-not-is_valid_name-2.is at known.is_valid_name-2.ensures.value in
+  let l_valid = rw known.if-not-is_ncname.is at known.is_ncname.ensures.value in
+  let p_nc : ValidNCName known.split_at-prefix.result.0.now =
+      (p_valid, ap (delimiter 58 0) known.split_at-prefix.ensures.front ∙ parts.0) in
+  let whole : known.args.input.now ≡
+      known.split_at-prefix.result.0.now ++ 58 ∷ known.split_at-local.result.1.now =
+      parts.1 ∙
+      ap (λ a. a ++ 58 ∷ drop 1 (drop known.in-Some.field-0 known.args.input.now))
+        (sym known.split_at-prefix.ensures.front) ∙
+      ap (λ b. known.split_at-prefix.result.0.now ++ 58 ∷ b)
+        (sym (known.split_at-local.ensures.rest ∙ ap (drop 1) known.split_at-prefix.ensures.rest)) in
+  (p_nc, l_valid, whole)
+
+-- 2. lookup_prefix
+pub lookup_prefix-loop-k-init {𝓁} : needs.lookup_prefix-loop-k-init-goal {𝓁}
+lookup_prefix-loop-k-init known =
+  (omega only known.len-k.ensures.value,
+    ap (λ n. lookup_rev known.args.prefix.now (reverse (take n known.args.scopes.now))) known.len-k.ensures.value ∙
+    ap (λ xs. lookup_rev known.args.prefix.now (reverse xs)) (take_all known.args.scopes.now))
+
+lookup_step : (scopes : List NsFrame) (k : ℕ) (frame : NsFrame) →
+  0 < k → get_elem? scopes (k - 1) ≡ Some frame →
+  reverse (take k scopes) ≡ frame ∷ reverse (take (k - 1) scopes)
+lookup_step scopes k frame pos hit =
+  let k_eq : k ≡ (k - 1) + 1 = omega only pos in
+  ap (λ n. reverse (take n scopes)) k_eq ∙
+  ap reverse (take_next scopes (k - 1) hit) ∙
+  rev_snoc (take (k - 1) scopes) frame
+
+pub lookup_prefix-returns-in-Some {𝓁} : needs.lookup_prefix-returns-in-Some-goal {𝓁}
+lookup_prefix-returns-in-Some known =
+  let rev_eq = lookup_step known.args.scopes.now known.loop-k.k known.element-scopes.value
+      known.loop-k-test.is known.element-scopes.is in
+  let found : find_binding known.args.prefix.now known.element-scopes.value.2 ≡ Some known.in-Some.field-0.now =
+      sym (cc only (known.find_binding.ensures.value, known.in-Some.is, known.deref.ensures.value)) in
+  let at_k : lookup_rev known.args.prefix.now (reverse (take known.loop-k.k known.args.scopes.now)) ≡
+      Some known.clone_bytes-in-Some.result =
+      ap (lookup_rev known.args.prefix.now) rev_eq ∙
+      grind only (found, known.clone_bytes-in-Some.ensures.value) in
+  let not_xml : list_eq eqb known.args.prefix.now xml_prefix ≡ false =
+      grind (known.eq.ensures.value, known.if-eq.is) in
+  sym at_k ∙ known.loop-k.invariant.1 ∙
+  sym (ap (λ b. cond b (Some xml_uri) (lookup_rev known.args.prefix.now (reverse known.args.scopes.now))) not_xml)
+
+pub lookup_prefix-loop-k-preserved {𝓁} : needs.lookup_prefix-loop-k-preserved-goal {𝓁}
+lookup_prefix-loop-k-preserved known =
+  let rev_eq = lookup_step known.args.scopes.now known.loop-k.k known.element-scopes.value
+      known.loop-k-test.is known.element-scopes.is in
+  let miss : find_binding known.args.prefix.now known.element-scopes.value.2 ≡ None =
+      sym (cc only (known.find_binding.ensures.value, known.in-None.is, known.deref.ensures.value)) in
+  let step : lookup_rev known.args.prefix.now (reverse (take known.loop-k.k known.args.scopes.now)) ≡
+      lookup_rev known.args.prefix.now (reverse (take known.k.result known.args.scopes.now)) =
+      ap (lookup_rev known.args.prefix.now) rev_eq ∙
+      grind only (miss, known.k.is) in
+  (omega only (known.loop-k.invariant.0, known.loop-k-test.is, known.k.is),
+    sym step ∙ known.loop-k.invariant.1)
+
+-- 3. pop_scopes
+pub pop_scopes-returns-then-top-owner {𝓁} : needs.pop_scopes-returns-then-top-owner-goal {𝓁}
+pop_scopes-returns-then-top-owner known =
+  let sc = known.loop-scopes.scopes in
+  let top = known.element-value.value in
+  let nonempty : 0 < length sc = omega only (known.loop-scopes-test.is, known.len.ensures.value) in
+  let at_last : get_elem? sc (length sc - 1) ≡ Some top =
+      cc only (known.element-value.is, known.deref-top.ensures.value, known.len-2.ensures.value) in
+  let split : sc ≡ take (length sc - 1) sc ++ [ top ] =
+      with_last sc (length sc - 1) (omega only nonempty) at_last in
+  let rev_eq : reverse sc ≡ top ∷ reverse (take (length sc - 1) sc) =
+      ap reverse split ∙ rev_snoc (take (length sc - 1) sc) top in
+  let step : pop_rev (reverse sc) known.args.target ≡ Some (reverse sc) =
+      ap (λ r. pop_rev r known.args.target) rev_eq ∙
+      ap (pop_rev (top ∷ reverse (take (length sc - 1) sc))) known.in-Some.is ∙
+      grind only (known.if-top-owner.is, rev_eq) in
+  sym known.loop-scopes.invariant ∙ step ∙ ap (λ s. Some (reverse s)) (sym known.end-scopes)
+
+pub pop_scopes-loop-scopes-preserved {𝓁} : needs.pop_scopes-loop-scopes-preserved-goal {𝓁}
+pop_scopes-loop-scopes-preserved known =
+  let sc = known.loop-scopes.scopes in
+  let top = known.element-value.value in
+  let nonempty : 0 < length sc = omega only (known.loop-scopes-test.is, known.len.ensures.value) in
+  let at_last : get_elem? sc (length sc - 1) ≡ Some top =
+      cc only (known.element-value.is, known.deref-top.ensures.value, known.len-2.ensures.value) in
+  let split : sc ≡ take (length sc - 1) sc ++ [ top ] =
+      with_last sc (length sc - 1) (omega only nonempty) at_last in
+  let rev_eq : reverse sc ≡ top ∷ reverse (take (length sc - 1) sc) =
+      ap reverse split ∙ rev_snoc (take (length sc - 1) sc) top in
+  let step : pop_rev (reverse sc) known.args.target ≡ pop_rev (reverse known.borrow-pop.new) known.args.target =
+      ap (λ r. pop_rev r known.args.target) rev_eq ∙
+      elim known.after-match-target.branch [
+        | inl some_w ↦
+            ap (pop_rev (top ∷ reverse (take (length sc - 1) sc))) some_w.in-Some.is ∙
+            grind only (some_w.if-top-owner.is, some_w.in-Some.is, known.pop.ensures.rest)
+        | inr none_w ↦
+            ap (pop_rev (top ∷ reverse (take (length sc - 1) sc))) none_w.in-None.is ∙
+            grind only (none_w.in-None.is, known.pop.ensures.rest)
+      ] in
+  sym step ∙ known.loop-scopes.invariant
+
+-- 4. resolve_attrs
+opt_list_eq_refl : (a : Option (List ℕ)) → opt_list_eq a a ≡ true
+opt_list_eq_refl None = refl
+opt_list_eq_refl (Some xs) = list_eq_itself eqb xs (λ x. grind)
+
+ns_absent_snoc : (ns : Option (List ℕ)) (local : List ℕ) (xs : NsAttrs) (item : NsAttr) →
+  NsAbsent ns local xs →
+  (◌≢◌ {A = Option (List ℕ) × List ℕ} (item.0, item.1) (ns, local)) →
+  NsAbsent ns local (xs ++ [ item ])
+ns_absent_snoc _ _ [] _ _ diff = (diff, tt)
+ns_absent_snoc ns local (hd ∷ tl) item abs diff =
+  (abs.0, ns_absent_snoc ns local tl item abs.1 diff)
+
+ns_distinct_snoc : (xs : NsAttrs) (item : NsAttr) →
+  NsDistinct xs → has_ns_attr item.0 item.1 xs ≡ false → NsDistinct (xs ++ [ item ])
+ns_distinct_snoc [] _ _ _ = (tt, tt)
+ns_distinct_snoc (hd ∷ tl) item dist fresh =
+  let diff : ◌≢◌ {A = Option (List ℕ) × List ℕ} (item.0, item.1) (hd.0, hd.1) =
+      λ eq.
+        let e0 : item.0 ≡ hd.0 = ap (λ p. p.0) eq in
+        let e1 : item.1 ≡ hd.1 = ap (λ p. p.1) eq in
+        grind only (e0, e1, fresh, opt_list_eq_refl hd.0, list_eq_itself eqb hd.1 (λ x. grind)) in
+  (ns_absent_snoc hd.0 hd.1 tl item dist.0 diff, ns_distinct_snoc tl item dist.1 (grind only (fresh)))
+
+ns_valid_attrs_snoc : (xs : NsAttrs) (item : NsAttr) →
+  NsValidAttrs xs → ValidNCName item.1 → NsValidAttrs (xs ++ [ item ])
+ns_valid_attrs_snoc [] _ _ ok = (ok, tt)
+ns_valid_attrs_snoc (hd ∷ tl) item good ok = (good.0, ns_valid_attrs_snoc tl item good.1 ok)
+
+pub resolve_attrs-loop-pair-preserved-2 {𝓁} : needs.resolve_attrs-loop-pair-preserved-2-goal {𝓁}
+resolve_attrs-loop-pair-preserved-2 known =
+  let local_nc : ValidNCName known.clone_bytes.result =
+      let q = rw known.in_ok-opt_prefix.is at known.split_qname-opt_prefix.ensures.value in
+      elim known.match-opt_prefix.branch [
+        | inl unp ↦
+            let q0 = rw unp.in-None.is at q in
+            rw (known.clone_bytes.ensures.value ∙ q0.1) q0.0
+        | inr pref ↦
+            let q1 = rw pref.in-Some-opt_prefix.is at q in
+            rw known.clone_bytes.ensures.value q1.1
+      ] in
+  let fresh : has_ns_attr known.match-opt_prefix.ns known.clone_bytes.result known.loop-pair.out ≡ false =
+      cc only (known.has_ns_attr.ensures.value, known.if-has_ns_attr.is,
+        known.deref.ensures.value, known.clone_bytes.ensures.value) in
+  let item : NsAttr = (known.match-opt_prefix.ns, known.clone_bytes.result, known.clone_bytes-2.result) in
+  (subst NsDistinct (sym known.push.ensures.value)
+    (ns_distinct_snoc known.loop-pair.out item known.loop-pair.invariant.0 fresh),
+   subst NsValidAttrs (sym known.push.ensures.value)
+    (ns_valid_attrs_snoc known.loop-pair.out item known.loop-pair.invariant.1 local_nc))
+
+-- 5. resolve_namespaces
+ns_valid_rows_snoc : (rs : Nodes) (ns : NsNodes) (r : Row) (n : NsRow) →
+  NsValidRows rs ns → NsValidRow r n → NsValidRows (rs ++ [ r ]) (ns ++ [ n ])
+ns_valid_rows_snoc [] [] _ _ _ ok = (ok, tt)
+ns_valid_rows_snoc [] (_ ∷ _) _ _ bad _ = absurd bad
+ns_valid_rows_snoc (_ ∷ _) [] _ _ bad _ = absurd bad
+ns_valid_rows_snoc (r0 ∷ rs) (n0 ∷ ns) r n good ok =
+  (good.0, ns_valid_rows_snoc rs ns r n good.1 ok)
+
+pub resolve_namespaces-loop-i-preserved {𝓁} : needs.resolve_namespaces-loop-i-preserved-goal {𝓁}
+resolve_namespaces-loop-i-preserved known =
+  let lt : known.loop-i.i < length known.args.nodes.now =
+      omega only (known.loop-i-test.is, known.len.ensures.value) in
+  let next_take : take known.i.result known.args.nodes.now ≡
+      take known.loop-i.i known.args.nodes.now ++ [ known.element-nodes.value ] =
+      ap (λ n. take n known.args.nodes.now) known.i.is ∙
+      take_next known.args.nodes.now known.loop-i.i known.element-nodes.is in
+  let row_ok : NsValidRow known.element-nodes.value known.in_ok-resolved.field-0 =
+      rw known.in_ok-resolved.is at known.resolve_node-resolved.ensures.value in
+  let len_next : length known.borrow-push.new ≡ known.i.result =
+      ap length known.push.ensures.value ∙
+      length-append known.loop-i.out [ known.in_ok-resolved.field-0 ] ∙
+      omega only (known.loop-i.invariant.1, known.i.is) in
+  (omega only (lt, known.i.is),
+    len_next,
+    subst (λ xs. NsValidRows xs known.borrow-push.new) (sym next_take)
+      (subst (NsValidRows (take known.loop-i.i known.args.nodes.now ++ [ known.element-nodes.value ]))
+        (sym known.push.ensures.value)
+        (ns_valid_rows_snoc (take known.loop-i.i known.args.nodes.now) known.loop-i.out
+          known.element-nodes.value known.in_ok-resolved.field-0 known.loop-i.invariant.2 row_ok)))
+
+pub resolve_namespaces-returns {𝓁} : needs.resolve_namespaces-returns-goal {𝓁}
+resolve_namespaces-returns known =
+  let done_i : known.loop-i.i ≡ length known.args.nodes.now =
+      omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len.ensures.value) in
+  let full : take known.loop-i.i known.args.nodes.now ≡ known.args.nodes.now =
+      ap (λ n. take n known.args.nodes.now) done_i ∙ take_all known.args.nodes.now in
+  (known.loop-i.invariant.1 ∙ done_i,
+    subst (λ xs. NsValidRows xs known.loop-i.out) full known.loop-i.invariant.2)
+
+-- 6. select_ns soundness: strictly ascending, exact, in-bounds, and elements only.
+walk_ns_length : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : NsQueryStep)
+  (scope : List Bool) (rows : NsNodes) → length (walk_ns first context prev step scope rows) ≡ length rows
+walk_ns_length _ _ _ _ _ [] = refl
+walk_ns_length first context prev step scope (row ∷ rows) =
+  let here = reachable first context prev step.0 scope row.1 in
+  let ih = walk_ns_length first context prev step (scope ++ [ here ]) rows in
+  grind
+
+bounded_ns : (rows : NsNodes) (context : Option ℕ) (first : Bool) (prev : List Bool)
+  (steps : List NsQueryStep) → length prev ≤ length rows →
+  length (evaluate_ns rows context first prev steps) ≤ length rows
+bounded_ns _ _ _ _ [] ok = ok
+bounded_ns rows context first prev (step ∷ rest) _ =
+  bounded_ns rows context false _ rest (omega (walk_ns_length first context prev step [] rows))
+
+pub select_ns_ordered : (rows : NsNodes) (context : Option ℕ) (steps : List NsQueryStep) →
+  Ordered 0 (select_ns rows context steps)
+select_ns_ordered rows context steps = ordered 0 (evaluate_ns rows context true [] steps)
+
+pub select_ns_exact : (rows : NsNodes) (context : Option ℕ) (steps : List NsQueryStep) (i : ℕ) →
+  Contains i (select_ns rows context steps) ↔
+    (get_elem? (evaluate_ns rows context true [] steps) i ≡ Some true)
+select_ns_exact rows context steps i =
+  let zero_add : 0 + i ≡ i = omega in
+  rw zero_add at (exact 0 i (evaluate_ns rows context true [] steps))
+
+pub select_ns_in_bounds : (rows : NsNodes) (context : Option ℕ) (steps : List NsQueryStep) (i : ℕ) →
+  Contains i (select_ns rows context steps) → i < length rows
+select_ns_in_bounds rows context steps i found =
+  let mask = evaluate_ns rows context true [] steps in
+  let hit = (select_ns_exact rows context steps i).0 found in
+  omega (at_bound mask i hit, bounded_ns rows context true [] steps omega)
+
+abbrev pub NsElements : NsNodes → List Bool → Type 0
+NsElements rows mask = (i : ℕ) → get_elem? mask i ≡ Some true →
+  (row : NsRow) × (get_elem? rows i ≡ Some row) × (element_kind row.0 ≡ true)
+
+walk_ns_elements : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : NsQueryStep)
+  (scope : List Bool) (rows : NsNodes) → NsElements rows (walk_ns first context prev step scope rows)
+walk_ns_elements _ _ _ _ _ [] _ found = absurd (cc)
+walk_ns_elements _ _ _ _ _ (row ∷ _) zero found = (row, refl, grind)
+walk_ns_elements first context prev step scope (row ∷ rows) (suc i) found =
+  let here = reachable first context prev step.0 scope row.1 in
+  walk_ns_elements first context prev step (scope ++ [ here ]) rows i found
+
+elements_ns : (rows : NsNodes) (context : Option ℕ) (first : Bool) (prev : List Bool)
+  (steps : List NsQueryStep) → NsElements rows prev → NsElements rows (evaluate_ns rows context first prev steps)
+elements_ns _ _ _ _ [] ok = ok
+elements_ns rows context first prev (step ∷ rest) _ =
+  elements_ns rows context false _ rest (walk_ns_elements first context prev step [] rows)
+
+pub select_ns_elements : (rows : NsNodes) (context : Option ℕ) (steps : List NsQueryStep) (i : ℕ) →
+  Contains i (select_ns rows context steps) →
+  (row : NsRow) × (get_elem? rows i ≡ Some row) × (element_kind row.0 ≡ true)
+select_ns_elements rows context steps i found =
+  elements_ns rows context true [] steps (λ _ hit. absurd (cc)) i ((select_ns_exact rows context steps i).0 found)

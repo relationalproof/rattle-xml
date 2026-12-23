@@ -1347,5 +1347,374 @@ pub fn serialize_dom(nodes: &[NodeRow]) -> Option<Vec<u8>>
     Some(out)
 }
 
+/// Check whether the entire byte slice is a valid XML Namespaces 1.0 NCName
+/// (a nonempty XML 1.0 Name containing no colon).
+#[total]
+pub fn is_ncname(input: &[u8]) -> bool
+    ensures { specs.ValidNCNameCheck input.now result }
+{
+    is_valid_name(input) && delimiter(input, b':').is_none()
+}
+
+/// Split an XML Namespaces 1.0 QName into (optional prefix, local name).
+/// Both prefix (when present) and local name must be valid NCNames.
+#[total]
+pub fn split_qname(input: &[u8]) -> Option<(Option<&[u8]>, &[u8])>
+    ensures {
+        specs.QNameSplit input.now
+            (elim result [ None ↦ None | Some t ↦ Some (elim t.0 [ None ↦ None | Some p ↦ Some p.now ], t.1.now) ])
+    }
+{
+    let Some(colon) = delimiter(input, b':') else {
+        if !is_valid_name(input) {
+            return None;
+        }
+        return Some((None, input));
+    };
+    let (prefix, rest) = input.split_at(colon);
+    let local = rest.split_at(1).1;
+    if !is_valid_name(prefix) || !is_ncname(local) {
+        return None;
+    }
+    Some((Some(prefix), local))
+}
+
+/// Resolved attribute: (namespace URI, local name, normalized value).
+/// Namespace declarations (xmlns and xmlns:*) are excluded.
+pub type NsAttr = (Option<Vec<u8>>, Vec<u8>, Vec<u8>);
+pub type NsAttrs = Vec<NsAttr>;
+
+/// Resolved DOM row in document order:
+/// (kind, parent index, element namespace URI, element local name or payload, resolved attributes).
+pub type NsNodeRow = (NodeKind, Option<usize>, Option<Vec<u8>>, Vec<u8>, NsAttrs);
+pub type NsNodes = Vec<NsNodeRow>;
+
+type NsFrame = (usize, Option<Vec<u8>>, Attributes);
+
+#[total]
+fn clone_bytes(src: &[u8]) -> Vec<u8>
+    ensures { result ≡ src.now }
+{
+    let mut out = Vec::new();
+    append_bytes(&mut out, src);
+    out
+}
+
+#[total]
+fn clone_opt_bytes(src: &Option<Vec<u8>>) -> Option<Vec<u8>>
+    ensures { result ≡ src.now }
+{
+    match src {
+        Some(bytes) => Some(clone_bytes(bytes.as_slice())),
+        None => None,
+    }
+}
+
+#[total]
+fn opt_bytes_eq(a: &Option<Vec<u8>>, b: &Option<Vec<u8>>) -> bool
+    ensures { result ≡ specs.opt_list_eq a.now b.now }
+{
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => x.as_slice() == y.as_slice(),
+        _ => false,
+    }
+}
+
+#[total]
+fn find_binding<'a>(bindings: &'a [(Vec<u8>, Vec<u8>)], prefix: &[u8]) -> Option<&'a [u8]>
+    ensures {
+        (elim result [ None ↦ None | Some u ↦ Some u.now ]) ≡ specs.find_binding prefix.now bindings.now
+    }
+{
+    for pair in bindings {
+        if pair.0.as_slice() == prefix {
+            return Some(pair.1.as_slice());
+        }
+    }
+    None
+}
+
+#[total]
+fn lookup_prefix(scopes: &[NsFrame], prefix: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.lookup_prefix prefix.now scopes.now }
+{
+    if prefix == b"xml" {
+        return Some(clone_bytes(b"http://www.w3.org/XML/1998/namespace"));
+    }
+    let mut k = scopes.len();
+    while k > 0 {
+        if let Some(uri) = find_binding(&scopes[k - 1].2, prefix) {
+            return Some(clone_bytes(uri));
+        }
+        k -= 1;
+    }
+    None
+}
+
+#[total]
+fn pop_scopes(scopes: &mut Vec<NsFrame>, target: Option<usize>) -> bool
+    ensures { specs.PopScopes scopes.old target result scopes.new }
+{
+    while scopes.len() > 0 {
+        let top = scopes[scopes.len() - 1].0;
+        if let Some(owner) = target {
+            if top == owner {
+                return true;
+            }
+        }
+        scopes.pop();
+    }
+    target.is_none()
+}
+
+#[total]
+fn has_ns_attr(attrs: &[NsAttr], ns: &Option<Vec<u8>>, local: &[u8]) -> bool
+    ensures { result ≡ specs.has_ns_attr ns.now local.now attrs.now }
+{
+    for attr in attrs {
+        if opt_bytes_eq(&attr.0, ns) && attr.1.as_slice() == local {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn collect_decls(fields: &[(Vec<u8>, Vec<u8>)], inherited: &Option<Vec<u8>>) -> Option<(Option<Vec<u8>>, Attributes)>
+{
+    let mut default_ns = clone_opt_bytes(inherited);
+    let mut seen_default = false;
+    let mut bindings = Vec::new();
+    for pair in fields {
+        let key = pair.0.as_slice();
+        let value = pair.1.as_slice();
+        if key == b"xmlns" {
+            if seen_default
+                || value == b"http://www.w3.org/XML/1998/namespace"
+                || value == b"http://www.w3.org/2000/xmlns/"
+            {
+                return None;
+            }
+            seen_default = true;
+            if value.len() == 0 {
+                default_ns = None;
+            } else {
+                default_ns = Some(clone_bytes(value));
+            }
+        } else if key.starts_with(b"xmlns:") {
+            let prefix = key.split_at(6).1;
+            if !is_ncname(prefix) || prefix == b"xmlns" || value.len() == 0 || has_key(&bindings, prefix) {
+                return None;
+            }
+            if prefix == b"xml" {
+                if value != b"http://www.w3.org/XML/1998/namespace" {
+                    return None;
+                }
+            } else if value == b"http://www.w3.org/XML/1998/namespace"
+                || value == b"http://www.w3.org/2000/xmlns/"
+            {
+                return None;
+            }
+            bindings.push((clone_bytes(prefix), clone_bytes(value)));
+        }
+    }
+    Some((default_ns, bindings))
+}
+
+#[total]
+fn resolve_attrs(fields: &[(Vec<u8>, Vec<u8>)], scopes: &[NsFrame]) -> Option<NsAttrs>
+    ensures { elim result [ None ↦ ⊤ | Some attrs ↦ specs.NsDistinct attrs × specs.NsValidAttrs attrs ] }
+{
+    let mut out = Vec::new();
+    for pair in fields {
+        let key = pair.0.as_slice();
+        if key == b"xmlns" || key.starts_with(b"xmlns:") {
+            continue;
+        }
+        let (opt_prefix, local) = split_qname(key)?;
+        let ns = match opt_prefix {
+            None => None,
+            Some(prefix) => Some(lookup_prefix(scopes, prefix)?),
+        };
+        if has_ns_attr(&out, &ns, local) {
+            return None;
+        }
+        out.push((ns, clone_bytes(local), clone_bytes(pair.1.as_slice())));
+    }
+    Some(out)
+}
+
+#[total]
+fn resolve_node(row: &NodeRow, i: usize, scopes: &mut Vec<NsFrame>) -> Option<NsNodeRow>
+    ensures { elim result [ None ↦ ⊤ | Some resolved ↦ specs.NsValidRow row.now resolved ] }
+{
+    if !pop_scopes(scopes, row.1) {
+        return None;
+    }
+    match &row.0 {
+        NodeKind::Element => {
+            let inherited = if scopes.len() > 0 {
+                clone_opt_bytes(&scopes[scopes.len() - 1].1)
+            } else {
+                None
+            };
+            let (default_ns, bindings) = collect_decls(&row.3, &inherited)?;
+            let el_default = clone_opt_bytes(&default_ns);
+            scopes.push((i, default_ns, bindings));
+            let (opt_prefix, local) = split_qname(row.2.as_slice())?;
+            let el_ns = match opt_prefix {
+                None => el_default,
+                Some(prefix) => Some(lookup_prefix(scopes, prefix)?),
+            };
+            let attrs = resolve_attrs(&row.3, scopes)?;
+            Some((NodeKind::Element, row.1, el_ns, clone_bytes(local), attrs))
+        }
+        NodeKind::TextNode => {
+            Some((NodeKind::TextNode, row.1, None, clone_bytes(row.2.as_slice()), Vec::new()))
+        }
+        NodeKind::CDataNode => {
+            Some((NodeKind::CDataNode, row.1, None, clone_bytes(row.2.as_slice()), Vec::new()))
+        }
+        NodeKind::CommentNode => {
+            Some((NodeKind::CommentNode, row.1, None, clone_bytes(row.2.as_slice()), Vec::new()))
+        }
+        NodeKind::ProcessingInstruction(target) => {
+            let name = target.as_slice();
+            if !is_ncname(name) {
+                return None;
+            }
+            Some((
+                NodeKind::ProcessingInstruction(clone_bytes(name)),
+                row.1,
+                None,
+                clone_bytes(row.2.as_slice()),
+                Vec::new(),
+            ))
+        }
+    }
+}
+
+/// Resolve XML Namespaces 1.0 bindings across a preorder DOM arena.
+/// Returns None on invalid QNames, reserved namespace violations, unbound prefixes,
+/// expanded attribute name collisions, or colons in processing instruction targets.
+#[total]
+pub fn resolve_namespaces(nodes: &[NodeRow]) -> Option<NsNodes>
+    ensures { specs.NsResolved nodes.now result }
+{
+    let mut scopes = Vec::new();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < nodes.len() {
+        let resolved = resolve_node(&nodes[i], i, &mut scopes)?;
+        out.push(resolved);
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Parse an XML 1.0 document and resolve XML Namespaces 1.0 bindings in one step.
+#[total]
+pub fn parse_dom_ns(input: &[u8]) -> Option<NsNodes>
+    ensures { specs.ParsedNs input.now result }
+{
+    let nodes = parse_dom(input)?;
+    resolve_namespaces(&nodes)
+}
+
+/// Namespace matcher for namespace-aware element and attribute queries.
+#[derive(Drop)]
+pub enum NsMatch {
+    AnyNs,
+    NoNs,
+    Uri(Vec<u8>),
+}
+
+/// Attribute filter: (namespace matcher, local name, comparison, operand).
+pub type NsFilters = Vec<(NsMatch, Vec<u8>, AttrOp, Vec<u8>)>;
+
+/// Descendant (true) or child (false), namespace matcher, local name (empty for *),
+/// and a conjunction of attribute filters.
+pub type NsQueryStep = (bool, NsMatch, Vec<u8>, NsFilters);
+
+#[total]
+fn matches_ns(actual: &Option<Vec<u8>>, expected: &NsMatch) -> bool
+    ensures { result ≡ specs.matches_ns actual.now expected.now }
+{
+    match expected {
+        NsMatch::AnyNs => true,
+        NsMatch::NoNs => actual.is_none(),
+        NsMatch::Uri(uri) => match actual {
+            Some(found) => found.as_slice() == uri.as_slice(),
+            None => false,
+        },
+    }
+}
+
+#[total]
+fn matches_ns_field(attrs: &NsAttrs, ns: &NsMatch, local: &[u8], op: AttrOp, expected: &[u8]) -> bool
+    ensures { result ≡ specs.matches_ns_field ns.now local.now op expected.now attrs.now }
+{
+    for attr in attrs.as_slice() {
+        if matches_ns(&attr.0, ns) && attr.1.as_slice() == local
+            && compare_value(attr.2.as_slice(), op, expected)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn matches_ns_filters(attrs: &NsAttrs, filters: &NsFilters) -> bool
+    ensures { result ≡ specs.matches_ns_filters attrs.now filters.now }
+{
+    for test in filters.as_slice() {
+        if !matches_ns_field(attrs, &test.0, test.1.as_slice(), test.2, test.3.as_slice()) {
+            return false;
+        }
+    }
+    true
+}
+
+#[total]
+fn matches_ns_row(row: &NsNodeRow, step: &NsQueryStep) -> bool
+    ensures { result ≡ specs.matches_ns_row row.now step.now }
+{
+    matches!(&row.0, NodeKind::Element)
+        && matches_ns(&row.2, &step.1)
+        && (step.2.len() == 0 || row.3.as_slice() == step.2.as_slice())
+        && matches_ns_filters(&row.4, &step.3)
+}
+
+#[total]
+fn walk_ns(rows: &[NsNodeRow], context: Option<usize>, first: bool,
+           prev: &[bool], step: &NsQueryStep) -> Vec<bool>
+    ensures { result ≡ specs.walk_ns first context prev.now step.now [] rows.now }
+{
+    let mut scope = Vec::new();
+    let mut hits = Vec::new();
+    for row in rows {
+        let inside = reachable(first, context, prev, step.0, &scope, row.1);
+        scope.push(inside);
+        hits.push(inside && matches_ns_row(row, step));
+    }
+    hits
+}
+
+/// Evaluate a namespace-aware compiled path in document order.
+#[total]
+pub fn select_ns(rows: &[NsNodeRow], context: Option<usize>, steps: &[NsQueryStep]) -> Vec<usize>
+    ensures { result ≡ specs.select_ns rows.now context steps.now }
+{
+    let mut prev = Vec::new();
+    let mut first = true;
+    for step in steps {
+        prev = walk_ns(rows, context, first, &prev, step);
+        first = false;
+    }
+    positions(&prev)
+}
+
 #[cfg(test)]
 mod tests;

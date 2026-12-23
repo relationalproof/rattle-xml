@@ -21,7 +21,7 @@ from std.List use append-nil, append_assoc, reverse, reverse-cons
 from std.Path use ap, subst, sym, ◌∙◌
 use Rattle.xml.crate.needs as needs
 
-take_all : {A : Type 0} (xs : List A) → take (length xs) xs ≡ xs
+pub take_all : {A : Type 0} (xs : List A) → take (length xs) xs ≡ xs
 take_all [] = refl
 take_all (x ∷ xs) = ap (x ∷◌) (take_all xs)
 
@@ -38,7 +38,7 @@ rev_append (x ∷ xs) ys =
   append_assoc (reverse ys) (reverse xs) [ x ] ∙
   ap (reverse ys ++◌) (sym (reverse-cons x xs))
 
-rev_snoc : {A : Type 0} (xs : List A) (v : A) → reverse (xs ++ [ v ]) ≡ v ∷ reverse xs
+pub rev_snoc : {A : Type 0} (xs : List A) (v : A) → reverse (xs ++ [ v ]) ≡ v ∷ reverse xs
 rev_snoc xs v = rev_append xs [ v ]
 
 -- 1. is_valid_name
