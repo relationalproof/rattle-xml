@@ -422,12 +422,15 @@ outside_space xs stack = eqb (length stack) 0 && ltb (length (skip_space xs)) (l
 abbrev pub tag_prefix : List ℕ → Bool
 tag_prefix xs = starts_with eqb xs [ 60 ] && not (starts_with eqb xs [ 60, 33 ])
 
-abbrev pub Step : List ℕ → Stack → Bool → Next → Type 0
-Step xs stack seen r =
-  cond (outside_space xs stack) (r ≡ Some (skip_space xs, stack, seen))
-    (cond (tag_prefix xs)
+abbrev pub dispatch : Bool → Bool → List ℕ → Stack → Bool → Next → Type 0
+dispatch spaces tag xs stack seen r =
+  cond spaces (r ≡ Some (skip_space xs, stack, seen))
+    (cond tag
       ((t : DetailedTag) × DetailedScan xs t × (r ≡ after_tag seen stack t))
       ((c : ContentResult) × Content xs c × (r ≡ after_content seen stack c)))
+
+abbrev pub Step : List ℕ → Stack → Bool → Next → Type 0
+Step xs stack seen = dispatch (outside_space xs stack) (tag_prefix xs) xs stack seen
 
 -- A complete derivation must either fail at a rejected step or reach EOF.
 -- Acceptance requires one root and no unmatched start tags.

@@ -5,7 +5,9 @@ from RattleGenerated.Prelude use Bool, List, None, Some, [], eqb, false, refl, t
     ℕ, ◌∷◌, ◌≡◌
 from Rattle.xml.specs use Attribute, AttrResult, DetailedScan, DetailedTag, Fields, FieldsResult,
     OpenBody, OpenFinish, RawValue, ReadFields, Value, done, duplicate, malformed, more,
-    detailed_branch
+    detailed_branch, Content, ContentValue, ContentResult, content_parts, Document, Step, Stack, Next,
+    advance, dispatch, eof, outside_space, rejected, tag_prefix
+from Rattle.xml.types use ContentKind
 from Rattle.xml.crate.proofs.Names use name_unique, body_unique
 from std.Path use sym, ◌∙◌
 
@@ -70,3 +72,45 @@ pub detailed_unique : (xs : List ℕ) (r s : DetailedTag) →
 detailed_unique [] _ _ p q = p ∙ sym q
 detailed_unique (_ ∷ []) _ _ p q = p ∙ sym q
 detailed_unique (a ∷ b ∷ rest) r s p q = branch_unique (eqb a 60) (eqb b 47) b rest r s p q
+
+content_value_unique : (kind : ContentKind) (raw : RawValue) (r s : ContentResult) →
+  ContentValue kind raw r → ContentValue kind raw s → r ≡ s
+content_value_unique _ None _ _ p q = p ∙ sym q
+content_value_unique _ (Some _) _ _ p q = grind
+
+pub content_unique : (xs : List ℕ) (r s : ContentResult) → Content xs r → Content xs s → r ≡ s
+content_unique xs r s p q = content_value_unique (content_parts xs).0 (content_parts xs).1 r s p q
+
+dispatch_unique : (spaces tag : Bool) (xs : List ℕ) (stack : Stack) (seen : Bool) (r s : Next) →
+  dispatch spaces tag xs stack seen r → dispatch spaces tag xs stack seen s → r ≡ s
+dispatch_unique true _ _ _ _ _ _ p q = p ∙ sym q
+dispatch_unique false true xs _ _ _ _ (t, a, p) (u, b, q) =
+  cc only (detailed_unique xs t u a b, p, q)
+dispatch_unique false false xs _ _ _ _ (c, a, p) (d, b, q) =
+  cc only (content_unique xs c d a b, p, q)
+
+step_unique : {xs : List ℕ} {stack : Stack} {seen : Bool} {r s : Next} →
+  Step xs stack seen r → Step xs stack seen s → r ≡ s
+step_unique {xs} {stack} {seen} {r} {s} p q =
+  dispatch_unique (outside_space xs stack) (tag_prefix xs) xs stack seen r s p q
+
+-- A rejecting run rules out any accepting derivation for the same input.
+pub document_unique : {xs : List ℕ} {stack : Stack} {seen a b : Bool} →
+  Document xs stack seen a → Document xs stack seen b → a ≡ b
+document_unique (eof _ _ _ _) (eof _ _ _ _) = refl
+document_unique (eof _ _ _ empty) (rejected _ _ _ nonempty _) = absurd omega
+document_unique (eof _ _ _ empty) (advance _ _ _ _ _ _ _ shorter _ _) = absurd omega
+document_unique (rejected _ _ _ nonempty _) (eof _ _ _ empty) = absurd omega
+document_unique (rejected _ _ _ _ _) (rejected _ _ _ _ _) = refl
+document_unique (rejected xs stack seen _ p) (advance _ _ _ ys next started _ _ q _) =
+  absurd (cc (step_unique {xs = xs} {stack = stack} {seen = seen} {r = None} {s = Some (ys, next, started)} p q))
+document_unique (advance _ _ _ _ _ _ _ shorter _ _) (eof _ _ _ empty) = absurd omega
+document_unique (advance xs stack seen ys next started _ _ p _) (rejected _ _ _ _ q) =
+  absurd (cc (step_unique {xs = xs} {stack = stack} {seen = seen} {r = None} {s = Some (ys, next, started)} q p))
+document_unique (advance bytes initial had_root xs stack seen _ _ p a) (advance _ _ _ ys other started _ _ q b) =
+  let same = step_unique {xs = bytes} {stack = initial} {seen = had_root}
+        {r = Some (xs, stack, seen)} {s = Some (ys, other, started)} p q in
+  let input : ys ≡ xs = cc only (same) in
+  let names : other ≡ stack = cc only (same) in
+  let root : started ≡ seen = cc only (same) in
+  document_unique a (rw (input, names, root) at b)
