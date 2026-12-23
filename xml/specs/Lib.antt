@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use List, [], cond, eqb, ℕ, ◌++◌, ◌∷◌
+
+-- XML 1.0 element character data, expressed as UTF-8 bytes.
+abbrev pub text_byte : ℕ → List ℕ
+text_byte b =
+  cond (eqb b 38) [ 38, 97, 109, 112, 59 ]   -- &amp;
+  (cond (eqb b 60) [ 38, 108, 116, 59 ]       -- &lt;
+  (cond (eqb b 62) [ 38, 103, 116, 59 ]       -- &gt;
+  (cond (eqb b 13) [ 38, 35, 49, 51, 59 ]    -- &#13;
+  [ b ])))
+
+abbrev pub escape_text : List ℕ → List ℕ
+escape_text [] = []
+escape_text (b ∷ rest) = text_byte b ++ escape_text rest

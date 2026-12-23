@@ -1,0 +1,21 @@
+//! Read raw XML element text on stdin and write its escaped form to stdout.
+use std::io::{self, Read, Write};
+
+#[unconfined]
+fn main() -> u8 {
+    let mut input = io::stdin();
+    let mut output = io::stdout();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let count = match input.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(_) => return 1,
+        };
+        let Some(bytes) = buffer.get(..count) else { return 1 };
+        if output.write_all(&xml::escape_text(bytes)).is_err() {
+            return 1;
+        }
+    }
+    if output.flush().is_ok() { 0 } else { 1 }
+}

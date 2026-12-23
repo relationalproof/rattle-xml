@@ -1,0 +1,43 @@
+//! Serialization of XML 1.0 element text.
+
+#[total]
+fn append_bytes(out: &mut Vec<u8>, bytes: &[u8])
+    ensures { out.new ≡ out.old ++ bytes.now }
+{
+    for &byte in bytes {
+        out.push(byte);
+    }
+}
+
+#[total]
+fn append_text_byte(out: &mut Vec<u8>, byte: u8)
+    ensures { out.new ≡ out.old ++ specs.text_byte byte }
+{
+    if byte == b'&' {
+        append_bytes(out, b"&amp;");
+    } else if byte == b'<' {
+        append_bytes(out, b"&lt;");
+    } else if byte == b'>' {
+        append_bytes(out, b"&gt;");
+    } else if byte == b'\r' {
+        append_bytes(out, b"&#13;");
+    } else {
+        out.push(byte);
+    }
+}
+
+/// Escape raw element text. The caller supplies UTF-8 containing valid XML characters.
+/// This does not validate input or escape attribute values.
+#[total]
+pub fn escape_text(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.escape_text text.now }
+{
+    let mut out = Vec::new();
+    for &byte in text {
+        append_text_byte(&mut out, byte);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

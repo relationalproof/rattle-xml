@@ -1,0 +1,26 @@
+use super::escape_text;
+
+#[test]
+fn empty() {
+    assert!(escape_text(b"").as_slice() == b"");
+}
+
+#[test]
+fn markup_and_cdata_end() {
+    assert!(escape_text(b"<a>&]]>").as_slice() == b"&lt;a&gt;&amp;]]&gt;");
+}
+
+#[test]
+fn raw_entity_spelling() {
+    assert!(escape_text(b"&amp;").as_slice() == b"&amp;amp;");
+}
+
+#[test]
+fn preserve_line_endings() {
+    assert!(escape_text(b"\r\n\r\t").as_slice() == b"&#13;\n&#13;\t");
+}
+
+#[test]
+fn utf8_and_quotes() {
+    assert!(escape_text("中文 & '\"".as_bytes()).as_slice() == "中文 &amp; '\"".as_bytes());
+}

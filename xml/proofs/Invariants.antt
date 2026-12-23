@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.xml.crate.given use append_bytes-given, escape_text-given
+use Rattle.xml.specs as specs
+
+abbrev pub append_bytes {𝓁} : append_bytes-given {𝓁, _}
+append_bytes = record {
+  loop-byte = λ now. now.out.old ++ now.byte-iterator ≡ now.args.out.old ++ now.bytes.now;
+}
+
+abbrev pub escape_text {𝓁} : escape_text-given {𝓁, _}
+escape_text = record {
+  loop-byte = λ now. now.out ++ specs.escape_text now.byte-iterator ≡ specs.escape_text now.text.now;
+}
