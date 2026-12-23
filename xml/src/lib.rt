@@ -163,5 +163,28 @@ pub fn decode_reference(input: &[u8]) -> Option<char>
     decode_char_ref(input)
 }
 
+/// XML 1.0 NameStartChar, including the colon allowed before namespace processing.
+#[total]
+pub fn is_name_start(c: u32) -> bool
+    ensures { result ≡ specs.name_start c }
+{
+    c == 58 || (65 <= c && c <= 90) || c == 95 || (97 <= c && c <= 122)
+        || (0xc0 <= c && c <= 0xd6) || (0xd8 <= c && c <= 0xf6)
+        || (0xf8 <= c && c <= 0x2ff) || (0x370 <= c && c <= 0x37d)
+        || (0x37f <= c && c <= 0x1fff) || (0x200c <= c && c <= 0x200d)
+        || (0x2070 <= c && c <= 0x218f) || (0x2c00 <= c && c <= 0x2fef)
+        || (0x3001 <= c && c <= 0xd7ff) || (0xf900 <= c && c <= 0xfdcf)
+        || (0xfdf0 <= c && c <= 0xfffd) || (0x10000 <= c && c <= 0xeffff)
+}
+
+/// XML 1.0 NameChar, for all subsequent positions in a name.
+#[total]
+pub fn is_name_char(c: u32) -> bool
+    ensures { result ≡ specs.name_char c }
+{
+    is_name_start(c) || c == 45 || c == 46 || (48 <= c && c <= 57)
+        || c == 0xb7 || (0x300 <= c && c <= 0x36f) || (0x203f <= c && c <= 0x2040)
+}
+
 #[cfg(test)]
 mod tests;

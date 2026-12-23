@@ -139,3 +139,24 @@ fn all_numeric_references() {
         assert!(super::decode_reference(hex.as_bytes()) == expected);
     }
 }
+
+// Check the gaps between the non-ASCII ranges, including both surrogate
+// boundaries and the supplementary plane cutoff specific to XML names.
+#[test]
+fn name_alphabet() {
+    for n in 0u32..0x110000 {
+        let ascii = n == ':' as u32 || n == '_' as u32
+            || ('A' as u32 <= n && n <= 'Z' as u32)
+            || ('a' as u32 <= n && n <= 'z' as u32);
+        let gap = n == 0xd7 || n == 0xf7 || (0x300 <= n && n < 0x370) || n == 0x37e
+            || (0x2000 <= n && n < 0x200c) || (0x200e <= n && n < 0x2070)
+            || (0x2190 <= n && n < 0x2c00) || (0x2ff0 <= n && n <= 0x3000)
+            || (0xd800 <= n && n < 0xf900) || (0xfdd0 <= n && n < 0xfdf0)
+            || n == 0xfffe || n == 0xffff;
+        let first = ascii || (n >= 0xc0 && n < 0xf0000 && !gap);
+        let extra = n == '-' as u32 || n == '.' as u32 || (48 <= n && n < 58)
+            || n == 0xb7 || (0x300 <= n && n < 0x370) || n == 0x203f || n == 0x2040;
+        assert!(super::is_name_start(n) == first);
+        assert!(super::is_name_char(n) == (first || extra));
+    }
+}

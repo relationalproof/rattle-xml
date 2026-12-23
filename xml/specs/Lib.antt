@@ -105,3 +105,20 @@ reference xs =
   (cond (list_eq eqb xs [ 38, 113, 117, 111, 116, 59 ]) (Some 34)
   (cond (list_eq eqb xs [ 38, 97, 112, 111, 115, 59 ]) (Some 39)
     (char_ref xs)))))
+
+-- XML 1.0 Fifth Edition [4], [4a]. A colon is legal at the XML Name
+-- level. Namespace constraints belong to a separate processing step.
+abbrev pub name_start : ℕ → Bool
+name_start c =
+  eqb c 58 || (leb 65 c && leb c 90) || eqb c 95 || (leb 97 c && leb c 122) ||
+  (leb 0xc0 c && leb c 0xd6) || (leb 0xd8 c && leb c 0xf6) ||
+  (leb 0xf8 c && leb c 0x2ff) || (leb 0x370 c && leb c 0x37d) ||
+  (leb 0x37f c && leb c 0x1fff) || (leb 0x200c c && leb c 0x200d) ||
+  (leb 0x2070 c && leb c 0x218f) || (leb 0x2c00 c && leb c 0x2fef) ||
+  (leb 0x3001 c && leb c 0xd7ff) || (leb 0xf900 c && leb c 0xfdcf) ||
+  (leb 0xfdf0 c && leb c 0xfffd) || (leb 0x10000 c && leb c 0xeffff)
+
+abbrev pub name_char : ℕ → Bool
+name_char c =
+  name_start c || eqb c 45 || eqb c 46 || (leb 48 c && leb c 57) ||
+  eqb c 0xb7 || (leb 0x300 c && leb c 0x36f) || (leb 0x203f c && leb c 0x2040)

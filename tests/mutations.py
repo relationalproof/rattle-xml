@@ -30,7 +30,7 @@ def main():
         cases = [
             ("xml/src/lib.rt", "number(tail, 16)", "number(tail, 10)", "xml/src/lib.rt", "decode_char_ref"),
             ("xml/src/lib.rt", "return Some('&');", "return Some('<');", "xml/src/lib.rt", "decode_reference"),
-            ("xml/src/lib.rt", "c <= 0xfffd", "c <= 0xfffe", "xml/src/lib.rt", "is_xml_char"),
+            ("xml/src/lib.rt", "0xe000 <= c && c <= 0xfffd", "0xe000 <= c && c <= 0xfffe", "xml/src/lib.rt", "is_xml_char"),
             ("xml/src/lib.rt", "else {\n            return Some(text.len() - rest.len());",
              "else {\n            return Some(0);", "xml/proofs/Lib.antt", "reject _ _ _"),
             ("xml/src/lib.rt", "Ok(escape_text(text))", 'Ok(escape_text(b""))', "xml/proofs/Lib.antt", "escape_text"),
