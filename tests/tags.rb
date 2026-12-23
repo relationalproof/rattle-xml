@@ -186,6 +186,41 @@ alphabets.each_with_index do |tokens, index|
   RT
 end
 
+# Every element's id equals its arena index. Compare the entire list of
+# indices, including document order when several ancestors match.
+tree = "<r id='0'><a id='1'><a id='2'><b id='3'/></a>text<b id='5'/></a>" +
+       "<!--gap--><b id='7'><a id='8'/></b></r>"
+document = Nokogiri::XML(tree) { |cfg| cfg.strict.nonet }
+contexts = [document, document.root, document.at_xpath("//a"), document.at_xpath("/r/b")]
+axes = ["/", "//"]
+kinds = ["*", "a", "b"]
+plans = contexts.product(axes, kinds, axes, kinds)
+answers = plans.flat_map do |node, axis, name, next_axis, next_name|
+  hits = node.xpath(".#{axis}#{name}#{next_axis}#{next_name}").map { |hit| Integer(hit["id"]) }
+  [hits.length, *hits].fill(0, hits.length + 1...10)
+end
+tests << <<~RT
+  #[test]
+  fn query_axes() {
+      let Some(rows) = xml::parse_dom(#{bytes(tree)}) else { panic!() };
+      let origins = [None, Some(0usize), Some(1), Some(7)];
+      let names: [&[u8]; 3] = [b"", b"a", b"b"];
+      let expected = #{bytes(answers.pack("C*"))};
+      for i in 0usize..#{plans.length} {
+          let steps = [
+              (i / 18 % 2 == 1, Vec::from(names[i / 6 % 3]), Vec::new()),
+              (i / 3 % 2 == 1, Vec::from(names[i % 3]), Vec::new()),
+          ];
+          let hits = xml::select(&rows, origins[i / 36], &steps);
+          assert!(hits.len() == expected[10 * i] as usize);
+          for j in 0usize..hits.len() {
+              assert!(j < 9);
+              assert!(hits[j] == expected[10 * i + j + 1] as usize);
+          }
+      }
+  }
+RT
+
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
   Dir.mkdir(File.join(dir, "proofs"))
@@ -206,3 +241,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
 puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted)"
+puts "PASS matched #{plans.length} compiled two-step paths against Nokogiri XPath"
