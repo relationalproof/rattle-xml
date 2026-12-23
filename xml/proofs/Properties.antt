@@ -1,8 +1,12 @@
 from Rattle.xml.specs use reference as decode_reference
-from RattleGenerated.Prelude use Some, ◌⊎◌
-from Rattle.xml.specs use escape_text, text_byte
+from RattleGenerated.Prelude use Some, ◌⊎◌, ◌<◌
+from Rattle.xml.specs use
+    Allowed, Valid, attr_append, attr_byte, escape_append, escape_attribute, escape_text,
+    normalize, text_byte, xml_char
+from Rattle.core.specs.Text.Utf8 use encode, encode_all
 from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, not, refl, true, ◌&&◌, ◌||◌, ℕ, ◌++◌, ◌∷◌, ◌≡◌
 from native.List use drop, get_or
+from std.List use append-nil, append_assoc
 from std.Path use ap, sym, ◌∙◌
 
 -- A left inverse on the encoder's image only. The first byte after '&'
@@ -58,3 +62,93 @@ pub emitted_reference : (b : ℕ) →
   (b ≡ 38 ⊎ b ≡ 60 ⊎ b ≡ 62 ⊎ b ≡ 13) →
   decode_reference (text_byte b) ≡ Some b
 emitted_reference b special = grind
+
+-- Attribute escaping syntax: no raw markup, double quotes, or normalizable whitespace.
+abbrev attr_reference : List ℕ → Bool
+attr_reference xs =
+  reference xs || starts [ 113, 117, 111, 116, 59 ] xs ||
+  starts [ 35, 57, 59 ] xs || starts [ 35, 49, 48, 59 ] xs
+
+abbrev attr_clean : List ℕ → Bool
+attr_clean [] = true
+attr_clean (b ∷ rest) =
+  not (eqb b 60 || eqb b 62 || eqb b 34 || eqb b 9 || eqb b 10 || eqb b 13) &&
+  (not (eqb b 38) || attr_reference rest) && attr_clean rest
+
+attr_clean_byte : (x : ℕ) (ys : List ℕ) → attr_clean (attr_byte x ++ ys) ≡ attr_clean ys
+attr_clean_byte x ys = grind
+
+pub escaped_attr_syntax : (xs : List ℕ) → attr_clean (escape_attribute xs) ≡ true
+escaped_attr_syntax [] = refl
+escaped_attr_syntax (x ∷ xs) = attr_clean_byte x (escape_attribute xs) ∙ escaped_attr_syntax xs
+
+pub emitted_attr_reference : (b : ℕ) →
+  (b ≡ 38 ⊎ b ≡ 60 ⊎ b ≡ 62 ⊎ b ≡ 34 ⊎ b ≡ 9 ⊎ b ≡ 10 ⊎ b ≡ 13) →
+  decode_reference (attr_byte b) ≡ Some b
+emitted_attr_reference b special = grind
+
+-- Direct round-trip through the real parser normalizer for every valid UTF-8 XML string.
+norm_high : (attr : Bool) (b : ℕ) (out rest : List ℕ) → 127 < b →
+  normalize attr true out [] false (b ∷ rest) ≡ normalize attr true (out ++ [ b ]) [] false rest
+norm_high attr b out rest large = grind
+
+text_non_ascii : (b : ℕ) → 127 < b → text_byte b ≡ [ b ]
+text_non_ascii b large = grind
+
+attr_non_ascii : (b : ℕ) → 127 < b → attr_byte b ≡ [ b ]
+attr_non_ascii b large = grind
+
+norm_text_scalar : (c : ℕ) (out rest : List ℕ) → xml_char c ≡ true →
+  normalize false true out [] false (escape_text (encode c) ++ rest) ≡
+  normalize false true (out ++ encode c) [] false rest
+norm_text_scalar c out rest ok = grind (append-nil, append_assoc, norm_high, text_non_ascii)
+
+norm_text_all : (cs : List ℕ) (out rest : List ℕ) → Allowed cs →
+  normalize false true out [] false (escape_text (encode_all cs) ++ rest) ≡
+  normalize false true (out ++ encode_all cs) [] false rest
+norm_text_all [] out rest _ = ap (λ ys. normalize false true ys [] false rest) (sym (append-nil out))
+norm_text_all (c ∷ cs) out rest ok =
+  ap (λ ys. normalize false true out [] false (ys ++ rest)) (escape_append (encode c) (encode_all cs)) ∙
+  ap (λ ys. normalize false true out [] false ys) (append_assoc (escape_text (encode c)) (escape_text (encode_all cs)) rest) ∙
+  norm_text_scalar c out (escape_text (encode_all cs) ++ rest) ok.0 ∙
+  norm_text_all cs (out ++ encode c) rest ok.1 ∙
+  ap (λ ys. normalize false true ys [] false rest) (append_assoc out (encode c) (encode_all cs))
+
+pub text_normalize_round_trip : (xs : List ℕ) → Valid xs →
+  normalize false true [] [] false (escape_text xs) ≡ Some xs
+text_normalize_round_trip xs (cs, ok, eq) =
+  ap (λ ys. normalize false true [] [] false (escape_text ys)) eq ∙
+  ap (λ ys. normalize false true [] [] false ys) (sym (append-nil (escape_text (encode_all cs)))) ∙
+  norm_text_all cs [] [] ok ∙
+  ap Some (sym eq)
+
+norm_attr_scalar : (c : ℕ) (out rest : List ℕ) → xml_char c ≡ true →
+  normalize true true out [] false (escape_attribute (encode c) ++ rest) ≡
+  normalize true true (out ++ encode c) [] false rest
+norm_attr_scalar c out rest ok = grind (append-nil, append_assoc, norm_high, attr_non_ascii)
+
+norm_attr_all : (cs : List ℕ) (out rest : List ℕ) → Allowed cs →
+  normalize true true out [] false (escape_attribute (encode_all cs) ++ rest) ≡
+  normalize true true (out ++ encode_all cs) [] false rest
+norm_attr_all [] out rest _ = ap (λ ys. normalize true true ys [] false rest) (sym (append-nil out))
+norm_attr_all (c ∷ cs) out rest ok =
+  ap (λ ys. normalize true true out [] false (ys ++ rest)) (attr_append (encode c) (encode_all cs)) ∙
+  ap (λ ys. normalize true true out [] false ys) (append_assoc (escape_attribute (encode c)) (escape_attribute (encode_all cs)) rest) ∙
+  norm_attr_scalar c out (escape_attribute (encode_all cs) ++ rest) ok.0 ∙
+  norm_attr_all cs (out ++ encode c) rest ok.1 ∙
+  ap (λ ys. normalize true true ys [] false rest) (append_assoc out (encode c) (encode_all cs))
+
+pub attr_normalize_round_trip : (xs : List ℕ) → Valid xs →
+  normalize true true [] [] false (escape_attribute xs) ≡ Some xs
+attr_normalize_round_trip xs (cs, ok, eq) =
+  ap (λ ys. normalize true true [] [] false (escape_attribute ys)) eq ∙
+  ap (λ ys. normalize true true [] [] false ys) (sym (append-nil (escape_attribute (encode_all cs)))) ∙
+  norm_attr_all cs [] [] ok ∙
+  ap Some (sym eq)
+
+pub attr_injective : (xs ys : List ℕ) → Valid xs → Valid ys →
+  escape_attribute xs ≡ escape_attribute ys → xs ≡ ys
+attr_injective xs ys gx gy same =
+  cc only (sym (attr_normalize_round_trip xs gx) ∙
+    ap (normalize true true [] [] false) same ∙
+    attr_normalize_round_trip ys gy)

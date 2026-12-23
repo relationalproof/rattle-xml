@@ -1,0 +1,378 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Serialize ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌+◌, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_take, is_nil, take_next, with_last
+from Rattle.core.specs.Text.Utf8 use encode_all
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.xml.crate.proofs.Names use name_unique
+from Rattle.xml.specs use
+    Absent, AppendFields, CloseUntil, Fields, NameScan, Nodes, OpenBounds, Row, SerializeStep,
+    SerializeTrace, Serialized, Valid, ValidFields, ValidName, ValidNameCheck, ValidNode,
+    close_rev, close_tag, emit_node, escape_attribute, has_child, has_key, next_open, next_seen,
+    ser_init, ser_step, serialize_field, serialize_fields
+from native.List use get_elem?, get_elem?-eq-none, length-append
+from std.List use append-nil, append_assoc, reverse, reverse-cons
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.xml.crate.needs as needs
+
+take_all : {A : Type 0} (xs : List A) → take (length xs) xs ≡ xs
+take_all [] = refl
+take_all (x ∷ xs) = ap (x ∷◌) (take_all xs)
+
+len_take_le : {A : Type 0} (n : ℕ) (xs : List A) → length (take n xs) ≤ n
+len_take_le zero _ = omega
+len_take_le (suc _) [] = omega
+len_take_le (suc n) (_ ∷ xs) = omega only (len_take_le n xs)
+
+rev_append : {A : Type 0} (xs ys : List A) → reverse (xs ++ ys) ≡ reverse ys ++ reverse xs
+rev_append [] ys = sym (append-nil (reverse ys))
+rev_append (x ∷ xs) ys =
+  reverse-cons x (xs ++ ys) ∙
+  ap (◌++ [ x ]) (rev_append xs ys) ∙
+  append_assoc (reverse ys) (reverse xs) [ x ] ∙
+  ap (reverse ys ++◌) (sym (reverse-cons x xs))
+
+rev_snoc : {A : Type 0} (xs : List A) (v : A) → reverse (xs ++ [ v ]) ≡ v ∷ reverse xs
+rev_snoc xs v = rev_append xs [ v ]
+
+-- 1. is_valid_name
+valid_name_scan : (input : List ℕ) → ValidName input → NameScan input input []
+valid_name_scan input (cs, chars, nonempty, eq) =
+  (cs, chars, eq, sym (append-nil input),
+    λ c tail it _. absurd (grind only (it.1)))
+
+pub is_valid_name-returns {𝓁} : needs.is_valid_name-returns-goal {𝓁}
+is_valid_name-returns known =
+  elim known.after-if-len-gt0.branch [
+    | inl way ↦
+        let (cs, chars, eq_name, eq_in, _) = known.split_name-name.ensures.value in
+        let rest_nil : known.split_name-name.result.1.now ≡ [] =
+            is_nil _ (cc only (way.len-then-len-gt0.ensures.value, way.if-len-eq0.is)) in
+        let input_eq : known.args.input.now ≡ encode_all cs =
+            eq_in ∙ ap (known.split_name-name.result.0.now ++◌) rest_nil ∙
+            append-nil known.split_name-name.result.0.now ∙ eq_name in
+        let cs_pos : 0 < length cs =
+            elim cs as (λ xs. known.split_name-name.result.0.now ≡ encode_all xs → 0 < length xs) [
+              | [] ↦ λ empty. absurd (omega only (ap length empty, known.len.ensures.value, way.if-len-gt0.is))
+              | _ ∷ _ ↦ λ _. omega
+            ] eq_name in
+        subst (ValidNameCheck known.args.input.now) (sym way.value-is) (cs, chars, cs_pos, input_eq)
+    | inr way ↦
+        subst (ValidNameCheck known.args.input.now) (sym way.value-is)
+          λ good.
+            let same = name_unique known.split_name-name.ensures.value (valid_name_scan _ good) in
+            elim way.not-then-len-gt0.branch [
+              | inl empty ↦
+                  let (cs, _, cs_pos, input_eq) = good in
+                  let bad : length (encode_all cs) ≡ 0 =
+                      omega only (empty.if-len-gt0.is, known.len.ensures.value, ap length same.0, ap length input_eq) in
+                  elim cs as (λ xs. 0 < length xs → length (encode_all xs) ≡ 0 → ⊥) [
+                    | [] ↦ λ pos _. absurd omega
+                    | c ∷ _ ↦ λ _ z. absurd (grind only (z, length-append (encode_all [ c ]) []))
+                  ] cs_pos bad
+              | inr trailing ↦
+                  trailing.if-len-eq0.is (trailing.len-then-len-gt0.ensures.value ∙ ap length same.1)
+            ]
+  ]
+
+-- 2. append_attributes
+absent_snoc : (key : List ℕ) (xs : Fields) (k v : List ℕ) →
+  Absent key xs → k ≢ key → Absent key (xs ++ [ (k, v) ])
+absent_snoc _ [] _ _ _ diff = (diff, tt)
+absent_snoc key (pair ∷ xs) k v absent diff =
+  (absent.0, absent_snoc key xs k v absent.1 diff)
+
+valid_fields_snoc : (xs : Fields) (k v : List ℕ) →
+  ValidFields xs → ValidName k → Valid v → has_key k xs ≡ false →
+  ValidFields (xs ++ [ (k, v) ])
+valid_fields_snoc [] k v _ nk vv _ = (nk, vv, tt, tt)
+valid_fields_snoc (pair ∷ xs) k v good nk vv fresh =
+  let diff : k ≢ pair.0 = λ eq. grind only (eq, fresh, list_eq_itself eqb k (λ x. grind)) in
+  (good.0, good.1, absent_snoc pair.0 xs k v good.2 diff,
+    valid_fields_snoc xs k v good.3 nk vv (grind))
+
+serialize_fields_append : (xs ys : Fields) →
+  serialize_fields (xs ++ ys) ≡ serialize_fields xs ++ serialize_fields ys
+serialize_fields_append [] _ = refl
+serialize_fields_append (pair ∷ xs) ys =
+  ap (serialize_field pair ++◌) (serialize_fields_append xs ys) ∙
+  sym (append_assoc (serialize_field pair) (serialize_fields xs) (serialize_fields ys))
+
+valid_field_at : (xs : Fields) (i : ℕ) (pair : List ℕ × List ℕ) →
+  ValidFields xs → get_elem? xs i ≡ Some pair → ValidName pair.0 × Valid pair.1
+valid_field_at [] _ _ _ hit = absurd (grind only (hit))
+valid_field_at (hd ∷ _) zero pair good hit =
+  let same : hd ≡ pair = cc only hit in
+  rw (sym same) (good.0, good.1)
+valid_field_at (_ ∷ tl) (suc i) pair good hit = valid_field_at tl i pair good.3 hit
+
+absent_at : (key : List ℕ) (xs : Fields) (i : ℕ) (pair : List ℕ × List ℕ) →
+  Absent key xs → get_elem? xs i ≡ Some pair → pair.0 ≢ key
+absent_at _ [] _ _ _ hit = absurd (grind only (hit))
+absent_at key (hd ∷ _) zero pair abs hit =
+  let same : hd ≡ pair = cc only hit in
+  rw (sym same) abs.0
+absent_at key (_ ∷ tl) (suc i) pair abs hit = absent_at key tl i pair abs.1 hit
+
+list_eq_eq : (xs ys : List ℕ) → list_eq eqb xs ys ≡ true → xs ≡ ys
+list_eq_eq [] [] _ = refl
+list_eq_eq [] (_ ∷ _) bad = absurd (grind only (bad))
+list_eq_eq (_ ∷ _) [] bad = absurd (grind only (bad))
+list_eq_eq (x ∷ xs) (y ∷ ys) same =
+  let xy : x ≡ y = grind only (same) in
+  let tl : xs ≡ ys = list_eq_eq xs ys (grind only (same)) in
+  cc only (xy, tl)
+
+has_key_breaks_valid : (xs : Fields) (i : ℕ) (pair : List ℕ × List ℕ) →
+  ValidFields xs → get_elem? xs i ≡ Some pair → has_key pair.0 (take i xs) ≡ true → ⊥
+has_key_breaks_valid [] _ _ _ hit _ = absurd (grind only (hit))
+has_key_breaks_valid (_ ∷ _) zero _ _ _ seen = absurd (grind only (seen))
+has_key_breaks_valid (hd ∷ tl) (suc i) pair good hit seen =
+  let eq_case : (list_eq eqb hd.0 pair.0 ≡ true) ⊎ (list_eq eqb hd.0 pair.0 ≡ false) = grind in
+  elim eq_case [
+    | inl same ↦
+        let k_eq : hd.0 ≡ pair.0 = list_eq_eq hd.0 pair.0 same in
+        absent_at hd.0 tl i pair good.2 hit (sym k_eq)
+    | inr diff ↦
+        has_key_breaks_valid tl i pair good.3 hit (grind only (seen, diff))
+  ]
+
+pub append_attributes-returns-then-is_some {𝓁} : needs.append_attributes-returns-then-is_some-goal {𝓁}
+append_attributes-returns-then-is_some known good =
+  let at_i = valid_field_at known.args.fields.now known.loop-i.i known.element-fields.value good known.element-fields.is in
+  elim known.after-if-not-is_valid_name-2.branch [
+    | inl left ↦
+        elim left.after-if-not-is_valid_name-3.branch [
+          | inl bad_name ↦
+              let no_name : ¬ ValidName known.as_slice-key.result.now =
+                  rw bad_name.if-not-is_valid_name.is at known.is_valid_name.ensures.value in
+              no_name (rw known.as_slice-key.ensures.value at_i.0)
+          | inr dup ↦
+              let seen : has_key known.element-fields.value.0 (take known.loop-i.i known.args.fields.now) ≡ true =
+                  cc only (dup.has_key.ensures.value, dup.if-has_key.is, dup.split_at.ensures.front, known.as_slice-key.ensures.value) in
+              has_key_breaks_valid known.args.fields.now known.loop-i.i known.element-fields.value good known.element-fields.is seen
+        ]
+    | inr bad_val ↦
+        let checked = bad_val.invalid_offset.ensures.value in
+        elim bad_val.invalid_offset.result as (λ r. bad_val.invalid_offset.result ≡ r → ⊥) [
+          | None ↦ λ eq. absurd (grind only (eq, bad_val.is_some.ensures.value, bad_val.if-is_some.is))
+          | Some _ ↦ λ eq.
+              let inv = rw eq at checked in
+              inv.7 (rw known.as_slice-value.ensures.value at_i.1)
+        ] refl
+  ]
+
+pub append_attributes-loop-i-preserved {𝓁} : needs.append_attributes-loop-i-preserved-goal {𝓁}
+append_attributes-loop-i-preserved known =
+  let next_take : take known.i.result known.args.fields.now ≡
+      take known.loop-i.i known.args.fields.now ++ [ known.element-fields.value ] =
+      ap (λ n. take n known.args.fields.now) known.i.is ∙
+      take_next known.args.fields.now known.loop-i.i known.element-fields.is in
+  let nk : ValidName known.element-fields.value.0 =
+      rw (sym known.as_slice-key.ensures.value)
+        (rw known.if-not-is_valid_name.is at known.is_valid_name.ensures.value) in
+  let vv : Valid known.element-fields.value.1 =
+      elim known.invalid_offset.result as (λ r. known.invalid_offset.result ≡ r → Valid known.element-fields.value.1) [
+        | None ↦ λ eq. rw (sym known.as_slice-value.ensures.value) (rw eq at known.invalid_offset.ensures.value)
+        | Some _ ↦ λ eq. absurd (grind only (eq, known.is_some.ensures.value, known.if-is_some.is))
+      ] refl in
+  let fresh : has_key known.element-fields.value.0 (take known.loop-i.i known.args.fields.now) ≡ false =
+      cc only (known.has_key.ensures.value, known.if-has_key.is, known.split_at.ensures.front, known.as_slice-key.ensures.value) in
+  let valid_next : ValidFields (take known.i.result known.args.fields.now) =
+      subst ValidFields (sym next_take)
+        (valid_fields_snoc (take known.loop-i.i known.args.fields.now)
+          known.element-fields.value.0 known.element-fields.value.1
+          known.loop-i.invariant.1 nk vv fresh) in
+  let ser_next : serialize_fields (take known.i.result known.args.fields.now) ≡
+      serialize_fields (take known.loop-i.i known.args.fields.now) ++ serialize_field known.element-fields.value =
+      ap serialize_fields next_take ∙
+      serialize_fields_append (take known.loop-i.i known.args.fields.now) [ known.element-fields.value ] ∙
+      ap (serialize_fields (take known.loop-i.i known.args.fields.now) ++◌)
+        (append-nil (serialize_field known.element-fields.value)) in
+  (omega only (known.loop-i-test.is, known.len.ensures.value, known.i.is),
+    valid_next,
+    grind (append_assoc, known.loop-i.invariant.2, known.push.ensures.value, known.append_bytes.ensures.value,
+      known.append_bytes-2.ensures.value, known.escape_attribute-escaped.ensures.value,
+      known.deref.ensures.value, known.append_bytes-3.ensures.value, known.push-2.ensures.value,
+      known.as_slice-key.ensures.value, known.as_slice-value.ensures.value, ser_next))
+
+pub append_attributes-returns {𝓁} : needs.append_attributes-returns-goal {𝓁}
+append_attributes-returns known =
+  let done_i : known.loop-i.i ≡ length known.args.fields.now =
+      omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len.ensures.value) in
+  let full : take known.loop-i.i known.args.fields.now ≡ known.args.fields.now =
+      ap (λ n. take n known.args.fields.now) done_i ∙ take_all known.args.fields.now in
+  (subst ValidFields full known.loop-i.invariant.1,
+    cc only (known.end-out, known.loop-i.invariant.2, full))
+
+-- 3. close_until
+pub close_until-returns-then-top-owner {𝓁} : needs.close_until-returns-then-top-owner-goal {𝓁}
+close_until-returns-then-top-owner known =
+  let act = known.loop-active.active in
+  let top = known.element-value.value in
+  let nonempty : 0 < length act = omega only (known.loop-active-test.is, known.len.ensures.value) in
+  let at_last : get_elem? act (length act - 1) ≡ Some top =
+      cc only (known.element-value.is, known.deref-top.ensures.value, known.len-2.ensures.value) in
+  let split : act ≡ take (length act - 1) act ++ [ top ] =
+      with_last act (length act - 1) (omega only nonempty) at_last in
+  let rev_eq : reverse act ≡ top ∷ reverse (take (length act - 1) act) =
+      ap reverse split ∙ rev_snoc (take (length act - 1) act) top in
+  let step : close_rev known.args.nodes.now (reverse act) known.args.target known.loop-active.out ≡
+      Some (reverse act, known.loop-active.out) =
+      ap (λ r. close_rev known.args.nodes.now r known.args.target known.loop-active.out) rev_eq ∙
+      ap (λ t. close_rev known.args.nodes.now (top ∷ reverse (take (length act - 1) act)) t known.loop-active.out) known.in-Some.is ∙
+      grind only (known.if-top-owner.is, rev_eq) in
+  let end_pair : ◌≡◌ {A = List ℕ × List ℕ} (act, known.loop-active.out) (known.args.active.new, known.args.out.new) =
+      cc only (known.end-active, known.end-out) in
+  sym known.loop-active.invariant.1 ∙ step ∙ ap (λ p. Some (reverse p.0, p.1)) end_pair
+
+pub close_until-loop-active-preserved {𝓁} : needs.close_until-loop-active-preserved-goal {𝓁}
+close_until-loop-active-preserved known =
+  let act = known.loop-active.active in
+  let top = known.element-value.value in
+  let nonempty : 0 < length act = omega only (known.loop-active-test.is, known.len.ensures.value) in
+  let at_last : get_elem? act (length act - 1) ≡ Some top =
+      cc only (known.element-value.is, known.deref-top.ensures.value, known.len-2.ensures.value) in
+  let split : act ≡ take (length act - 1) act ++ [ top ] =
+      with_last act (length act - 1) (omega only nonempty) at_last in
+  let rev_eq : reverse act ≡ top ∷ reverse (take (length act - 1) act) =
+      ap reverse split ∙ rev_snoc (take (length act - 1) act) top in
+  let bounds_next : OpenBounds known.borrow-pop.new (length known.args.nodes.now) =
+      λ k idx hit.
+        let taken : get_elem? (take (length act - 1) act) k ≡ Some idx =
+            rw known.pop.ensures.rest at hit in
+        let lt : k < length (take (length act - 1) act) = at_bound _ k taken in
+        let in_old : get_elem? act k ≡ Some idx =
+            sym (at_take act (length act - 1) k (omega only (lt, len_take_le (length act - 1) act))) ∙ taken in
+        known.loop-active.invariant.0 k idx in_old in
+  let out_eq : known.borrow-push.new ≡ known.loop-active.out ++ close_tag known.args.nodes.now top =
+      grind (append_assoc, known.append_bytes.ensures.value, known.append_bytes-2.ensures.value,
+        known.push.ensures.value, known.as_slice.ensures.value, known.element-nodes.is) in
+  let step : close_rev known.args.nodes.now (reverse act) known.args.target known.loop-active.out ≡
+      close_rev known.args.nodes.now (reverse known.borrow-pop.new) known.args.target known.borrow-push.new =
+      ap (λ r. close_rev known.args.nodes.now r known.args.target known.loop-active.out) rev_eq ∙
+      elim known.after-match-target.branch [
+        | inl some_w ↦
+            ap (λ t. close_rev known.args.nodes.now (top ∷ reverse (take (length act - 1) act)) t known.loop-active.out) some_w.in-Some.is ∙
+            grind only (some_w.if-top-owner.is, some_w.in-Some.is, known.pop.ensures.rest, out_eq)
+        | inr none_w ↦
+            ap (λ t. close_rev known.args.nodes.now (top ∷ reverse (take (length act - 1) act)) t known.loop-active.out) none_w.in-None.is ∙
+            grind only (none_w.in-None.is, known.pop.ensures.rest, out_eq)
+      ] in
+  (bounds_next, sym step ∙ known.loop-active.invariant.1)
+
+-- 4. has_child
+pub has_child-returns {𝓁} : needs.has_child-returns-goal {𝓁}
+has_child-returns known =
+  elim known.if-i-len.branch [
+    | inl way ↦
+        elim way.match-nodes.branch [
+          | inl some_w ↦ grind only (way.value-is, way.element-nodes.is, some_w.in-Some.is, some_w.value-is)
+          | inr none_w ↦ grind only (way.value-is, way.element-nodes.is, none_w.in-None.is, none_w.value-is)
+        ]
+    | inr way ↦
+        let missing : get_elem? known.args.nodes.now (known.args.i + 1) ≡ None =
+            get_elem?-eq-none known.args.nodes.now
+              (omega only (way.if-i-len.is, known.len.ensures.value)) in
+        grind only (way.value-is, missing)
+  ]
+
+-- 5. serialize_node bounds
+bounds_snoc : (xs : List ℕ) (n v : ℕ) → OpenBounds xs n → v < n → OpenBounds (xs ++ [ v ]) n
+bounds_snoc xs n v bounds lt k idx hit =
+  let cases : (k < length xs) ⊎ (length xs ≤ k) = omega in
+  elim cases [
+    | inl before ↦
+        bounds k idx (sym (at_front xs [ v ] k before) ∙ hit)
+    | inr after ↦
+        let back : get_elem? [ v ] (k - length xs) ≡ Some idx =
+            sym (at_back xs [ v ] k (k - length xs) (omega only after)) ∙ hit in
+        let at0 : k - length xs ≡ 0 =
+            elim (k - length xs) as (λ d. get_elem? [ v ] d ≡ Some idx → d ≡ 0) [
+              | zero ↦ λ _. refl
+              | suc _ ↦ λ bad. absurd (grind only (bad))
+            ] back in
+        let eq : idx ≡ v = cc only (rw at0 at back) in
+        subst (λ x. x < n) (sym eq) lt
+  ]
+
+pub serialize_node-returns-clause-bounds {𝓁} : needs.serialize_node-returns-clause-bounds-goal {𝓁}
+serialize_node-returns-clause-bounds known =
+  let base = known.close_until.ensures.bounds in
+  elim known.match-row.branch [
+    | inl el ↦
+        elim el.if-has_child.branch [
+          | inl child ↦
+              subst (λ xs. OpenBounds xs (length known.args.nodes.now)) (sym child.push-then-has_child-2.ensures.value)
+                (bounds_snoc _ (length known.args.nodes.now) known.args.i base known.requires.0)
+          | inr leaf ↦ rw leaf.end-active base
+        ]
+    | inr (inl t) ↦ rw t.end-active base
+    | inr (inr (inl c)) ↦ rw c.end-active base
+    | inr (inr (inr (inl cm))) ↦ rw cm.end-active base
+    | inr (inr (inr (inr pi))) ↦ rw pi.end-active base
+  ]
+
+-- 6. serialize_dom
+empty_bounds : (n : ℕ) → OpenBounds [] n
+empty_bounds _ _ _ hit = absurd (grind only (hit))
+
+close_rev_none : (rows : Nodes) (xs out : List ℕ) →
+  (final : List ℕ) × (close_rev rows xs None out ≡ Some ([], final))
+close_rev_none _ [] out = (out, refl)
+close_rev_none rows (top ∷ rest) out = close_rev_none rows rest (out ++ close_tag rows top)
+
+pub serialize_dom-loop-i-init {𝓁} : needs.serialize_dom-loop-i-init-goal {𝓁}
+serialize_dom-loop-i-init known =
+  (omega,
+    rw known.new-active.ensures.value (empty_bounds (length known.args.nodes.now)),
+    rw (known.new-active.ensures.value, known.new-out.ensures.value) (ser_init known.args.nodes.now))
+
+pub serialize_dom-loop-i-preserved {𝓁} : needs.serialize_dom-loop-i-preserved-goal {𝓁}
+serialize_dom-loop-i-preserved known =
+  let lt : known.loop-i.i < length known.args.nodes.now =
+      omega only (known.loop-i-test.is, known.len.ensures.value) in
+  let step = rw known.in-Some.is at known.serialize_node-seen.ensures.value in
+  (omega only (lt, known.i.is),
+    known.serialize_node-seen.ensures.bounds,
+    subst (λ k. SerializeTrace known.args.nodes.now k known.borrow-serialize_node.new known.in-Some.field-0 known.borrow-serialize_node-2.new)
+      (sym known.i.is)
+      (ser_step known.args.nodes.now known.loop-i.i known.loop-i.active known.loop-i.root_seen known.loop-i.out
+        known.in-Some.field-0 known.borrow-serialize_node.new known.borrow-serialize_node-2.new
+        known.loop-i.invariant.2 lt step))
+
+pub serialize_dom-returns {𝓁} : needs.serialize_dom-returns-goal {𝓁}
+serialize_dom-returns known =
+  let done_i : known.loop-i.i ≡ length known.args.nodes.now =
+      omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len.ensures.value) in
+  let trace : SerializeTrace known.args.nodes.now (length known.args.nodes.now)
+      known.loop-i.active true known.loop-i.out =
+      rw (done_i, known.if-not-root_seen.is) at known.loop-i.invariant.2 in
+  let (final, closes) = close_rev_none known.args.nodes.now (reverse known.loop-i.active) known.loop-i.out in
+  let closed : close_rev known.args.nodes.now (reverse known.loop-i.active) None known.loop-i.out ≡
+      Some ([], known.borrow-close_until-2.new) =
+      elim known.close_until.result as (λ b. known.close_until.result ≡ b →
+        close_rev known.args.nodes.now (reverse known.loop-i.active) None known.loop-i.out ≡
+          Some ([], known.borrow-close_until-2.new)) [
+        | false ↦ λ eq. absurd (cc only (closes, rw eq at known.close_until.ensures.value))
+        | true ↦ λ eq.
+            let got = rw eq at known.close_until.ensures.value in
+            let same : ◌≡◌ {A = List ℕ × List ℕ} ([], final) (reverse known.borrow-close_until.new, known.borrow-close_until-2.new) =
+                cc only (closes, got) in
+            got ∙ ap Some (ap (λ p. (p.0, known.borrow-close_until-2.new)) (sym same))
+      ] refl in
+  (known.loop-i.active, known.loop-i.out, trace, closed)
+
+-- Structural corollary: an empty DOM arena can never be serialized.
+pub serialize_empty : (out : List ℕ) → ¬ Serialized [] (Some out)
+serialize_empty _ (active, mid, trace, _) =
+  go 0 active mid trace refl
+  where
+    go : (k : ℕ) (a m : List ℕ) → SerializeTrace [] k a true m → k ≡ 0 → ⊥
+    go _ _ _ (ser_step _ _ _ _ _ _ _ _ _ lt _) _ = absurd (omega only lt)

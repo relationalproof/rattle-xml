@@ -39,6 +39,42 @@ pub fn escape_text(text: &[u8]) -> Vec<u8>
     out
 }
 
+#[total]
+fn append_attr_byte(out: &mut Vec<u8>, byte: u8)
+    ensures { out.new ≡ out.old ++ specs.attr_byte byte }
+{
+    if byte == b'&' {
+        append_bytes(out, b"&amp;");
+    } else if byte == b'<' {
+        append_bytes(out, b"&lt;");
+    } else if byte == b'>' {
+        append_bytes(out, b"&gt;");
+    } else if byte == b'"' {
+        append_bytes(out, b"&quot;");
+    } else if byte == b'\t' {
+        append_bytes(out, b"&#9;");
+    } else if byte == b'\n' {
+        append_bytes(out, b"&#10;");
+    } else if byte == b'\r' {
+        append_bytes(out, b"&#13;");
+    } else {
+        out.push(byte);
+    }
+}
+
+/// Escape a double-quoted XML 1.0 attribute value, preserving literal whitespace.
+/// The caller supplies UTF-8 containing valid XML characters.
+#[total]
+pub fn escape_attribute(value: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.escape_attribute value.now }
+{
+    let mut out = Vec::new();
+    for &byte in value {
+        append_attr_byte(&mut out, byte);
+    }
+    out
+}
+
 /// XML 1.0 Fifth Edition, production [2] Char. Input is a Unicode code point.
 #[total]
 pub fn is_xml_char(c: u32) -> bool
@@ -78,6 +114,18 @@ pub fn try_escape_text(text: &[u8]) -> Result<Vec<u8>, usize>
         return Err(offset);
     }
     Ok(escape_text(text))
+}
+
+/// Validate a complete UTF-8 attribute value before emitting double-quoted escaped bytes.
+/// Err contains the zero-based byte offset of the first invalid sequence.
+#[total]
+pub fn try_escape_attribute(value: &[u8]) -> Result<Vec<u8>, usize>
+    ensures { specs.AttrEscaped value.now result }
+{
+    if let Some(offset) = invalid_offset(value) {
+        return Err(offset);
+    }
+    Ok(escape_attribute(value))
 }
 
 #[total]
@@ -1117,6 +1165,186 @@ pub fn select(rows: &[NodeRow], context: Option<usize>, steps: &[QueryStep]) -> 
         first = false;
     }
     positions(&prev)
+}
+
+/// Check whether the entire byte slice is a single nonempty XML 1.0 Name.
+#[total]
+pub fn is_valid_name(input: &[u8]) -> bool
+    ensures { specs.ValidNameCheck input.now result }
+{
+    let (name, rest) = split_name(input);
+    name.len() > 0 && rest.len() == 0
+}
+
+#[total]
+fn append_attributes(out: &mut Vec<u8>, fields: &[(Vec<u8>, Vec<u8>)]) -> bool
+    ensures { specs.AppendFields fields.now out.old result out.new }
+{
+    let mut i = 0;
+    while i < fields.len() {
+        let key = fields[i].0.as_slice();
+        let value = fields[i].1.as_slice();
+        if !is_valid_name(key) || has_key(fields.split_at(i).0, key) || invalid_offset(value).is_some() {
+            return false;
+        }
+        out.push(b' ');
+        append_bytes(out, key);
+        append_bytes(out, b"=\"");
+        let escaped = escape_attribute(value);
+        append_bytes(out, &escaped);
+        out.push(b'"');
+        i += 1;
+    }
+    true
+}
+
+#[total]
+fn ends_with_dash(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.ends_with_dash bytes.now }
+{
+    bytes.len() > 0 && bytes[bytes.len() - 1] == b'-'
+}
+
+#[total]
+fn close_until(nodes: &[NodeRow], active: &mut Vec<usize>, target: Option<usize>, out: &mut Vec<u8>) -> bool
+    requires { specs.OpenBounds active.old (length nodes.now) }
+    ensures { specs.CloseUntil nodes.now active.old target out.old result active.new out.new }
+    ensures bounds { specs.OpenBounds active.new (length nodes.now) }
+{
+    while active.len() > 0 {
+        let top = active[active.len() - 1];
+        if let Some(owner) = target {
+            if top == owner {
+                return true;
+            }
+        }
+        active.pop();
+        append_bytes(out, b"</");
+        append_bytes(out, nodes[top].2.as_slice());
+        out.push(b'>');
+    }
+    target.is_none()
+}
+
+#[total]
+fn has_child(nodes: &[NodeRow], i: usize) -> bool
+    requires { i < length nodes.now }
+    ensures { result ≡ specs.has_child nodes.now i }
+{
+    if i + 1 < nodes.len() {
+        match nodes[i + 1].1 {
+            Some(owner) => owner == i,
+            None => false,
+        }
+    } else {
+        false
+    }
+}
+
+#[total]
+fn serialize_node(nodes: &[NodeRow], i: usize, active: &mut Vec<usize>,
+                  root_seen: bool, out: &mut Vec<u8>) -> Option<bool>
+    requires { i < length nodes.now × specs.OpenBounds active.old (length nodes.now) }
+    ensures { specs.SerializeStep nodes.now i active.old root_seen out.old result active.new out.new }
+    ensures bounds { specs.OpenBounds active.new (length nodes.now) }
+{
+    let row = &nodes[i];
+    if !close_until(nodes, active, row.1, out) {
+        return None;
+    }
+    match &row.0 {
+        NodeKind::Element => {
+            if active.len() == 0 && root_seen {
+                return None;
+            }
+            let name = row.2.as_slice();
+            if !is_valid_name(name) {
+                return None;
+            }
+            out.push(b'<');
+            append_bytes(out, name);
+            if !append_attributes(out, &row.3) {
+                return None;
+            }
+            if has_child(nodes, i) {
+                out.push(b'>');
+                active.push(i);
+            } else {
+                append_bytes(out, b"/>");
+            }
+            Some(true)
+        }
+        NodeKind::TextNode => {
+            if active.len() == 0 || row.3.len() > 0 || invalid_offset(row.2.as_slice()).is_some() {
+                return None;
+            }
+            let escaped = escape_text(row.2.as_slice());
+            append_bytes(out, &escaped);
+            Some(root_seen)
+        }
+        NodeKind::CDataNode => {
+            let data = row.2.as_slice();
+            if active.len() == 0 || row.3.len() > 0 || invalid_offset(data).is_some() || marker(data, b"]]>").is_some() {
+                return None;
+            }
+            append_bytes(out, b"<![CDATA[");
+            append_bytes(out, data);
+            append_bytes(out, b"]]>");
+            Some(root_seen)
+        }
+        NodeKind::CommentNode => {
+            let data = row.2.as_slice();
+            if row.3.len() > 0 || invalid_offset(data).is_some() || marker(data, b"--").is_some() || ends_with_dash(data) {
+                return None;
+            }
+            append_bytes(out, b"<!--");
+            append_bytes(out, data);
+            append_bytes(out, b"-->");
+            Some(root_seen)
+        }
+        NodeKind::ProcessingInstruction(target) => {
+            let name = target.as_slice();
+            let data = row.2.as_slice();
+            if row.3.len() > 0 || !is_valid_name(name) || reserved_target(name)
+                || invalid_offset(data).is_some() || marker(data, b"?>").is_some()
+            {
+                return None;
+            }
+            append_bytes(out, b"<?");
+            append_bytes(out, name);
+            if data.len() > 0 {
+                out.push(b' ');
+                append_bytes(out, data);
+            }
+            append_bytes(out, b"?>");
+            Some(root_seen)
+        }
+    }
+}
+
+/// Serialize a preorder DOM arena back into well-formed UTF-8 XML 1.0 bytes.
+/// Returns None if the arena violates document structure, names, attributes,
+/// UTF-8 / XML character rules, or delimiter constraints.
+#[total]
+pub fn serialize_dom(nodes: &[NodeRow]) -> Option<Vec<u8>>
+    ensures { specs.Serialized nodes.now result }
+{
+    let mut out = Vec::new();
+    let mut active = Vec::new();
+    let mut root_seen = false;
+    let mut i = 0;
+    while i < nodes.len() {
+        let Some(seen) = serialize_node(nodes, i, &mut active, root_seen, &mut out) else {
+            return None;
+        };
+        root_seen = seen;
+        i += 1;
+    }
+    if !root_seen {
+        return None;
+    }
+    let _ = close_until(nodes, &mut active, None, &mut out);
+    Some(out)
 }
 
 #[cfg(test)]

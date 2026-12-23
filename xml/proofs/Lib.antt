@@ -5,7 +5,7 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc
 
 from Rattle.xml.crate.invariants use Scanned
-from Rattle.xml.specs use Allowed, Valid, InvalidAt, Starts, xml_char, escape_append, escape_text, text_byte
+from Rattle.xml.specs use Allowed, Valid, InvalidAt, Starts, xml_char, escape_append, escape_text, text_byte, attr_append, escape_attribute, attr_byte
 from Rattle.core.specs.Text.Utf8 use encode_all, encode, IsFirst, IsScalar
 from Rattle.core.specs.Lemmas.Text.Utf8 use first_once
 from native.List use length-append
@@ -21,6 +21,7 @@ pub mod Document
 pub mod Dom
 pub mod Parents
 pub mod Query
+pub mod Serialize
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
@@ -118,6 +119,37 @@ try_escape_text-returns known =
   let good : Valid known.args.text.now = rw known.in-None.is at known.invalid_offset.ensures.value in
   let same = known.escape_text.ensures.value in
   (good, same, subst Valid (sym (same ∙ ap escape_text good.2)) (preserves good.0 good.1))
+
+abbrev attr_spell : ℕ → List ℕ
+attr_spell c = cond (eqb c 38) [ 38, 97, 109, 112, 59 ]
+  (cond (eqb c 60) [ 38, 108, 116, 59 ]
+  (cond (eqb c 62) [ 38, 103, 116, 59 ]
+  (cond (eqb c 34) [ 38, 113, 117, 111, 116, 59 ]
+  (cond (eqb c 9) [ 38, 35, 57, 59 ]
+  (cond (eqb c 10) [ 38, 35, 49, 48, 59 ]
+  (cond (eqb c 13) [ 38, 35, 49, 51, 59 ] [ c ]))))))
+
+attr_non_ascii : (b : ℕ) → 127 < b → attr_byte b ≡ [ b ]
+attr_non_ascii b large = grind
+
+attr_commutes : (c : ℕ) → escape_attribute (encode c) ≡ encode_all (attr_spell c)
+attr_commutes c = grind (append-nil, attr_non_ascii)
+
+attr_spell_allowed : (c : ℕ) → xml_char c ≡ true → Allowed (attr_spell c)
+attr_spell_allowed c ok = grind
+
+attr_preserves : (cs : List ℕ) → Allowed cs → Valid (escape_attribute (encode_all cs))
+attr_preserves [] _ = ([], tt, refl)
+attr_preserves (c ∷ cs) allowed =
+  let rest = escape_attribute (encode_all cs) in
+  let out = prepend (attr_spell c) rest (attr_spell_allowed c allowed.0) (attr_preserves cs allowed.1) in
+  subst Valid (sym (attr_append (encode c) (encode_all cs) ∙ ap (◌++ rest) (attr_commutes c))) out
+
+pub try_escape_attribute-returns {𝓁} : needs.try_escape_attribute-returns-goal {𝓁}
+try_escape_attribute-returns known =
+  let good : Valid known.args.value.now = rw known.in-None.is at known.invalid_offset.ensures.value in
+  let same = known.escape_attribute.ensures.value in
+  (good, same, subst Valid (sym (same ∙ ap escape_attribute good.2)) (attr_preserves good.0 good.1))
 
 pub number-returns-then-is_xml_char {𝓁} : needs.number-returns-then-is_xml_char-goal {𝓁}
 number-returns-then-is_xml_char known =

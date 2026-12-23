@@ -627,3 +627,181 @@ fn query_compound_filters() {
     let hits = select(&rows, None, &path);
     assert!(hits.len() == 1 && hits[0] == 1);
 }
+
+#[test]
+fn escape_attribute_and_validation() {
+    assert!(super::escape_attribute(b"").as_slice() == b"");
+    assert!(super::escape_attribute(b"&<>\"\'\t\n\r").as_slice() == b"&amp;&lt;&gt;&quot;'&#9;&#10;&#13;");
+    let Ok(out) = super::try_escape_attribute("café \"a&b\"\t\n\r".as_bytes()) else { panic!() };
+    assert!(out.as_slice() == "café &quot;a&amp;b&quot;&#9;&#10;&#13;".as_bytes());
+    assert!(matches!(super::try_escape_attribute("café\x00".as_bytes()), Err(5)));
+    assert!(matches!(super::try_escape_attribute(b"a\xff"), Err(1)));
+
+    // Escaped attribute values round-trip cleanly through split_attribute.
+    let mut raw = Vec::from(b"k=\"");
+    for &b in out.as_slice() {
+        raw.push(b);
+    }
+    raw.push(b'"');
+    let Some((name, decoded, tail)) = super::split_attribute(&raw) else { panic!() };
+    assert!(name == b"k" && decoded.as_slice() == "café \"a&b\"\t\n\r".as_bytes() && tail.len() == 0);
+}
+
+#[test]
+fn valid_names() {
+    assert!(super::is_valid_name(b"a"));
+    assert!(super::is_valid_name(b"_id:2-x.y"));
+    assert!(super::is_valid_name("café".as_bytes()));
+    assert!(super::is_valid_name("茶葉".as_bytes()));
+    assert!(!super::is_valid_name(b""));
+    assert!(!super::is_valid_name(b"1a"));
+    assert!(!super::is_valid_name(b"a b"));
+    assert!(!super::is_valid_name(b"a>"));
+    assert!(!super::is_valid_name(b"a\xff"));
+}
+
+#[test]
+fn serialize_dom_roundtrip() {
+    use super::NodeKind;
+    let input = concat!(
+        "<?before?><!--pre-->",
+        "<r a='x&#9;y&#10;z&#13;&quot;&amp;&lt;&gt;' b=\"'ok'\">",
+        "<empty/>text &amp; &#13;<![CDATA[<&]]><!--mid--><?go data?><?bare?>",
+        "<n><a><b/></a><c/></n></r><!--post--><?after ok?>"
+    ).as_bytes();
+    let Some(rows) = super::parse_dom(input) else { panic!() };
+    let Some(encoded) = super::serialize_dom(&rows) else { panic!() };
+    assert!(encoded.as_slice() == concat!(
+        "<?before?><!--pre-->",
+        "<r a=\"x&#9;y&#10;z&#13;&quot;&amp;&lt;&gt;\" b=\"'ok'\">",
+        "<empty/>text &amp; &#13;<![CDATA[<&]]><!--mid--><?go data?><?bare?>",
+        "<n><a><b/></a><c/></n></r><!--post--><?after ok?>"
+    ).as_bytes());
+    let Some(again) = super::parse_dom(&encoded) else { panic!() };
+    assert!(again.len() == rows.len());
+    for i in 0..rows.len() {
+        assert!(again[i].1 == rows[i].1);
+        assert!(again[i].2.as_slice() == rows[i].2.as_slice());
+        assert!(again[i].3.len() == rows[i].3.len());
+        for j in 0..rows[i].3.len() {
+            assert!(again[i].3[j].0.as_slice() == rows[i].3[j].0.as_slice());
+            assert!(again[i].3[j].1.as_slice() == rows[i].3[j].1.as_slice());
+        }
+        match (&rows[i].0, &again[i].0) {
+            (NodeKind::Element, NodeKind::Element) => {}
+            (NodeKind::TextNode, NodeKind::TextNode) => {}
+            (NodeKind::CDataNode, NodeKind::CDataNode) => {}
+            (NodeKind::CommentNode, NodeKind::CommentNode) => {}
+            (NodeKind::ProcessingInstruction(a), NodeKind::ProcessingInstruction(b)) => {
+                assert!(a.as_slice() == b.as_slice());
+            }
+            _ => panic!(),
+        }
+    }
+}
+
+#[test]
+fn serialize_dom_deep_nesting() {
+    let mut input = Vec::new();
+    for _ in 0..4096 {
+        input.push(b'<');
+        input.push(b'n');
+        input.push(b'>');
+    }
+    input.push(b'x');
+    for _ in 0..4096 {
+        input.push(b'<');
+        input.push(b'/');
+        input.push(b'n');
+        input.push(b'>');
+    }
+    let Some(rows) = super::parse_dom(&input) else { panic!() };
+    let Some(encoded) = super::serialize_dom(&rows) else { panic!() };
+    assert!(encoded.as_slice() == input.as_slice());
+}
+
+#[test]
+fn serialize_dom_rejects_invalid_arenas() {
+    use super::NodeKind;
+    // Empty and missing root.
+    assert!(super::serialize_dom(&[]).is_none());
+    let mut only_comment = Vec::new();
+    only_comment.push((NodeKind::CommentNode, None, Vec::from(b"hi"), Vec::new()));
+    assert!(super::serialize_dom(&only_comment).is_none());
+
+    // Two root elements.
+    let mut two_roots = Vec::new();
+    two_roots.push((NodeKind::Element, None, Vec::from(b"a"), Vec::new()));
+    two_roots.push((NodeKind::Element, None, Vec::from(b"b"), Vec::new()));
+    assert!(super::serialize_dom(&two_roots).is_none());
+
+    // Top-level text or CDATA.
+    let mut top_text = Vec::new();
+    top_text.push((NodeKind::TextNode, None, Vec::from(b"x"), Vec::new()));
+    top_text.push((NodeKind::Element, None, Vec::from(b"a"), Vec::new()));
+    assert!(super::serialize_dom(&top_text).is_none());
+    let mut top_cdata = Vec::new();
+    top_cdata.push((NodeKind::CDataNode, None, Vec::from(b"x"), Vec::new()));
+    top_cdata.push((NodeKind::Element, None, Vec::from(b"a"), Vec::new()));
+    assert!(super::serialize_dom(&top_cdata).is_none());
+
+    // Dangling parent and out-of-preorder parent.
+    let mut dangling = Vec::new();
+    dangling.push((NodeKind::Element, Some(0), Vec::from(b"a"), Vec::new()));
+    assert!(super::serialize_dom(&dangling).is_none());
+    let mut out_of_order = Vec::new();
+    out_of_order.push((NodeKind::Element, None, Vec::from(b"r"), Vec::new()));
+    out_of_order.push((NodeKind::Element, Some(0), Vec::from(b"a"), Vec::new()));
+    out_of_order.push((NodeKind::Element, Some(0), Vec::from(b"b"), Vec::new()));
+    out_of_order.push((NodeKind::Element, Some(1), Vec::from(b"c"), Vec::new()));
+    assert!(super::serialize_dom(&out_of_order).is_none());
+
+    // Invalid element name, invalid attribute name, duplicate attribute, invalid attribute UTF-8.
+    let mut bad_el = Vec::new();
+    bad_el.push((NodeKind::Element, None, Vec::from(b"1a"), Vec::new()));
+    assert!(super::serialize_dom(&bad_el).is_none());
+    let mut bad_attr_name = Vec::new();
+    let mut f1 = Vec::new();
+    f1.push((Vec::from(b"1k"), Vec::from(b"v")));
+    bad_attr_name.push((NodeKind::Element, None, Vec::from(b"a"), f1));
+    assert!(super::serialize_dom(&bad_attr_name).is_none());
+    let mut dup_attr = Vec::new();
+    let mut f2 = Vec::new();
+    f2.push((Vec::from(b"k"), Vec::from(b"1")));
+    f2.push((Vec::from(b"k"), Vec::from(b"2")));
+    dup_attr.push((NodeKind::Element, None, Vec::from(b"a"), f2));
+    assert!(super::serialize_dom(&dup_attr).is_none());
+    let mut bad_attr_val = Vec::new();
+    let mut f3 = Vec::new();
+    f3.push((Vec::from(b"k"), Vec::from(b"a\x00")));
+    bad_attr_val.push((NodeKind::Element, None, Vec::from(b"a"), f3));
+    assert!(super::serialize_dom(&bad_attr_val).is_none());
+
+    // Forbidden delimiters, invalid PI target, and attributes on non-elements.
+    let mut bad_cdata = Vec::new();
+    bad_cdata.push((NodeKind::Element, None, Vec::from(b"r"), Vec::new()));
+    bad_cdata.push((NodeKind::CDataNode, Some(0), Vec::from(b"a]]>b"), Vec::new()));
+    assert!(super::serialize_dom(&bad_cdata).is_none());
+    let mut bad_comment_dd = Vec::new();
+    bad_comment_dd.push((NodeKind::CommentNode, None, Vec::from(b"a--b"), Vec::new()));
+    bad_comment_dd.push((NodeKind::Element, None, Vec::from(b"r"), Vec::new()));
+    assert!(super::serialize_dom(&bad_comment_dd).is_none());
+    let mut bad_comment_tail = Vec::new();
+    bad_comment_tail.push((NodeKind::CommentNode, None, Vec::from(b"a-"), Vec::new()));
+    bad_comment_tail.push((NodeKind::Element, None, Vec::from(b"r"), Vec::new()));
+    assert!(super::serialize_dom(&bad_comment_tail).is_none());
+    let mut bad_pi_target = Vec::new();
+    bad_pi_target.push((NodeKind::ProcessingInstruction(Vec::from(b"XmL")), None, Vec::from(b"x"), Vec::new()));
+    bad_pi_target.push((NodeKind::Element, None, Vec::from(b"r"), Vec::new()));
+    assert!(super::serialize_dom(&bad_pi_target).is_none());
+    let mut bad_pi_end = Vec::new();
+    bad_pi_end.push((NodeKind::ProcessingInstruction(Vec::from(b"go")), None, Vec::from(b"a?>b"), Vec::new()));
+    bad_pi_end.push((NodeKind::Element, None, Vec::from(b"r"), Vec::new()));
+    assert!(super::serialize_dom(&bad_pi_end).is_none());
+    let mut text_with_attr = Vec::new();
+    let mut f4 = Vec::new();
+    f4.push((Vec::from(b"k"), Vec::from(b"v")));
+    text_with_attr.push((NodeKind::Element, None, Vec::from(b"r"), Vec::new()));
+    text_with_attr.push((NodeKind::TextNode, Some(0), Vec::from(b"hi"), f4));
+    assert!(super::serialize_dom(&text_with_attr).is_none());
+}

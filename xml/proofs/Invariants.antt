@@ -1,11 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, ℕ, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
-from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
+from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, take, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
 from Rattle.xml.crate.given use walk-given, select-given
+from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.core.specs.Text.Utf8 use encode_all
+from std.List use reverse
 use Rattle.xml.specs as specs
 
 abbrev pub append_bytes {𝓁} : append_bytes-given {𝓁, _}
@@ -16,6 +18,11 @@ append_bytes = record {
 abbrev pub escape_text {𝓁} : escape_text-given {𝓁, _}
 escape_text = record {
   loop-byte = λ now. now.out ++ specs.escape_text now.byte-iterator ≡ specs.escape_text now.text.now;
+}
+
+abbrev pub escape_attribute {𝓁} : escape_attribute-given {𝓁, _}
+escape_attribute = record {
+  loop-byte = λ now. now.out ++ specs.escape_attribute now.byte-iterator ≡ specs.escape_attribute now.value.now;
 }
 
 abbrev pub Scanned : List ℕ → List ℕ → Type 0
@@ -142,4 +149,28 @@ abbrev pub select {𝓁} : select-given {𝓁, _}
 select = record {
   loop-step = λ now. specs.evaluate now.rows.now now.context now.first now.prev now.step-iterator ≡
     specs.evaluate now.rows.now now.context true [] now.steps.now;
+}
+
+abbrev pub append_attributes {𝓁} : append_attributes-given {𝓁, _}
+append_attributes = record {
+  loop-i = λ now. (now.i ≤ length now.fields.now) ×
+    specs.ValidFields (take now.i now.fields.now) ×
+    (now.out.old ≡ now.args.out.old ++ specs.serialize_fields (take now.i now.fields.now));
+  loop-i-measure = λ now. length now.fields - now.i;
+}
+
+abbrev pub close_until {𝓁} : close_until-given {𝓁, _}
+close_until = record {
+  loop-active = λ now. specs.OpenBounds now.active.old (length now.nodes.now) ×
+    (specs.close_rev now.nodes.now (reverse now.active.old) now.target now.out.old ≡
+      specs.close_rev now.nodes.now (reverse now.args.active.old) now.target now.args.out.old);
+  loop-active-measure = λ now. length now.active;
+}
+
+abbrev pub serialize_dom {𝓁} : serialize_dom-given {𝓁, _}
+serialize_dom = record {
+  loop-i = λ now. (now.i ≤ length now.nodes.now) ×
+    specs.OpenBounds now.active (length now.nodes.now) ×
+    specs.SerializeTrace now.nodes.now now.i now.active now.root_seen now.out;
+  loop-i-measure = λ now. length now.nodes - now.i;
 }

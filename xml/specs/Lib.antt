@@ -7,7 +7,7 @@ from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, take, eqb, false, leb, length, ltb, not, refl, true, ℕ, ⊤,
     ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
 from native.List use get_elem?, length-append
-from std.List use append_assoc
+from std.List use append_assoc, reverse
 
 -- XML 1.0 element character data, expressed as UTF-8 bytes.
 abbrev pub text_byte : ℕ → List ℕ
@@ -38,6 +38,40 @@ expansion (x ∷ xs) =
   let more = length-append (text_byte x) (escape_text xs) in
   let b = byte_bounds x in
   let ih = expansion xs in
+  (omega (more, b.0, ih.0), omega (more, b.1, ih.1))
+
+-- XML 1.0 double-quoted attribute values (§3.3.3), preserving literal
+-- whitespace that XML parsers otherwise normalize to spaces.
+abbrev pub attr_byte : ℕ → List ℕ
+attr_byte b =
+  cond (eqb b 38) [ 38, 97, 109, 112, 59 ]            -- &amp;
+  (cond (eqb b 60) [ 38, 108, 116, 59 ]               -- &lt;
+  (cond (eqb b 62) [ 38, 103, 116, 59 ]               -- &gt;
+  (cond (eqb b 34) [ 38, 113, 117, 111, 116, 59 ]     -- &quot;
+  (cond (eqb b 9) [ 38, 35, 57, 59 ]                  -- &#9;
+  (cond (eqb b 10) [ 38, 35, 49, 48, 59 ]             -- &#10;
+  (cond (eqb b 13) [ 38, 35, 49, 51, 59 ]             -- &#13;
+  [ b ]))))))
+
+abbrev pub escape_attribute : List ℕ → List ℕ
+escape_attribute [] = []
+escape_attribute (b ∷ rest) = attr_byte b ++ escape_attribute rest
+
+pub attr_append : (xs ys : List ℕ) →
+  escape_attribute (xs ++ ys) ≡ escape_attribute xs ++ escape_attribute ys
+attr_append [] _ = refl
+attr_append (x ∷ xs) ys = grind (append_assoc, attr_append xs ys)
+
+pub attr_byte_bounds : (x : ℕ) → (1 ≤ length (attr_byte x)) × (length (attr_byte x) ≤ 6)
+attr_byte_bounds x = (grind, grind)
+
+pub attr_expansion : (xs : List ℕ) →
+  (length xs ≤ length (escape_attribute xs)) × (length (escape_attribute xs) ≤ 6 * length xs)
+attr_expansion [] = (omega, omega)
+attr_expansion (x ∷ xs) =
+  let more = length-append (attr_byte x) (escape_attribute xs) in
+  let b = attr_byte_bounds x in
+  let ih = attr_expansion xs in
   (omega (more, b.0, ih.0), omega (more, b.1, ih.1))
 
 -- XML 1.0 Fifth Edition, Char (production 2).
@@ -71,6 +105,10 @@ Checked bytes (Some i) = InvalidAt bytes i
 abbrev pub Escaped : List ℕ → Result (List ℕ) ℕ → Type 0
 Escaped bytes (Err i) = InvalidAt bytes i
 Escaped bytes (Ok out) = Valid bytes × (out ≡ escape_text bytes) × Valid out
+
+abbrev pub AttrEscaped : List ℕ → Result (List ℕ) ℕ → Type 0
+AttrEscaped bytes (Err i) = InvalidAt bytes i
+AttrEscaped bytes (Ok out) = Valid bytes × (out ≡ escape_attribute bytes) × Valid out
 
 -- XML 1.0 production [66]. Use 16 as a sentinel outside both radices.
 abbrev pub digit : ℕ → ℕ
@@ -700,3 +738,135 @@ evaluate rows context first prev (step ∷ rest) =
 
 abbrev pub select : Nodes → Option ℕ → List QueryStep → List ℕ
 select rows context steps = positions 0 (evaluate rows context true [] steps)
+
+-- XML 1.0 serialization: validate names, attributes, content delimiters and
+-- preorder tree nesting while emitting well-formed UTF-8 bytes.
+abbrev pub ValidName : List ℕ → Type 0
+ValidName input =
+  (cs : List ℕ) × NameChars true cs × (0 < length cs) × (input ≡ encode_all cs)
+
+abbrev pub ValidNameCheck : List ℕ → Bool → Type 0
+ValidNameCheck input true = ValidName input
+ValidNameCheck input false = ¬ ValidName input
+
+abbrev pub ValidFields : Fields → Type 0
+ValidFields [] = ⊤
+ValidFields (pair ∷ rest) = ValidName pair.0 × Valid pair.1 × Absent pair.0 rest × ValidFields rest
+
+abbrev pub serialize_field : (List ℕ × List ℕ) → List ℕ
+serialize_field pair = [ 32 ] ++ pair.0 ++ [ 61, 34 ] ++ escape_attribute pair.1 ++ [ 34 ]
+
+abbrev pub serialize_fields : Fields → List ℕ
+serialize_fields [] = []
+serialize_fields (pair ∷ rest) = serialize_field pair ++ serialize_fields rest
+
+abbrev pub AppendFields : Fields → List ℕ → Bool → List ℕ → Type 0
+AppendFields fields old true new = ValidFields fields × (new ≡ old ++ serialize_fields fields)
+AppendFields fields _ false _ = ¬ ValidFields fields
+
+abbrev pub ends_with_dash : List ℕ → Bool
+ends_with_dash xs =
+  cond (ltb 0 (length xs))
+    (elim (get_elem? xs (length xs - 1)) [ None ↦ false | Some b ↦ eqb b 45 ])
+    false
+
+abbrev pub OpenBounds : List ℕ → ℕ → Type 0
+OpenBounds active n = (k : ℕ) (idx : ℕ) → get_elem? active k ≡ Some idx → idx < n
+
+abbrev pub has_child : Nodes → ℕ → Bool
+has_child rows i =
+  elim (get_elem? rows (i + 1)) [
+    None ↦ false
+  | Some row ↦ elim row.1 [ None ↦ false | Some owner ↦ eqb owner i ] ]
+
+abbrev pub close_tag : Nodes → ℕ → List ℕ
+close_tag rows idx =
+  elim (get_elem? rows idx) [
+    None ↦ []
+  | Some row ↦ [ 60, 47 ] ++ row.2 ++ [ 62 ] ]
+
+abbrev pub close_rev : Nodes → List ℕ → Option ℕ → List ℕ → Option (List ℕ × List ℕ)
+close_rev _ [] None out = Some ([], out)
+close_rev _ [] (Some _) _ = None
+close_rev rows (top ∷ rest) (Some owner) out =
+  cond (eqb top owner) (Some (top ∷ rest, out))
+    (close_rev rows rest (Some owner) (out ++ close_tag rows top))
+close_rev rows (top ∷ rest) None out =
+  close_rev rows rest None (out ++ close_tag rows top)
+
+abbrev pub CloseUntil : Nodes → List ℕ → Option ℕ → List ℕ → Bool → List ℕ → List ℕ → Type 0
+CloseUntil rows active target out_old true active_new out_new =
+  close_rev rows (reverse active) target out_old ≡ Some (reverse active_new, out_new)
+CloseUntil rows active target out_old false _ _ =
+  close_rev rows (reverse active) target out_old ≡ None
+
+abbrev pub ValidNode : Nodes → ℕ → List ℕ → Bool → Row → Type 0
+ValidNode _ _ active root_seen (Element, _, name, fields) =
+  ((eqb (length active) 0 && root_seen) ≡ false) × ValidName name × ValidFields fields
+ValidNode _ _ active _ (TextNode, _, payload, fields) =
+  (0 < length active) × (fields ≡ []) × Valid payload
+ValidNode _ _ active _ (CDataNode, _, payload, fields) =
+  (0 < length active) × (fields ≡ []) × Valid payload × (marker cdata_end 0 payload ≡ None)
+ValidNode _ _ _ _ (CommentNode, _, payload, fields) =
+  (fields ≡ []) × Valid payload × (marker [ 45, 45 ] 0 payload ≡ None) × (ends_with_dash payload ≡ false)
+ValidNode _ _ _ _ (ProcessingInstruction target, _, payload, fields) =
+  (fields ≡ []) × ValidName target × (reserved_target target ≡ false) ×
+  Valid payload × (marker [ 63, 62 ] 0 payload ≡ None)
+
+abbrev pub emit_node : Nodes → ℕ → Row → List ℕ
+emit_node rows i (Element, _, name, fields) =
+  [ 60 ] ++ name ++ serialize_fields fields ++ cond (has_child rows i) [ 62 ] [ 47, 62 ]
+emit_node _ _ (TextNode, _, payload, _) = escape_text payload
+emit_node _ _ (CDataNode, _, payload, _) = cdata_open ++ payload ++ cdata_end
+emit_node _ _ (CommentNode, _, payload, _) = comment_open ++ payload ++ [ 45, 45, 62 ]
+emit_node _ _ (ProcessingInstruction target, _, payload, _) =
+  [ 60, 63 ] ++ target ++ cond (eqb (length payload) 0) [] ([ 32 ] ++ payload) ++ [ 63, 62 ]
+
+abbrev pub next_open : Nodes → ℕ → List ℕ → NodeKind → List ℕ
+next_open rows i active Element = cond (has_child rows i) (active ++ [ i ]) active
+next_open _ _ active TextNode = active
+next_open _ _ active CDataNode = active
+next_open _ _ active CommentNode = active
+next_open _ _ active (ProcessingInstruction _) = active
+
+abbrev pub next_seen : Bool → NodeKind → Bool
+next_seen _ Element = true
+next_seen seen TextNode = seen
+next_seen seen CDataNode = seen
+next_seen seen CommentNode = seen
+next_seen seen (ProcessingInstruction _) = seen
+
+abbrev pub SerializeStep : Nodes → ℕ → List ℕ → Bool → List ℕ → Option Bool → List ℕ → List ℕ → Type 0
+SerializeStep rows i active_old root_seen out_old (Some seen_new) active_new out_new =
+  (row : Row) × (get_elem? rows i ≡ Some row) ×
+  (mid_open : List ℕ) × (mid_out : List ℕ) ×
+  (close_rev rows (reverse active_old) row.1 out_old ≡ Some (reverse mid_open, mid_out)) ×
+  ValidNode rows i mid_open root_seen row ×
+  (seen_new ≡ next_seen root_seen row.0) ×
+  (active_new ≡ next_open rows i mid_open row.0) ×
+  (out_new ≡ mid_out ++ emit_node rows i row)
+SerializeStep rows i active_old root_seen out_old None _ _ =
+  (row : Row) × (get_elem? rows i ≡ Some row) ×
+  ((close_rev rows (reverse active_old) row.1 out_old ≡ None) ⊎
+   ((mid_open : List ℕ) × (mid_out : List ℕ) ×
+    (close_rev rows (reverse active_old) row.1 out_old ≡ Some (reverse mid_open, mid_out)) ×
+    ¬ ValidNode rows i mid_open root_seen row))
+
+pub data SerializeTrace : Nodes → ℕ → List ℕ → Bool → List ℕ → Type 0 where
+  ser_init : (rows : Nodes) → SerializeTrace rows 0 [] false []
+  ser_step : (rows : Nodes) (i : ℕ) (active : List ℕ) (seen : Bool) (out : List ℕ)
+    (seen_next : Bool) (active_next : List ℕ) (out_next : List ℕ) →
+    SerializeTrace rows i active seen out → i < length rows →
+    SerializeStep rows i active seen out (Some seen_next) active_next out_next →
+    SerializeTrace rows (i + 1) active_next seen_next out_next
+
+abbrev pub Serialized : Nodes → Option (List ℕ) → Type 0
+Serialized rows (Some out) =
+  (active : List ℕ) × (mid : List ℕ) ×
+  SerializeTrace rows (length rows) active true mid ×
+  (close_rev rows (reverse active) None mid ≡ Some ([], out))
+Serialized rows None =
+  ((active : List ℕ) × (mid : List ℕ) × SerializeTrace rows (length rows) active false mid) ⊎
+  ((i : ℕ) × (active : List ℕ) × (seen : Bool) × (mid : List ℕ) ×
+   SerializeTrace rows i active seen mid × (i < length rows) ×
+   SerializeStep rows i active seen mid None [] [])
