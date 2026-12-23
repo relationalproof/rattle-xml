@@ -1,8 +1,8 @@
 # RattleXML
 
-A general-purpose, formally verified XML 1.0 (UTF-8) library written in Rattle, providing a scanner, document validator, DOM parser, serializer, and element query engine with AnTT proofs, alongside a verified streaming Linux CLI. Optional integration layers expose a read-only Nokogiri XML API subset for RattleRuby and a separate load shim for selected Rails helpers. HTML parsing and HTML sanitization are out of scope.
+A general-purpose, formally verified XML 1.0 + Namespaces 1.0 (UTF-8) library written in Rattle, providing a scanner, document validator, DOM parser, serializer, namespace resolver, and element query engine with AnTT proofs, alongside a verified streaming Linux CLI. Optional integration layers expose a read-only Nokogiri XML API subset for RattleRuby and a separate load shim for selected Rails helpers. HTML parsing and HTML sanitization are out of scope.
 
-The core `//xml` crate has no Ruby or Nokogiri dependency: every non-test function is marked `#[total]` and proven against AnTT specifications covering XML 1.0 text and attribute validation and escaping, single-reference decoding, tag and attribute scanning, element content, prologs, processing instructions, full document validation, DOM construction, DOM serialization, and element queries. The `escape_text` CLI proves its Linux read/write syscall behavior end-to-end. Optional integration layers (`integration/`, `compat/lib/`) demonstrate embedding the verified core into RattleRuby as one concrete consumer, while Nokogiri (libxml2) also serves as an external differential-testing reference. Full XML specification coverage (such as DTDs and XML Namespaces) is not yet implemented.
+The core `//xml` crate has no Ruby or Nokogiri dependency: every non-test function is marked `#[total]` and proven against AnTT specifications covering XML 1.0 text and attribute validation and escaping, single-reference decoding, tag and attribute scanning, element content, prologs, processing instructions, full document validation, DOM construction, DOM serialization, XML Namespaces 1.0 resolution, and element queries (with and without namespaces). The `escape_text` CLI proves its Linux read/write syscall behavior end-to-end. Optional integration layers (`integration/`, `compat/lib/`) demonstrate embedding the verified core into RattleRuby as one concrete consumer, while Nokogiri (libxml2) also serves as an external differential-testing reference. Full XML 1.0 DTD support is not implemented.
 
 ## Running Locally
 
@@ -200,6 +200,27 @@ assert!(encoded.as_slice() == b"<r a=\"x&#9;y\">hello &amp; <b/></r>");
 - Validates every element name, attribute name (pairwise distinct), attribute value, text, CDATA, comment, and processing instruction target/data before emitting bytes.
 - Rejects arenas with missing or multiple root elements, top-level text or CDATA, dangling or out-of-preorder parent indices, attributes attached to non-elements, `]]>` inside CDATA, `--` or trailing `-` inside comments, reserved `xml` PI targets, or `?>` inside PI data.
 
+### XML Namespaces 1.0 Resolution and Queries
+
+`xml::is_ncname` checks whether a byte slice is a valid nonempty [NCName](https://www.w3.org/TR/xml-names/#NT-NCName) (an XML 1.0 Name with no `:`). `xml::split_qname` splits a [QName](https://www.w3.org/TR/xml-names/#NT-QName) into `(Option<&[u8]>, &[u8])`.
+
+`xml::resolve_namespaces(&nodes)` and `xml::parse_dom_ns(input)` resolve [XML Namespaces 1.0](https://www.w3.org/TR/xml-names/) bindings in preorder using an explicit scope stack (no recursion), returning `Option<xml::NsNodes>` where each row is `(NodeKind, Option<usize>, Option<Vec<u8>>, Vec<u8>, NsAttrs)` and each resolved attribute is `(Option<Vec<u8>>, Vec<u8>, Vec<u8>)`:
+
+- Supports default namespace inheritance and unbinding (`xmlns=""`), prefix binding/shadowing/restoration (`xmlns:p="uri"`), order-independent declarations on the declaring element, and the implicit `xml` prefix (`http://www.w3.org/XML/1998/namespace`).
+- Unprefixed attributes do not inherit the default namespace. Namespace declaration attributes (`xmlns` and `xmlns:*`) are excluded from resolved attributes.
+- Rejects unbound prefixes, empty prefix bindings (`xmlns:p=""`), reserved `xml`/`xmlns` URI or prefix violations, expanded attribute name collisions (`(ns_uri, local_name)`), malformed QNames, and colons in processing instruction targets.
+
+`xml::select_ns(&ns_nodes, context, &steps)` evaluates namespace-aware queries using `xml::NsMatch` (`AnyNs`, `NoNs`, `Uri(Vec<u8>)`) on both elements and attributes:
+
+```rattle
+let Some(rows) = xml::parse_dom_ns(b"<r xmlns='urn:a' xmlns:b='urn:b'><item/><b:item b:tag='hot'/></r>") else { panic!() };
+let mut filters = Vec::new();
+filters.push((xml::NsMatch::Uri(Vec::from(b"urn:b")), Vec::from(b"tag"), xml::AttrOp::Equal, Vec::from(b"hot")));
+let steps = [(true, xml::NsMatch::Uri(Vec::from(b"urn:b")), Vec::from(b"item"), filters)];
+let hits = xml::select_ns(&rows, None, &steps);
+assert!(hits.len() == 1 && hits[0] == 2);
+```
+
 ## Formal Verification and Testing
 
 ```sh
@@ -225,6 +246,7 @@ The [verification script](verify.sh) runs Rattle proof checking and unit tests, 
 | [Result determinism](xml/proofs/Determinism.antt) | For any given input, the single-attribute, attribute-list, tag, content, processing-instruction, and document specifications each allow at most one result. Rejected documents also have a unique error offset. |
 | [Element queries](xml/proofs/Query.antt) | For every compiled path, an index appears in the result if and only if its node satisfies the [AnTT path evaluation specification](xml/specs/Lib.antt). All results are in-bounds element indices in strictly ascending order. |
 | [DOM serialization](xml/proofs/Serialize.antt) | `is_valid_name` is an exact decision procedure for `ValidName`; `append_attributes` accepts if and only if all attribute names are valid and pairwise distinct with valid UTF-8 XML values; `close_until` closes open elements in LIFO order while preserving bounds; `serialize_dom` emits a trace-verified byte stream and rejects empty or malformed arenas. |
+| [XML Namespaces 1.0](xml/proofs/Namespaces.antt) | `is_ncname` and `split_qname` are exact decision procedures for `ValidNCName` and `IsQName`; `lookup_prefix` and `pop_scopes` match their reversed-stack specifications; `resolve_attrs` proves pairwise distinct expanded attribute names (`NsDistinct`) and `ValidNCName` local names; `resolve_namespaces` preserves node count, kinds, and parent indices while proving `ValidNCName` on all element local names and PI targets; `select_ns` returns strictly ascending, exact, in-bounds element indices. |
 | [Chunking and length](xml/specs/Lib.antt) | Escaping arbitrary splits and concatenating equals escaping once for both `escape_text` and `escape_attribute`. For input length `n`, text output is between `n` and `5n` bytes and attribute output is between `n` and `6n` bytes. |
 | [Syntax and invertibility](xml/proofs/Properties.antt) | Escaped text contains no raw `<`, `>`, or CR; escaped attributes also contain no raw `"`, Tab, or LF; every `&` starts a complete specified reference accepted by `decode_reference`. Both `escape_text` and `escape_attribute` round-trip directly through the parser's `specs.normalize` on every valid UTF-8 XML string, proving injectivity. |
 | [CLI syscalls](cli/specs/Lib.antt) | Bytes written are a prefix of the escaped bytes read so far, with at most 40,960 bytes pending. Exit code 0 means EOF was reached and all output flushed; exit code 1 corresponds to a read or write failure, including a successful zero-byte write. |
@@ -234,13 +256,13 @@ The CLI may block waiting for input. The proofs do not promise runtime bounds, m
 
 | Test suite | Coverage |
 | --- | --- |
-| [Rattle unit tests](xml/src/tests.rt) | 54 cases covering UTF-8 errors, first error offsets, entities, attribute escaping and validation, name checks, mixed content, declarations, processing instructions, document structure, DOM parsing, DOM serialization (including 4,096-level nested round-trips and malformed arena rejections), and queries. Walks all 1,114,112 Unicode code points to test name rules and decimal/hexadecimal references. |
+| [Rattle unit tests](xml/src/tests.rt) | 58 cases covering UTF-8 errors, first error offsets, entities, attribute escaping and validation, name/NCName/QName checks, mixed content, declarations, processing instructions, document structure, DOM parsing, DOM serialization (including 4,096-level nested round-trips and malformed arena rejections), XML Namespaces 1.0 scoping/violations, and plain plus namespace-aware queries. Walks all 1,114,112 Unicode code points to test name rules and decimal/hexadecimal references. |
 | [Streaming tests](tests/stream.py) | All 65,536 byte pairs, 8 KiB and 16 KiB boundaries, read failure on a directory, write failure on `/dev/full`, and deterministic `ptrace` zero-byte write fault injection (immediate and after a partial write). |
 | [Nokogiri interop tests](tests/nokogiri.rb) | 6 examples and all 1,112,033 XML 1.0 valid character values, strictly parsed in batches and compared verbatim. |
 | [Tag interop tests](tests/tags.rb) | Reads 16 documents with Nokogiri Reader, comparing 50 tag events for kind, name, and order, plus 19 attribute names and values, confirming full input consumption. Also checks rejection of 8 malformed documents. |
 | [Content and document interop tests](tests/tags.rb) | Compares 12 content nodes against Nokogiri DOM. Combines two sets of 8 tokens (including empty string) into 8,192 sequences of length 4, comparing `is_document`, `document_error_offset`, and `parse_dom` against Nokogiri strict mode acceptance/rejection, and round-tripping all 416 accepted documents through `serialize_dom` and `parse_dom`. Because Nokogiri 1.19.7's Reader preserves raw CRLF in CDATA, DOM mode is used here to check line endings. |
-| [Query interop tests](tests/tags.rb) | Combines 4 contexts and two-step paths into 144 cases, comparing complete results and order against Nokogiri XPath. Does not require RattleRuby. |
-| [Proof mutation tests](tests/mutations.py) | Mutates character ranges, offsets, escaping outputs, reference carry, entity substitution, escape table, exit codes, and left inverse in a temporary package. Also breaks name bounds, start-character state, whitespace checks, and both tag recognizers. Attribute mutations cover whitespace replacement, CRLF, quotes, `=`, and two name-comparison bugs. Includes 7 content/document mutations, 4 DOM mutations (parent index, dropped attribute, CDATA kind, missing parent), 8 BOM/declaration/PI/error-offset mutations, 8 query mutations covering indices, attributes, context, and search scope, and 6 serialization mutations covering attribute escaping, `is_valid_name`, `close_until`, root checks, and stack bounds. All 52 mutations must fail at their designated locations. |
+| [Query and namespace interop tests](tests/tags.rb) | Combines 4 contexts and two-step paths into 144 cases, comparing complete results and order against Nokogiri XPath, and checks 25 XML Namespaces 1.0 acceptance/rejection and root-resolution cases against Nokogiri / libxml2. Does not require RattleRuby. |
+| [Proof mutation tests](tests/mutations.py) | Mutates character ranges, offsets, escaping outputs, reference carry, entity substitution, escape table, exit codes, and left inverse in a temporary package. Also breaks name bounds, start-character state, whitespace checks, and both tag recognizers. Attribute mutations cover whitespace replacement, CRLF, quotes, `=`, and two name-comparison bugs. Includes 7 content/document mutations, 4 DOM mutations (parent index, dropped attribute, CDATA kind, missing parent), 8 BOM/declaration/PI/error-offset mutations, 8 query mutations covering indices, attributes, context, and search scope, 6 serialization mutations, and 6 XML Namespaces 1.0 mutations (`is_ncname`, `split_qname`, `lookup_prefix`, `resolve_attrs`, `matches_ns`, `resolve_namespaces`). All 58 mutations must fail at their designated locations. |
 
 ## Escaping Rules
 
@@ -340,10 +362,9 @@ ProbeApp currently cannot activate the `sqlite3` gem after initialization finish
 
 ## Roadmap
 
-1. Add XML Namespaces support across scanning, document validation, DOM nodes, serialization, and element queries.
-2. Bring query string compilation into the Rattle core under formal verification and reduce data copying across repeated queries.
-3. Expose streaming pull/event APIs for low-memory XML processing, and expose `serialize_dom` through the optional RattleRuby adapter (`to_xml`).
-4. Re-run strict RattleRuby/Rails acceptance checks once SQLite is supported.
+1. Bring query string compilation (CSS and XPath subsets) into the Rattle core under formal verification and reduce data copying across repeated queries.
+2. Expose streaming pull/event APIs for low-memory XML processing, and expose `serialize_dom` and namespace resolution through the optional RattleRuby adapter.
+3. Re-run strict RattleRuby/Rails acceptance checks once SQLite is supported.
 
 ## License
 

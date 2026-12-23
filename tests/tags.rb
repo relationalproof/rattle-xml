@@ -232,6 +232,59 @@ tests << <<~RT
   }
 RT
 
+# Differential XML Namespaces 1.0 checks against Nokogiri / libxml2.
+ns_cases = [
+  "<a/>",
+  "<a:b/>",
+  "<a:b xmlns:a=\"urn:1\"/>",
+  "<a xmlns:p=\"\"/>",
+  "<a xmlns=\"\"/>",
+  "<a xmlns=\"http://www.w3.org/XML/1998/namespace\"/>",
+  "<a xmlns=\"http://www.w3.org/2000/xmlns/\"/>",
+  "<a xmlns:xml=\"http://www.w3.org/XML/1998/namespace\"/>",
+  "<a xmlns:xml=\"urn:other\"/>",
+  "<a xmlns:p=\"http://www.w3.org/XML/1998/namespace\"/>",
+  "<a xmlns:p=\"http://www.w3.org/2000/xmlns/\"/>",
+  "<a xmlns:xmlns=\"http://www.w3.org/2000/xmlns/\"/>",
+  "<a xmlns:xmlns=\"urn:x\"/>",
+  "<a xml:lang=\"en\"/>",
+  "<a p:k=\"1\" xmlns:p=\"urn:x\"/>",
+  "<a xmlns:p=\"urn:x\" xmlns:q=\"urn:x\" p:k=\"1\" q:k=\"2\"/>",
+  "<a xmlns=\"urn:x\" k=\"1\" p:k=\"2\" xmlns:p=\"urn:x\"/>",
+  "<a:b:c xmlns:a=\"urn:x\"/>",
+  "<:a/>",
+  "<a:/>",
+  "<xmlns/>",
+  "<xmlns:a/>",
+  "<?a:b x?><r/>",
+  "<r xmlns=\"urn:1\"><a xmlns=\"\"><b/></a></r>",
+  "<r xmlns:p=\"urn:1\"><p:a xmlns:p=\"urn:2\"><p:b/></p:a><p:c/></r>",
+]
+ns_checks = ns_cases.each_with_index.map do |sample, idx|
+  doc = Nokogiri::XML(sample) { |cfg| cfg.nonet }
+  if doc.errors.empty?
+    root = doc.root
+    href = root.namespace&.href
+    href_check = href ? "let Some(ns) = &rows[0].2 else { panic!() }; assert!(ns.as_slice() == #{bytes(href)});" : "assert!(rows[0].2.is_none());"
+    <<~CASE
+      {
+          let Some(rows) = xml::parse_dom_ns(#{bytes(sample)}) else { panic!() };
+          assert!(rows.len() > 0);
+          assert!(rows[0].3.as_slice() == #{bytes(root.name)});
+          #{href_check}
+      }
+    CASE
+  else
+    "assert!(xml::parse_dom_ns(#{bytes(sample)}).is_none()); // case #{idx}"
+  end
+end
+tests << <<~RT
+  #[test]
+  fn namespaces_match_nokogiri() {
+      #{ns_checks.join("\n")}
+  }
+RT
+
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
   Dir.mkdir(File.join(dir, "proofs"))
@@ -252,4 +305,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
 puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted, all serialized and round-tripped)"
-puts "PASS matched #{plans.length} compiled two-step paths against Nokogiri XPath"
+puts "PASS matched #{plans.length} compiled two-step paths against Nokogiri XPath and #{ns_cases.length} XML Namespaces 1.0 cases"
