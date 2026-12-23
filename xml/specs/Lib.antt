@@ -1,5 +1,5 @@
 from Rattle.core.specs.Sequences.Search use starts_with
-from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment
+from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
@@ -442,3 +442,35 @@ pub data Document : List ℕ → Stack → Bool → Bool → Type 0 where
   advance : (xs : List ℕ) (stack : Stack) (seen : Bool) (rest : List ℕ) (next : Stack) (started ok : Bool) →
     length rest < length xs → Step xs stack seen (Some (rest, next, started)) →
     Document rest next started ok → Document xs stack seen ok
+
+-- A document-order arena. None denotes the document itself, including
+-- for comments outside the root. A parent is a zero-based element index.
+abbrev pub Nodes : Type 0
+Nodes = List (NodeKind × Option ℕ × List ℕ × Fields)
+
+abbrev pub parent : List ℕ → Option ℕ
+parent path = get_elem? path (length path - 1)
+
+abbrev pub tag_nodes : TagKind → List ℕ → Fields → List ℕ → Nodes → List ℕ × Nodes
+tag_nodes End _ _ path nodes = (take (length path - 1) path, nodes)
+tag_nodes Start name fields path nodes =
+  (path ++ [ length nodes ], nodes ++ [ (Element, parent path, name, fields) ])
+tag_nodes Empty name fields path nodes =
+  (path, nodes ++ [ (Element, parent path, name, fields) ])
+
+abbrev pub content_kind : ContentKind → NodeKind
+content_kind Text = TextNode
+content_kind CData = CDataNode
+content_kind Comment = CommentNode
+
+abbrev pub emit : Bool → Bool → List ℕ → List ℕ → Nodes → List ℕ → Nodes → Type 0
+emit spaces tag xs path nodes after out =
+  cond spaces (◌≡◌ {A = List ℕ × Nodes} (after, out) (path, nodes))
+    (cond tag
+      ((t : TagKind × List ℕ × Fields × List ℕ) × DetailedScan xs (Some t) ×
+        ((after, out) ≡ tag_nodes t.0 t.1 t.2 path nodes))
+      ((c : ContentKind × List ℕ × List ℕ) × Content xs (Some c) ×
+        (◌≡◌ {A = List ℕ × Nodes} (after, out) (path, nodes ++ [ (content_kind c.0, parent path, c.1, []) ]))))
+
+abbrev pub Emit : List ℕ → Stack → List ℕ → Nodes → List ℕ → Nodes → Type 0
+Emit xs stack = emit (outside_space xs stack) (tag_prefix xs) xs

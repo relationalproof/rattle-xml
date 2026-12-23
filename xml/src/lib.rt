@@ -619,13 +619,76 @@ fn update(stack: &mut Vec<Vec<u8>>, seen: bool, kind: TagKind, name: &[u8]) -> b
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum NodeKind {
+    Element,
+    TextNode,
+    CDataNode,
+    CommentNode,
+}
+
+/// Each row stores kind, parent index, element name or character data,
+/// and attributes. Top-level nodes have the document as their parent.
+pub type Nodes = Vec<(NodeKind, Option<usize>, Vec<u8>, Attributes)>;
+
 #[total]
-fn document_step<'a>(input: &'a [u8], stack: &mut Vec<Vec<u8>>, seen: bool) -> Option<(&'a [u8], bool)>
+fn parent(path: &[usize]) -> Option<usize>
+    ensures { result ≡ specs.parent path.now }
+{
+    if path.len() == 0 {
+        return None;
+    }
+    Some(path[path.len() - 1])
+}
+
+#[total]
+fn record_tag(kind: TagKind, name: &[u8], fields: Attributes,
+              path: &mut Vec<usize>, nodes: &mut Nodes)
+    ensures { (path.new, nodes.new) ≡ specs.tag_nodes kind name.now fields path.old nodes.old }
+{
+    if matches!(kind, TagKind::End) {
+        path.pop();
+        return;
+    }
+    let owner = parent(path);
+    if matches!(kind, TagKind::Start) {
+        path.push(nodes.len());
+    }
+    let mut key = Vec::new();
+    append_bytes(&mut key, name);
+    nodes.push((NodeKind::Element, owner, key, fields));
+}
+
+#[total]
+fn content_kind(kind: ContentKind) -> NodeKind
+    ensures { result ≡ specs.content_kind kind }
+{
+    match kind {
+        ContentKind::Text => NodeKind::TextNode,
+        ContentKind::CData => NodeKind::CDataNode,
+        ContentKind::Comment => NodeKind::CommentNode,
+    }
+}
+
+#[total]
+fn record_content(kind: ContentKind, value: Vec<u8>, path: &[usize], nodes: &mut Nodes)
+    ensures { nodes.new ≡ nodes.old ++ [ (specs.content_kind kind, specs.parent path.now, value, []) ] }
+{
+    nodes.push((content_kind(kind), parent(path), value, Vec::new()));
+}
+
+#[total]
+fn document_step<'a>(input: &'a [u8], stack: &mut Vec<Vec<u8>>, seen: bool,
+                     collect: bool, path: &mut Vec<usize>, nodes: &mut Nodes) -> Option<(&'a [u8], bool)>
     ensures {
         specs.Step input.now stack.old seen
             (elim result [ None ↦ None | Some t ↦ Some (t.0.now, stack.new, t.1) ])
     }
     ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.0.now < length input.now ] }
+    ensures arena {
+        collect ≡ true → elim result [
+          None ↦ ⊤ | Some _ ↦ specs.Emit input.now stack.old path.old nodes.old path.new nodes.new ]
+    }
 {
     if stack.len() == 0 {
         let rest = skip_space(input);
@@ -634,14 +697,20 @@ fn document_step<'a>(input: &'a [u8], stack: &mut Vec<Vec<u8>>, seen: bool) -> O
         }
     }
     if input.starts_with(b"<") && !input.starts_with(b"<!") {
-        let (kind, name, _, tail) = split_tag_with_attributes(input)?;
+        let (kind, name, fields, tail) = split_tag_with_attributes(input)?;
         if !update(stack, seen, kind, name) {
             return None;
         }
+        if collect {
+            record_tag(kind, name, fields, path, nodes);
+        }
         return Some((tail, true));
     }
-    let (kind, _, tail) = split_content(input)?;
+    let (kind, data, tail) = split_content(input)?;
     if stack.len() > 0 || matches!(kind, ContentKind::Comment) {
+        if collect {
+            record_content(kind, data, path, nodes);
+        }
         return Some((tail, seen));
     }
     None
@@ -655,10 +724,12 @@ pub fn is_document(input: &[u8]) -> bool
     ensures { specs.Document input.now [] false result }
 {
     let mut stack = Vec::new();
+    let mut path = Vec::new();
+    let mut nodes = Vec::new();
     let mut seen = false;
     let mut rest = input;
     while rest.len() > 0 {
-        let Some((tail, started)) = document_step(rest, &mut stack, seen) else {
+        let Some((tail, started)) = document_step(rest, &mut stack, seen, false, &mut path, &mut nodes) else {
             return false;
         };
         rest = tail;

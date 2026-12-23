@@ -438,3 +438,18 @@ fn iterative_nesting() {
     }
     assert!(super::is_document(&input));
 }
+
+#[test]
+fn arena_parent_order() {
+    use super::{NodeKind, TagKind, record_tag};
+    let mut path = Vec::new();
+    let mut nodes = Vec::new();
+    record_tag(TagKind::Start, b"root", Vec::new(), &mut path, &mut nodes);
+    record_tag(TagKind::Empty, b"a", Vec::new(), &mut path, &mut nodes);
+    record_tag(TagKind::Start, b"b", Vec::new(), &mut path, &mut nodes);
+    record_tag(TagKind::End, b"b", Vec::new(), &mut path, &mut nodes);
+    record_tag(TagKind::Empty, b"c", Vec::new(), &mut path, &mut nodes);
+    assert!(nodes.len() == 4 && path.len() == 1);
+    assert!(matches!(nodes[0].0, NodeKind::Element));
+    assert!(nodes[0].1.is_none() && nodes[1].1 == Some(0) && nodes[3].1 == Some(0));
+}

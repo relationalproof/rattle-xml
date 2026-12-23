@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Dom ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use false, ◌≡◌
+from Rattle.xml.specs use outside_space, tag_prefix
+use Rattle.xml.crate.needs as needs
+
+pub document_step-returns-then-matches-clause-arena {𝓁} :
+  needs.document_step-returns-then-matches-clause-arena-goal {𝓁}
+document_step-returns-then-matches-clause-arena known enabled =
+  let xs = known.args.input.now in
+  let space : outside_space xs known.args.stack.old ≡ false = grind in
+  let tag : tag_prefix xs ≡ false = grind in
+  let part = rw known.in_ok-kind-2.is at known.split_content-kind.ensures.value in
+  rw (space, tag) ((_, _, _), part, grind)
