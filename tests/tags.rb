@@ -173,6 +173,7 @@ tests << <<~RT
           }
           let ok = (expected[i / 8] & (1u8 << (i % 8))) != 0;
           assert!(xml::is_document(&input) == ok);
+          assert!(xml::parse_dom(&input).is_some() == ok);
       }
   }
 RT
