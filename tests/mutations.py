@@ -28,6 +28,16 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", 'version != b"1.0"', 'version != b"1.1"', "xml/src/lib.rt", "declaration"),
+            ("xml/src/lib.rt", 'label == b"UTF-8"', 'label == b"UTF-7"', "xml/src/lib.rt", "utf8_label"),
+            ("xml/src/lib.rt", 'value != b"yes"', 'value != b"YES"', "xml/src/lib.rt", "standalone"),
+            ("xml/src/lib.rt", r'b"\xef\xbb\xbf"', r'b"\xef\xbb\xbe"', "xml/src/lib.rt", "document_body"),
+            ("xml/src/lib.rt", 'name == b"XmL"', 'name == b"xmL"', "xml/src/lib.rt", "reserved_target"),
+            ("xml/src/lib.rt", 'marker(data, b"?>")', 'marker(data, b"?>!")', "xml/src/lib.rt", "instruction_data"),
+            ("xml/src/lib.rt", "ProcessingInstruction(key), parent(path)",
+             "ProcessingInstruction(key), None", "xml/src/lib.rt", "document_step"),
+            ("xml/src/lib.rt", "Err(input.len() - rest.len())", "Err(input.len())",
+             "xml/proofs/Dom.antt", "pos"),
             ("xml/src/lib.rt", "path.push(nodes.len());", "path.push(0);", "xml/src/lib.rt", "record_tag"),
             ("xml/src/lib.rt", "owner, key, fields", "owner, key, Vec::new()", "xml/src/lib.rt", "record_tag"),
             ("xml/src/lib.rt", "ContentKind::CData => NodeKind::CDataNode",
