@@ -1,5 +1,5 @@
 from Rattle.core.specs.Sequences.Search use starts_with
-from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode
+from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
@@ -496,7 +496,11 @@ after_content seen stack (Some t) =
   let comment : Bool = elim t.0 [ Text ↦ false | CData ↦ false | Comment ↦ true ] in
   cond (ltb 0 (length stack) || comment) (Some (t.2, stack, seen)) None
 
--- Outside the root, allow only literal XML whitespace and comments.
+abbrev pub after_pi : Bool → Stack → InstructionResult → Next
+after_pi _ _ None = None
+after_pi seen stack (Some t) = Some (t.2, stack, seen)
+
+-- Outside the root, allow XML whitespace, comments and instructions.
 -- A reference to a whitespace character is not a whitespace token.
 abbrev pub outside_space : List ℕ → Stack → Bool
 outside_space xs stack = eqb (length stack) 0 && ltb (length (skip_space xs)) (length xs)
@@ -504,15 +508,17 @@ outside_space xs stack = eqb (length stack) 0 && ltb (length (skip_space xs)) (l
 abbrev pub tag_prefix : List ℕ → Bool
 tag_prefix xs = starts_with eqb xs [ 60 ] && not (starts_with eqb xs [ 60, 33 ])
 
-abbrev pub dispatch : Bool → Bool → List ℕ → Stack → Bool → Next → Type 0
-dispatch spaces tag xs stack seen r =
+abbrev pub dispatch : Bool → Bool → Bool → List ℕ → Stack → Bool → Next → Type 0
+dispatch spaces pi tag xs stack seen r =
   cond spaces (r ≡ Some (skip_space xs, stack, seen))
+    (cond pi
+      ((i : InstructionResult) × Instruction xs i × (r ≡ after_pi seen stack i))
     (cond tag
       ((t : DetailedTag) × DetailedScan xs t × (r ≡ after_tag seen stack t))
-      ((c : ContentResult) × Content xs c × (r ≡ after_content seen stack c)))
+      ((c : ContentResult) × Content xs c × (r ≡ after_content seen stack c))))
 
 abbrev pub Step : List ℕ → Stack → Bool → Next → Type 0
-Step xs stack seen = dispatch (outside_space xs stack) (tag_prefix xs) xs stack seen
+Step xs stack seen = dispatch (outside_space xs stack) (pi_prefix xs) (tag_prefix xs) xs stack seen
 
 -- A complete derivation must either fail at a rejected step or reach EOF.
 -- Acceptance requires one root and no unmatched start tags.
@@ -545,17 +551,21 @@ content_kind Text = TextNode
 content_kind CData = CDataNode
 content_kind Comment = CommentNode
 
-abbrev pub emit : Bool → Bool → List ℕ → List ℕ → Nodes → List ℕ → Nodes → Type 0
-emit spaces tag xs path nodes after out =
+abbrev pub emit : Bool → Bool → Bool → List ℕ → List ℕ → Nodes → List ℕ → Nodes → Type 0
+emit spaces pi tag xs path nodes after out =
   cond spaces (◌≡◌ {A = List ℕ × Nodes} (after, out) (path, nodes))
+    (cond pi
+      ((i : List ℕ × List ℕ × List ℕ) × Instruction xs (Some i) ×
+        (◌≡◌ {A = List ℕ × Nodes} (after, out)
+          (path, nodes ++ [ (ProcessingInstruction i.0, parent path, i.1, []) ])))
     (cond tag
       ((t : TagKind × List ℕ × Fields × List ℕ) × DetailedScan xs (Some t) ×
         ((after, out) ≡ tag_nodes t.0 t.1 t.2 path nodes))
       ((c : ContentKind × List ℕ × List ℕ) × Content xs (Some c) ×
-        (◌≡◌ {A = List ℕ × Nodes} (after, out) (path, nodes ++ [ (content_kind c.0, parent path, c.1, []) ]))))
+        (◌≡◌ {A = List ℕ × Nodes} (after, out) (path, nodes ++ [ (content_kind c.0, parent path, c.1, []) ])))))
 
 abbrev pub Emit : List ℕ → Stack → List ℕ → Nodes → List ℕ → Nodes → Type 0
-Emit xs stack = emit (outside_space xs stack) (tag_prefix xs) xs
+Emit xs stack = emit (outside_space xs stack) (pi_prefix xs) (tag_prefix xs) xs
 
 -- Each emitted node must come from the very same input and open elements
 -- as an accepted document step. A rejected document exposes no partial tree.

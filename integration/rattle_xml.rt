@@ -13,11 +13,13 @@ pub fn parse<'a>(heap: &mut Heap<'a>, input: Value<'a>) -> RubyResult<Value<'a>>
     let Some(nodes) = xml::parse_dom(heap.raw(input)?) else { return Ok(Value::Nil); };
     let mut rows = Vec::new();
     for (kind, parent, payload, attrs) in nodes {
-        let tag = match kind {
-            xml::NodeKind::Element => Value::Symbol("element"),
-            xml::NodeKind::TextNode => Value::Symbol("text"),
-            xml::NodeKind::CDataNode => Value::Symbol("cdata"),
-            xml::NodeKind::CommentNode => Value::Symbol("comment"),
+        let (tag, target) = match kind {
+            xml::NodeKind::Element => (Value::Symbol("element"), Value::Nil),
+            xml::NodeKind::TextNode => (Value::Symbol("text"), Value::Nil),
+            xml::NodeKind::CDataNode => (Value::Symbol("cdata"), Value::Nil),
+            xml::NodeKind::CommentNode => (Value::Symbol("comment"), Value::Nil),
+            xml::NodeKind::ProcessingInstruction(name) =>
+                (Value::Symbol("pi"), string(heap, name)?),
         };
         let owner = match parent {
             None => Value::Nil,
@@ -31,7 +33,7 @@ pub fn parse<'a>(heap: &mut Heap<'a>, input: Value<'a>) -> RubyResult<Value<'a>>
             fields.push(heap.array(vec![name, value]));
         }
         let fields = heap.array(fields);
-        rows.push(heap.array(vec![tag, owner, payload, fields]));
+        rows.push(heap.array(vec![tag, owner, payload, fields, target]));
     }
     Ok(heap.array(rows))
 }

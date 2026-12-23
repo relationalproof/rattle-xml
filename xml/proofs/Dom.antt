@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod Dom ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use [], eqb, false, length, refl, true, ◌&&◌, ◌≡◌
-from Rattle.xml.specs use advance, emitted, eof, initial, outside_space, rejected, tag_prefix
+from Rattle.xml.specs use advance, emitted, eof, initial, outside_space, pi_prefix, rejected, tag_prefix
 use Rattle.xml.crate.needs as needs
 
 pub document_step-returns-then-matches-clause-arena {𝓁} :
@@ -10,9 +10,10 @@ pub document_step-returns-then-matches-clause-arena {𝓁} :
 document_step-returns-then-matches-clause-arena known enabled =
   let xs = known.args.input.now in
   let space : outside_space xs known.args.stack.old ≡ false = grind in
+  let pi : pi_prefix xs ≡ false = grind in
   let tag : tag_prefix xs ≡ false = grind in
   let part = rw known.in_ok-kind-2.is at known.split_content-kind.ensures.value in
-  rw (space, tag) ((_, _, _), part, grind)
+  rw (space, pi, tag) ((_, _, _), part, grind)
 
 pub parse_dom-loop-rest-init {𝓁} : needs.parse_dom-loop-rest-init-goal {𝓁}
 parse_dom-loop-rest-init known =

@@ -422,7 +422,7 @@ fn unsupported_document_markup() {
     use super::is_document;
     assert!(!is_document(b"<?xml version='1.1'?><a/>"));
     assert!(!is_document(b"<!DOCTYPE a><a/>"));
-    assert!(!is_document(b"<a><?pi x?></a>"));
+    assert!(!is_document(b"<a><?pi x></a>"));
 }
 
 #[test]
@@ -532,4 +532,22 @@ fn instruction_syntax() {
     for input in invalid {
         assert!(split_instruction(input).is_none());
     }
+}
+
+#[test]
+fn instruction_nodes() {
+    use super::NodeKind;
+    let input = b"<?xml version='1.0'?><?before?><r>one<?go here?>two</r><?after?>";
+    assert!(super::is_document(input));
+    let Some(rows) = super::parse_dom(input) else { panic!() };
+    assert!(rows.len() == 6);
+    assert!(rows[0].1.is_none() && rows[5].1.is_none());
+    assert!(rows[3].1 == Some(1) && rows[3].2.as_slice() == b"here");
+    let NodeKind::ProcessingInstruction(target) = &rows[3].0 else { panic!() };
+    assert!(target.as_slice() == b"go");
+    assert!(rows[4].1 == Some(1) && rows[4].2.as_slice() == b"two");
+    assert!(!super::is_document(b"<?pi?>"));
+    assert!(super::parse_dom(b"<a/><?XmL version='1.0'?>").is_none());
+    assert!(super::parse_dom(b"<a><?pi\xff?></a>").is_none());
+    assert!(super::parse_dom(b"<?a?><a/><?b?><b/>").is_none());
 }

@@ -14,6 +14,10 @@ rescue NotImplementedError
   puts "unsupported"
 end
 
+invalid("<?xml version='1.0' encoding='UTF-16'?><a/>")
+invalid("<!--c--><?xml version='1.0'?><a/>")
+invalid("<r><?XmL?></r>")
+invalid("<r/><?pi")
 invalid("")
 invalid("<a>")
 invalid("<a></b>")

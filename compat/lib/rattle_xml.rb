@@ -26,6 +26,8 @@ module RattleXML
         node = Nokogiri::XML::Text.new(BUILD, parent, "text", 3, value, [])
       when :cdata
         node = Nokogiri::XML::CDATA.new(BUILD, parent, "#cdata-section", 4, value, [])
+      when :pi
+        node = Nokogiri::XML::ProcessingInstruction.new(BUILD, parent, row[4], 7, value, [])
       when :comment
         node = Nokogiri::XML::Comment.new(BUILD, parent, "comment", 8, value, [])
       else
@@ -88,6 +90,10 @@ module Nokogiri
         @type == 8
       end
 
+      def processing_instruction?
+        @type == 7
+      end
+
       def document?
         @type == 9
       end
@@ -113,7 +119,7 @@ module Nokogiri
           node = pending.pop
           if node.element?
             node.children.reverse_each { |child| pending << child }
-          elsif !node.comment?
+          elsif node.text? || node.cdata?
             result << node.content
           end
         end
@@ -129,6 +135,9 @@ module Nokogiri
     end
 
     class CDATA < Text
+    end
+
+    class ProcessingInstruction < Node
     end
 
     class Comment < Node

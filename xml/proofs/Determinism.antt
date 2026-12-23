@@ -99,18 +99,20 @@ pub instruction_unique : (xs : List ℕ) (r s : InstructionResult) →
   Instruction xs r → Instruction xs s → r ≡ s
 instruction_unique xs = instruction_branch_unique (pi_prefix xs) (drop 2 xs)
 
-dispatch_unique : (spaces tag : Bool) (xs : List ℕ) (stack : Stack) (seen : Bool) (r s : Next) →
-  dispatch spaces tag xs stack seen r → dispatch spaces tag xs stack seen s → r ≡ s
-dispatch_unique true _ _ _ _ _ _ p q = p ∙ sym q
-dispatch_unique false true xs _ _ _ _ (t, a, p) (u, b, q) =
+dispatch_unique : (spaces pi tag : Bool) (xs : List ℕ) (stack : Stack) (seen : Bool) (r s : Next) →
+  dispatch spaces pi tag xs stack seen r → dispatch spaces pi tag xs stack seen s → r ≡ s
+dispatch_unique true _ _ _ _ _ _ _ p q = p ∙ sym q
+dispatch_unique false true _ xs _ _ _ _ (i, a, p) (j, b, q) =
+  cc only (instruction_unique xs i j a b, p, q)
+dispatch_unique false false true xs _ _ _ _ (t, a, p) (u, b, q) =
   cc only (detailed_unique xs t u a b, p, q)
-dispatch_unique false false xs _ _ _ _ (c, a, p) (d, b, q) =
+dispatch_unique false false false xs _ _ _ _ (c, a, p) (d, b, q) =
   cc only (content_unique xs c d a b, p, q)
 
 step_unique : {xs : List ℕ} {stack : Stack} {seen : Bool} {r s : Next} →
   Step xs stack seen r → Step xs stack seen s → r ≡ s
 step_unique {xs} {stack} {seen} {r} {s} p q =
-  dispatch_unique (outside_space xs stack) (tag_prefix xs) xs stack seen r s p q
+  dispatch_unique (outside_space xs stack) (pi_prefix xs) (tag_prefix xs) xs stack seen r s p q
 
 -- A rejecting run rules out any accepting derivation for the same input.
 pub document_unique : {xs : List ℕ} {stack : Stack} {seen a b : Bool} →

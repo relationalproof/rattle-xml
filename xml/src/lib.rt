@@ -678,12 +678,14 @@ fn update(stack: &mut Vec<Vec<u8>>, seen: bool, kind: TagKind, name: &[u8]) -> b
     }
 }
 
-#[derive(Clone, Copy)]
+// The target is stored separately from the normalized instruction data.
+#[derive(Drop)]
 pub enum NodeKind {
     Element,
     TextNode,
     CDataNode,
     CommentNode,
+    ProcessingInstruction(Vec<u8>),
 }
 
 /// Each row stores kind, parent index, element name or character data,
@@ -754,6 +756,15 @@ fn document_step<'a>(input: &'a [u8], stack: &mut Vec<Vec<u8>>, seen: bool,
         if rest.len() < input.len() {
             return Some((rest, seen));
         }
+    }
+    if input.starts_with(b"<?") {
+        let (target, value, tail) = split_instruction(input)?;
+        if collect {
+            let mut key = Vec::new();
+            append_bytes(&mut key, target);
+            nodes.push((NodeKind::ProcessingInstruction(key), parent(path), value, Vec::new()));
+        }
+        return Some((tail, seen));
     }
     if input.starts_with(b"<") && !input.starts_with(b"<!") {
         let (kind, name, fields, tail) = split_tag_with_attributes(input)?;

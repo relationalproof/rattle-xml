@@ -1,6 +1,6 @@
 from Rattle.xml.specs use
-  Built, Fields, Nodes, Parsed, content_kind, emit, emitted, initial, outside_space, parent, tag_nodes, tag_prefix
-from Rattle.xml.types use TagKind, NodeKind, Start, End, Empty, Element
+  Built, Fields, Nodes, Parsed, content_kind, emit, emitted, initial, outside_space, parent, pi_prefix, tag_nodes, tag_prefix
+from Rattle.xml.types use TagKind, NodeKind, Start, End, Empty, Element, ProcessingInstruction
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, length, refl, take, true, ℕ, ⊤,
   ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_back
@@ -65,12 +65,15 @@ tag_ok Start key attrs path nodes ok =
   (snoc nodes row ok.0 (at_index path nodes _ ok.1),
    push path _ (length nodes) (grow path nodes row ok.1) (row, here, refl, at_bound _ _ here))
 
-preserved : (space tag : Bool) (xs path : List ℕ) (nodes : Nodes) (after : List ℕ) (out : Nodes) →
-  Good (path, nodes) → emit space tag xs path nodes after out → Good (after, out)
-preserved true _ _ _ _ _ _ ok eq = subst Good (sym eq) ok
-preserved false true _ path nodes _ _ ok (t, _, eq) =
+preserved : (space pi tag : Bool) (xs path : List ℕ) (nodes : Nodes) (after : List ℕ) (out : Nodes) →
+  Good (path, nodes) → emit space pi tag xs path nodes after out → Good (after, out)
+preserved true _ _ _ _ _ _ _ ok eq = subst Good (sym eq) ok
+preserved false true _ _ path nodes _ _ ok (i, _, eq) =
+  let row : Row = (ProcessingInstruction i.0, parent path, i.1, []) in
+  subst Good (sym eq) (snoc nodes row ok.0 (at_index path nodes _ ok.1), grow path nodes row ok.1)
+preserved false false true _ path nodes _ _ ok (t, _, eq) =
   subst Good (sym eq) (tag_ok t.0 t.1 t.2 path nodes ok)
-preserved false false _ path nodes _ _ ok (c, _, eq) =
+preserved false false false _ path nodes _ _ ok (c, _, eq) =
   let row : Row = (content_kind c.0, parent path, c.1, []) in
   subst Good (sym eq) (snoc nodes row ok.0 (at_index path nodes _ ok.1), grow path nodes row ok.1)
 
@@ -78,7 +81,7 @@ built : {input xs : List ℕ} {stack : List (List ℕ)} {seen : Bool} {path : Li
   Built input xs stack seen path nodes → Good (path, nodes)
 built (initial _) = (empty, tt)
 built (emitted _ xs stack _ path nodes _ _ _ after out prior _ _ wrote) =
-  preserved (outside_space xs stack) (tag_prefix xs) xs path nodes after out (built prior) wrote
+  preserved (outside_space xs stack) (pi_prefix xs) (tag_prefix xs) xs path nodes after out (built prior) wrote
 
 pub parsed_links : (input : List ℕ) (nodes : Nodes) → Parsed input (Some nodes) → Linked nodes
 parsed_links _ _ (_, (_, tree)) = (built tree).0
