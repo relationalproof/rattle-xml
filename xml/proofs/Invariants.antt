@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, ℕ, ◌++◌, ◌≡◌, ◌≤◌
-from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given
+from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, ℕ, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 use Rattle.xml.specs as specs
 
@@ -56,4 +56,11 @@ abbrev pub normalize {𝓁} : normalize-given {𝓁, _}
 normalize = record {
   loop-b = λ now. specs.normalize now.out now.pending now.cr now.b-iterator
     ≡ specs.normalize [] [] false now.raw.now;
+}
+
+abbrev pub delimiter {𝓁} : delimiter-given {𝓁, _}
+delimiter = record {
+  loop-rest = λ now. (now.i + length now.rest.now ≡ length now.input.now) ×
+    (specs.delimiter now.quote now.i now.rest.now ≡ specs.delimiter now.quote 0 now.input.now);
+  loop-rest-measure = λ now. length now.rest;
 }

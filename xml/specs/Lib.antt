@@ -2,8 +2,8 @@ from Rattle.xml.types use TagKind, Start, End, Empty
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, ltb, refl, true, ℕ, ⊤,
-    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, take, eqb, false, leb, length, ltb, refl, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from native.List use length-append
 from std.List use append_assoc
 
@@ -196,3 +196,41 @@ normalize out ref cr (b ∷ bs) =
           None ↦ None
         | Some c ↦ normalize (out ++ encode c) [] false bs ])
         (normalize out (ref ++ [ b ]) false bs)))
+
+-- [25] Eq and [10] AttValue. Locate the first matching quote, retaining
+-- the opposite quote as ordinary data and leaving the suffix untouched.
+abbrev pub delimiter : ℕ → ℕ → List ℕ → Option ℕ
+delimiter _ _ [] = None
+delimiter q i (b ∷ bs) = cond (eqb b q) (Some i) (delimiter q (i + 1) bs)
+
+abbrev pub RawValue : Type 0
+RawValue = Option (List ℕ × List ℕ)
+
+abbrev pub quoted : List ℕ → RawValue
+quoted [] = None
+quoted (q ∷ bs) =
+  cond (eqb q 34 || eqb q 39)
+    (elim (delimiter q 0 bs) [
+      None ↦ None
+    | Some n ↦ Some (take n bs, drop (n + 1) bs) ])
+    None
+
+abbrev pub assignment : List ℕ → RawValue
+assignment [] = None
+assignment (b ∷ bs) = cond (eqb b 61) (quoted (skip_space bs)) None
+
+abbrev pub AttrResult : Type 0
+AttrResult = Option (List ℕ × List ℕ × List ℕ)
+
+abbrev pub Value : List ℕ → RawValue → AttrResult → Type 0
+Value _ None r = r ≡ None
+Value name (Some t) r =
+  (Valid t.0 × (r ≡ elim (normalize [] [] false t.0) [
+    None ↦ None
+  | Some value ↦ Some (name, value, t.1) ])) ⊎
+  ((¬ Valid t.0) × (r ≡ None))
+
+abbrev pub Attribute : List ℕ → AttrResult → Type 0
+Attribute input r =
+  (name : List ℕ) × (rest : List ℕ) × NameScan input name rest ×
+    Value name (cond (eqb (length name) 0) None (assignment (skip_space rest))) r

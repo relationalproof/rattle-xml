@@ -243,3 +243,33 @@ fn malformed_attribute_content() {
     assert!(super::normalize(b"&#x0;").is_none());
     assert!(super::normalize(b"&amp;&;").is_none());
 }
+
+#[test]
+fn attribute_prefix() {
+    let input = "價格 \t=\n'茶\r\n&#x1f331;&apos;\"/>' x='2'".as_bytes();
+    let Some((name, value, rest)) = super::split_attribute(input) else { panic!() };
+    assert!(name == "價格".as_bytes());
+    assert!(value.as_slice() == "茶 🌱'\"/>".as_bytes());
+    assert!(rest == b" x='2'");
+    let Some((key, blank, tail)) = super::split_attribute(b"ns:a=\"\"\xff") else { panic!() };
+    assert!(key == b"ns:a" && blank.len() == 0 && tail == b"\xff");
+    let Some((_, other, _)) = super::split_attribute(b"a=\"'&quot;\"") else { panic!() };
+    assert!(other.as_slice() == b"'\"");
+}
+
+#[test]
+fn rejected_attribute_prefixes() {
+    assert!(super::split_attribute(b"").is_none());
+    assert!(super::split_attribute(b" a='x'").is_none());
+    assert!(super::split_attribute(b"0='x'").is_none());
+    assert!(super::split_attribute(b"=\"\"").is_none());
+    assert!(super::split_attribute(b"a 'x'").is_none());
+    assert!(super::split_attribute(b"a=").is_none());
+    assert!(super::split_attribute(b"a=x").is_none());
+    assert!(super::split_attribute(b"a='x\"").is_none());
+    assert!(super::split_attribute(b"a='<'").is_none());
+    assert!(super::split_attribute(b"a='\x00'").is_none());
+    assert!(super::split_attribute(b"a='\xf0\x9f'").is_none());
+    assert!(super::split_attribute(b"a='&external;'").is_none());
+    assert!(super::split_attribute(b"a='&#xD800;'").is_none());
+}
