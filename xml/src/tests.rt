@@ -341,3 +341,46 @@ fn content_boundaries() {
     assert!(super::section(b"--->", true).is_none());
     assert!(super::section(b"unterminated]]", false).is_none());
 }
+
+#[test]
+fn mixed_content() {
+    use super::{ContentKind, split_content};
+    let input = "茶\r\n&amp;&#13;]]&gt;<![CDATA[<&amp;\r]]><!--a-b--></茶>".as_bytes();
+    let Some((ContentKind::Text, text, rest)) = split_content(input) else { panic!() };
+    assert!(text.as_slice() == "茶\n&\r]]>".as_bytes());
+    let Some((ContentKind::CData, data, next)) = split_content(rest) else { panic!() };
+    assert!(data.as_slice() == b"<&amp;\n");
+    let Some((ContentKind::Comment, comment, tail)) = split_content(next) else { panic!() };
+    assert!(comment.as_slice() == b"a-b" && tail == "</茶>".as_bytes());
+    assert!(split_content(tail).is_none());
+}
+
+#[test]
+fn empty_and_literal_sections() {
+    use super::{ContentKind, split_content};
+    let Some((ContentKind::Comment, a, rest)) = split_content(b"<!----><![CDATA[]]>") else { panic!() };
+    let Some((ContentKind::CData, b, end)) = split_content(rest) else { panic!() };
+    assert!(a.len() == 0 && b.len() == 0 && end.len() == 0);
+    let Some((_, c, tail)) = split_content(b"<!--<&no;\r\n]]>-->\xff") else { panic!() };
+    assert!(c.as_slice() == b"<&no;\n]]>" && tail == b"\xff");
+    let Some((_, d, last)) = split_content(b"&#x1F331;&amp;amp;") else { panic!() };
+    assert!(d.as_slice() == "🌱&amp;".as_bytes() && last.len() == 0);
+}
+
+#[test]
+fn invalid_content() {
+    use super::split_content;
+    assert!(split_content(b"").is_none());
+    assert!(split_content(b"<?pi?>").is_none());
+    assert!(split_content(b"hello]]>world").is_none());
+    assert!(split_content(b"&#0;").is_none());
+    assert!(split_content(b"&amp<x>").is_none());
+    assert!(split_content(b"\xf0\x9f<a>").is_none());
+    assert!(split_content(b"<![CDATA[\x00]]>").is_none());
+    assert!(split_content(b"<![CDATA[abc]]").is_none());
+    assert!(split_content(b"<![cdata[x]]>").is_none());
+    assert!(split_content(b"<!--\xff-->").is_none());
+    assert!(split_content(b"<!--a--b-->").is_none());
+    assert!(split_content(b"<!--a--->").is_none());
+    assert!(split_content(b"<!--").is_none());
+}

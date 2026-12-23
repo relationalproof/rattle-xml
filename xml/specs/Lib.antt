@@ -1,5 +1,5 @@
 from Rattle.core.specs.Sequences.Search use starts_with
-from Rattle.xml.types use TagKind, Start, End, Empty
+from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
@@ -345,3 +345,34 @@ section comment xs =
     cond comment
       (cond (starts_with eqb rest [ 62 ]) (Some (take n xs, drop 1 rest)) None)
       (Some (take n xs, rest)) ]
+
+abbrev pub comment_open : List ℕ
+comment_open = [ 60, 33, 45, 45 ]
+
+abbrev pub cdata_open : List ℕ
+cdata_open = [ 60, 33, 91, 67, 68, 65, 84, 65, 91 ]
+
+abbrev pub content_parts : List ℕ → ContentKind × RawValue
+content_parts xs =
+  cond (starts_with eqb xs comment_open) (Comment, section true (drop 4 xs))
+    (cond (starts_with eqb xs cdata_open) (CData, section false (drop 9 xs))
+      (Text, text_run xs))
+
+abbrev pub expand_refs : ContentKind → Bool
+expand_refs Text = true
+expand_refs CData = false
+expand_refs Comment = false
+
+abbrev pub ContentResult : Type 0
+ContentResult = Option (ContentKind × List ℕ × List ℕ)
+
+abbrev pub ContentValue : ContentKind → RawValue → ContentResult → Type 0
+ContentValue _ None r = r ≡ None
+ContentValue kind (Some t) r =
+  (Valid t.0 × (r ≡ elim (normalize false (expand_refs kind) [] [] false t.0) [
+    None ↦ None
+  | Some value ↦ Some (kind, value, t.1) ])) ⊎
+  ((¬ Valid t.0) × (r ≡ None))
+
+abbrev pub Content : List ℕ → ContentResult → Type 0
+Content xs = ContentValue (content_parts xs).0 (content_parts xs).1

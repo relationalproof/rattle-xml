@@ -552,5 +552,48 @@ fn section(input: &[u8], comment: bool) -> Option<(&[u8], &[u8])>
     Some((raw, rest))
 }
 
+#[derive(Clone, Copy)]
+pub enum ContentKind {
+    Text,
+    CData,
+    Comment,
+}
+
+#[total]
+fn content_parts(input: &[u8]) -> (ContentKind, Option<(&[u8], &[u8])>)
+    ensures {
+        (result.0, elim result.1 [ None ↦ None | Some t ↦ Some (t.0.now, t.1.now) ])
+            ≡ specs.content_parts input.now
+    }
+    ensures progress { elim result.1 [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+{
+    if input.starts_with(b"<!--") {
+        return (ContentKind::Comment, section(input.split_at(4).1, true));
+    }
+    if input.starts_with(b"<![CDATA[") {
+        return (ContentKind::CData, section(input.split_at(9).1, false));
+    }
+    (ContentKind::Text, text_run(input))
+}
+
+/// Read one text run, CDATA section or comment. Strip delimiters and
+/// normalize line endings. Only text expands references. Leave tags intact.
+#[total]
+pub fn split_content(input: &[u8]) -> Option<(ContentKind, Vec<u8>, &[u8])>
+    ensures {
+        specs.Content input.now
+            (elim result [ None ↦ None | Some t ↦ Some (t.0, t.1, t.2.now) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.2.now < length input.now ] }
+{
+    let (kind, parts) = content_parts(input);
+    let (raw, tail) = parts?;
+    if invalid_offset(raw).is_some() {
+        return None;
+    }
+    let expand = matches!(kind, ContentKind::Text);
+    Some((kind, normalize(raw, false, expand)?, tail))
+}
+
 #[cfg(test)]
 mod tests;
