@@ -1,10 +1,10 @@
 # RattleXML
 
-A Rattle scanner and document checker for a subset of XML 1.0 encoded in UTF-8, with AnTT proofs for the library and streaming Linux CLI. The optional RattleRuby adapter only supports loading selected Rails helpers. HTML sanitization is unavailable.
+A Rattle scanner, document checker and DOM parser for a subset of XML 1.0 encoded in UTF-8, with AnTT proofs for the library and streaming Linux CLI. RattleRuby can opt into a read-only subset of the Nokogiri XML API. A separate load shim supports selected Rails helpers. HTML sanitization is unavailable.
 
 RattleXML 是以 Rattle 寫成的 XML 工具庫，使用 AnTT 描述與驗證核心函式。長期目標是讓 RattleRuby 在執行 Rails 時能使用 Nokogiri 相容介面。
 
-目前支援 XML 1.0 元素內的文字驗證、轉義、單一參照解碼，以及標籤、屬性、文字、CDATA 和註解的掃描。可檢查支援範圍內的整份文件。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未實作完整 XML 或 HTML 文件解析器、DOM 與 HTML 清理功能。
+目前支援 XML 1.0 元素內的文字驗證、轉義、單一參照解碼，以及標籤、屬性、文字、CDATA 和註解的掃描。可檢查支援範圍內的整份文件，或建立 DOM 供 Rattle 和 RattleRuby 讀取。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未支援完整 XML 規格、HTML 解析與清理。
 
 ## 在本機執行
 
@@ -122,6 +122,47 @@ assert!(!xml::is_document(b"<a/><b/>"));
 
 此介面只回傳布林值。UTF-8 BOM、XML 宣告、DTD 和處理指令尚未支援，遇到這些輸入會回傳 `false`。名稱允許冒號，但不解析命名空間或檢查前綴綁定。檢查時仍會配置屬性、內容和元素名稱所需的記憶體。
 
+### 建立 DOM
+
+`xml::parse_dom` 和 `xml::is_document` 使用同一套文件規則。解析整份文件成功才回傳 `Some(nodes)`，失敗時回傳 `None`，不會提供部分結果。
+
+```rattle
+let Some(nodes) = xml::parse_dom(b"<r><a/>text</r>") else { panic!() };
+assert!(nodes.len() == 3 && nodes[0].1.is_none());
+assert!(nodes[1].1 == Some(0) && nodes[2].1 == Some(0));
+assert!(nodes[2].2.as_slice() == b"text");
+```
+
+`xml::Nodes` 按文件出現順序保存節點，每筆為 `(NodeKind, Option<usize>, Vec<u8>, Attributes)`。
+
+- `Element` 的資料是元素名稱，屬性依輸入順序保存。`TextNode`、`CDataNode`、`CommentNode` 的資料是內容，屬性清單為空。
+- 父元素索引從 0 起算。根元素與根外註解的父節點是文件，以 `None` 表示。文件本身、根外空白和結束標籤不佔用索引。
+- 解析器會保留所有節點。只需判斷文件是否有效時可用 `xml::is_document` 節省記憶體。
+
+## 在 RattleRuby 讀取 XML
+
+這是選用功能。需要同層 Rattle 專案中的 `rattle/examples/rattleruby` 原始碼，前述公開版本 `e3dac16cc` 尚未包含它。[建置腳本](build-rattleruby.py)在暫存副本加入 [VM 介面](integration/rattle_xml.rt)，將 `//xml` 直接連結到 `build/rattleruby-xml`。原本的 RattleRuby 原始碼和執行檔不會改動。
+
+```sh
+# 只建置可執行檔時用 ./build-rattleruby.py
+# 建置並用已安裝 Nokogiri 的 CRuby 做比對
+mise exec ruby@3.4.13 -- ./check-dom.sh
+./build/rattleruby-xml -I "$PWD/compat/lib" <<'RB'
+require "rattle_xml"
+doc = Nokogiri.XML("<茶 id='1'>水<b>冰</b><!--略--></茶>")
+puts doc.root["id"]
+puts doc.root.text
+RB
+```
+
+範例依序輸出 `1` 和 `水冰`。用 `require "rattle_xml"` 或 `-r rattle_xml` 啟用[唯讀介面](compat/lib/rattle_xml.rb)。只載入 `nokogiri` 時，仍沿用下方 Rails 載入相容層的行為。
+
+- `RattleXML.parse`、`Nokogiri.XML`、`Nokogiri::XML.parse` 和 `Nokogiri::XML::Document.parse` 都只接受一個 UTF-8 字串。格式錯誤或超出支援範圍會拋出 `Nokogiri::XML::SyntaxError`。不提供錯誤修復、額外參數或設定區塊。
+- 可讀取 `root`、`parent`、`document`、`children`、`element_children`、`name`、`type`、`keys` 和 `node["id"]`。`children` 是凍結的 Ruby 陣列，沒有 Nokogiri `NodeSet` 的查詢功能。
+- 元素和文件的 `text` 與 `content` 依序串接後代文字與 CDATA，略過註解。尚無 XPath、CSS 查詢、序列化、片段解析或 HTML 清理。
+
+[驗收腳本](tests/dom/check.rb)在 CRuby／Nokogiri 和 RattleRuby 上執行同一份程式，比對 4 份文件的 27 個節點，另測 256 層巢狀元素的文字讀取。RattleRuby 還會測試錯誤處理、拒絕未支援的操作和節點凍結。這組測試獨立於 `./verify.sh`。AnTT 證明涵蓋 Rattle XML 核心，VM 轉換與 Ruby 介面目前由測試檢查。
+
 ## 形式化驗證與測試
 
 ```sh
@@ -141,6 +182,8 @@ mise exec ruby@3.4.13 -- ./verify.sh
 | [名稱與標籤](xml/proofs/Names.antt) | 名稱與剩餘資料可拼回輸入，下一個字元無法再接到名稱上。名稱切分和標籤結果各自唯一。每次成功讀取標籤後，剩餘位元組數嚴格減少。 |
 | [屬性解析](xml/proofs/Attributes.antt) | 成功回傳的屬性名稱兩兩不同。屬性值符合正規化規格，成功讀取屬性或標籤時，剩餘位元組數嚴格減少。 |
 | [文件結構](xml/proofs/Document.antt) | 每一步消耗輸入。只有和最內層元素同名的結束標籤能移除該名稱，錯配會失敗。到達輸入結尾時必須已讀到根元素且堆疊為空。 |
+| [DOM 建立](xml/proofs/Dom.antt) | 回傳節點時文件必須通過檢查，節點序列符合各步驟的輸出規格。回傳 `None` 時文件規格判定為拒絕。 |
+| [父節點索引](xml/proofs/Parents.antt) | 每個存在的父索引都指向先前的元素節點。沿父索引回溯時索引嚴格遞減，不會形成循環。 |
 | [結果唯一性](xml/proofs/Determinism.antt) | 對同一輸入，單一屬性、屬性清單、標籤、內容與文件規格都至多允許一個結果，包含拒絕輸入的情況。 |
 | [分段與長度](xml/specs/Lib.antt) | 任意切分後再串接等於一次轉義。長度為 n 的輸入，輸出介於 n 和 5n 位元組。 |
 | [語法與可逆性](xml/proofs/Properties.antt) | 輸出不含原始小於號、大於號或 CR，每個 `&` 都開始一個完整的指定參照。規格中的左逆函式能還原原文，因此不同輸入不會得到相同輸出。 |
@@ -151,12 +194,12 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 
 | 測試 | 覆蓋範圍 |
 | --- | --- |
-| [Rattle 單元測試](xml/src/tests.rt) | 37 個案例，涵蓋 UTF-8 錯誤、首錯位置、實體、屬性、混合內容與文件結構，包含 4,096 層巢狀元素。遍歷 1,114,112 個 Unicode 碼位，逐一測試名稱規則和十進位、十六進位參照。 |
+| [Rattle 單元測試](xml/src/tests.rt) | 40 個案例，涵蓋 UTF-8 錯誤、首錯位置、實體、屬性、混合內容、文件結構與 DOM，包含 4,096 層巢狀元素。遍歷 1,114,112 個 Unicode 碼位，逐一測試名稱規則和十進位、十六進位參照。 |
 | [串流測試](tests/stream.py) | 所有 65,536 種位元組配對、8 KiB 和 16 KiB 邊界、讀取目錄與寫入 `/dev/full` 的失敗路徑。 |
 | [Nokogiri 互通測試](tests/nokogiri.rb) | 6 個範例和 XML 1.0 允許的全部 1,112,033 個字元值，分批嚴格解析並逐一比對文字。 |
 | [標籤互通測試](tests/tags.rb) | 用 Nokogiri Reader 讀取 16 份文件，逐一比對 50 個標籤事件的種類、名稱和順序、19 組屬性的名稱與值，確認讀完整份輸入。另比對 8 份格式錯誤文件的拒絕結果。 |
-| [內容與文件互通測試](tests/tags.rb) | 與 Nokogiri DOM 比對 12 個內容節點。以 8 種符號（含空字串）組合 4,096 組長度為 4 的序列，逐組比對嚴格解析結果。Nokogiri 1.19.7 的 Reader 對 CDATA 保留原始 CRLF，故此處用 DOM 檢查換行。 |
-| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。另改壞名稱上限、首字元狀態、空白判定與兩種標籤的辨識。屬性測試涵蓋空白替換、CRLF、引號、等號與兩種名稱比較錯誤。另含 7 項內容和文件錯誤。26 項都必須在指定位置被拒絕。 |
+| [內容與文件互通測試](tests/tags.rb) | 與 Nokogiri DOM 比對 12 個內容節點。以 8 種符號（含空字串）組合 4,096 組長度為 4 的序列，逐組比對 `is_document`、`parse_dom` 與 Nokogiri 嚴格模式的接受或拒絕結果。Nokogiri 1.19.7 的 Reader 對 CDATA 保留原始 CRLF，故此處用 DOM 檢查換行。 |
+| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。另改壞名稱上限、首字元狀態、空白判定與兩種標籤的辨識。屬性測試涵蓋空白替換、CRLF、引號、等號與兩種名稱比較錯誤。另含 7 項內容和文件錯誤，以及 4 項 DOM 錯誤（父索引、遺漏屬性、CDATA 種類、遺漏父節點）。30 項都必須在指定位置被拒絕。 |
 
 ## 轉義規則
 
@@ -177,7 +220,7 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 
 執行 RattleRuby 時將 `-I /path/to/rattle-xml/compat/lib` 放在 gems 的載入路徑之前。這個目錄只供 RattleRuby 選用，CRuby 測試仍使用原版 Nokogiri。無須修改 Rails、Loofah 或其他已安裝的 gems。
 
-`compat/lib/nokogiri.rb` 用 Ruby 定義 Loofah 載入時要繼承的文件與片段類別，並回報沒有 Gumbo 和 libxml2。這一層尚未連接 Rattle 的 XML 轉義核心，沒有 AnTT 證明。**不可依賴它清理 HTML**。需要解析非空文件時，`sanitize`、`strip_tags`、`strip_links` 和預設的 `simple_format` 會拋出 `NotImplementedError`。
+`compat/lib/nokogiri.rb` 用 Ruby 定義 Loofah 載入時要繼承的文件與片段類別，並回報沒有 Gumbo 和 libxml2。Rails 驗收使用 `rattleruby.openssl`，沒有載入 `rattle_xml`。這一層沒有 AnTT 證明。**不可依賴它清理 HTML**。需要解析非空文件時，`sanitize`、`strip_tags`、`strip_links` 和預設的 `simple_format` 會拋出 `NotImplementedError`。
 
 ### 重跑驗收
 
@@ -206,8 +249,8 @@ TextApp 使用原版 Action View 的文字助手，直接呼叫應用註冊的 R
 
 ## 後續工作
 
-1. 加入 XML 宣告、UTF-8 BOM 與處理指令，建立錯誤位置與 DOM 的規格。
-2. 以 CRuby 與 Nokogiri 比對節點、序列化和 Rails 的清理結果。
+1. 加入 XML 宣告、UTF-8 BOM 與處理指令，為文件解析錯誤提供位置資訊與規格。
+2. 擴充節點查詢與序列化，並以 CRuby 和 Nokogiri 比對結果。
 3. 在 RattleRuby 支援 SQLite 後重跑嚴格驗收。
 
 ## 授權
