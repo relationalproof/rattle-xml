@@ -1,10 +1,10 @@
 # RattleXML
 
-XML 1.0 text validation, escaping and single-reference decoding in Rattle, with AnTT proofs for the library and streaming Linux CLI. The optional RattleRuby adapter only supports loading selected Rails helpers. HTML sanitization is unavailable.
+XML 1.0 text validation, escaping, reference decoding and attribute-free tag scanning in Rattle, with AnTT proofs for the library and streaming Linux CLI. The optional RattleRuby adapter only supports loading selected Rails helpers. HTML sanitization is unavailable.
 
 RattleXML 是以 Rattle 寫成的 XML 工具庫，使用 AnTT 描述與驗證核心函式。長期目標是讓 RattleRuby 在執行 Rails 時能使用 Nokogiri 相容介面。
 
-目前支援 XML 1.0 元素內的文字驗證、轉義和單一參照解碼。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未實作完整 XML 或 HTML 文件解析器、DOM 與 HTML 清理功能。
+目前支援 XML 1.0 元素內的文字驗證、轉義、單一參照解碼，以及名稱與無屬性標籤的掃描。命令列工具 `escape_text` 只做轉義。另有選用的 [RattleRuby 載入相容層](compat/lib/nokogiri.rb)，讓 Rails 能載入部分 Action View 助手。尚未實作完整 XML 或 HTML 文件解析器、DOM 與 HTML 清理功能。
 
 ## 在本機執行
 
@@ -27,7 +27,7 @@ ruby tests/nokogiri.rb
 
 ## 函式庫介面
 
-在 Rattle 目標的 `deps` 加入 `//xml`。以下函式接受完整的 UTF-8 位元組切片，只有 `is_xml_char` 接受數值。
+在 Rattle 目標的 `deps` 加入 `//xml`。以下函式接受位元組切片或 Unicode 碼位。
 
 | 函式 | 用途 |
 | --- | --- |
@@ -48,6 +48,29 @@ assert!(xml::decode_reference(b"&nbsp;").is_none());
 
 驗證器會拒絕截斷的 UTF-8 序列。多段輸入應先組合完整字元再驗證。解碼器要求輸入恰好是一個帶分號的參照，遇到非法碼位、未知名稱或多餘內容時回傳 `None`。不讀取 DTD，不存取外部資源，也不做遞迴展開。
 
+### 逐個讀取標籤
+
+`xml::split_tag` 從第一個位元組開始讀取一個[無屬性的 XML 標籤](https://www.w3.org/TR/xml/#sec-starttags)。成功時回傳種類、名稱和剩餘輸入。兩個切片都直接借用原始資料。用原輸入長度減去剩餘長度即為這次讀取的位元組數。
+
+```rattle
+let input = "<茶 /><水>".as_bytes();
+let Some((xml::TagKind::Empty, name, rest)) = xml::split_tag(input) else { panic!() };
+assert!(name == "茶".as_bytes());
+assert!(rest == "<水>".as_bytes());
+assert!(input.len() - rest.len() == 7);
+```
+
+| 輸入開頭 | 結果 |
+| --- | --- |
+| `<茶>` | `TagKind::Start` |
+| `</茶 >` | `TagKind::End` |
+| `<茶/>` 或 `<茶 />` | `TagKind::Empty` |
+| `<茶`、`<1/>`、`<茶 id="1">` 或文字 | `None` |
+
+`None` 同時涵蓋輸入不完整、格式錯誤和未支援的語法。掃描器只看當前標籤，不配對開始與結束標籤，也不驗證後面的資料。完整文件驗證仍需解析器。
+
+`xml::is_name_start` 和 `xml::is_name_char` 對應 [XML 1.0 名稱規則](https://www.w3.org/TR/xml/#sec-common-syn)。`xml::split_name` 回傳最長名稱和剩餘輸入，遇到無法解碼的 UTF-8 時停在該序列之前。若開頭沒有名稱，就回傳空名稱與原輸入。名稱允許冒號，目前未檢查命名空間。
+
 ## 形式化驗證與測試
 
 ```sh
@@ -64,6 +87,7 @@ mise exec ruby@3.4.13 -- ./verify.sh
 | [核心函式](xml/src/lib.rt) | 所有非測試函式均標記 `#[total]`，輸出符合 AnTT 規格。 |
 | [輸入驗證](xml/proofs/Lib.antt) | 錯誤位置之前的位元組形成合法字串，從該位置開始無法讀出合法 XML 字元。檢查成功時，原文和轉義輸出都符合 XML 字元規則。 |
 | [參照解碼](xml/specs/Lib.antt) | 數值累積不溢位，結果符合參照規格。[來回驗證](xml/proofs/Properties.antt)涵蓋轉義器會產生的每一種參照。 |
+| [名稱與標籤](xml/proofs/Names.antt) | 名稱與剩餘資料可拼回輸入，下一個字元無法再接到名稱上。名稱切分和標籤結果各自唯一。每次成功讀取標籤後，剩餘位元組數嚴格減少。 |
 | [分段與長度](xml/specs/Lib.antt) | 任意切分後再串接等於一次轉義。長度為 n 的輸入，輸出介於 n 和 5n 位元組。 |
 | [語法與可逆性](xml/proofs/Properties.antt) | 輸出不含原始小於號、大於號或 CR，每個 `&` 都開始一個完整的指定參照。規格中的左逆函式能還原原文，因此不同輸入不會得到相同輸出。 |
 | [CLI 系統呼叫](cli/specs/Lib.antt) | 寫出的資料是已讀資料轉義後的前綴，最多還有 40,960 位元組待寫。退出碼 0 表示讀至 EOF 且完整輸出，退出碼 1 對應讀寫失敗。 |
@@ -73,10 +97,11 @@ CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排�
 
 | 測試 | 覆蓋範圍 |
 | --- | --- |
-| [Rattle 單元測試](xml/src/tests.rt) | 15 個案例，涵蓋 UTF-8 錯誤、首錯位置和實體邊界。遍歷 1,114,112 個 Unicode 碼位，並逐一測試十進位及十六進位參照。 |
+| [Rattle 單元測試](xml/src/tests.rt) | 21 個案例，涵蓋 UTF-8 錯誤、首錯位置、實體與標籤邊界。遍歷 1,114,112 個 Unicode 碼位，逐一測試名稱規則和十進位、十六進位參照。 |
 | [串流測試](tests/stream.py) | 所有 65,536 種位元組配對、8 KiB 和 16 KiB 邊界、讀取目錄與寫入 `/dev/full` 的失敗路徑。 |
 | [Nokogiri 互通測試](tests/nokogiri.rb) | 6 個範例和 XML 1.0 允許的全部 1,112,033 個字元值，分批嚴格解析並逐一比對文字。 |
-| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。8 項都必須在指定位置被拒絕。 |
+| [標籤互通測試](tests/tags.rb) | 用 Nokogiri Reader 讀取 8 份無屬性文件。在暫存 Rattle 測試中比對 40 個標籤的種類、名稱和順序，確認最後的剩餘資料為空。 |
+| [證明反向測試](tests/mutations.py) | 在暫存套件中分別改壞字元範圍、偏移量、轉義結果、參照進位、實體替換、轉義表、退出碼和左逆函式。另改壞名稱上限、首字元狀態、空白判定與兩種標籤的辨識。13 項都必須在指定位置被拒絕。 |
 
 ## 轉義規則
 
@@ -125,7 +150,7 @@ TextApp 使用原版 Action View 的文字助手，直接呼叫應用註冊的 R
 ## 後續工作
 
 1. 在 RattleRuby 處理 Action View 使用的 Ruby 語法，持續用完整應用追蹤進度。
-2. 以現有字元驗證和參照解碼為基礎，建立詞法分析和 DOM 的獨立規格，分別測試 XML 嚴格解析與 HTML 片段的錯誤復原。
+2. 擴充標籤掃描以處理屬性，加入文字、註解與 CDATA 的辨識，再建立標籤配對和 DOM 的規格。
 3. 使用 CRuby 與 Nokogiri 比對節點、序列化和 Rails 的清理結果。
 
 ## 授權
