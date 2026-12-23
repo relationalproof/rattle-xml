@@ -7,6 +7,8 @@ from Rattle.xml.specs use Attribute, AttrResult, DetailedScan, DetailedTag, Fiel
     OpenBody, OpenFinish, RawValue, ReadFields, Value, done, duplicate, malformed, more,
     detailed_branch, Content, ContentValue, ContentResult, content_parts, Document, Step, Stack, Next,
     advance, dispatch, eof, outside_space, rejected, tag_prefix
+from Rattle.xml.specs use Instruction, InstructionResult, InstructionBody, InstructionValue, pi_prefix
+from RattleGenerated.Prelude use drop, cond
 from Rattle.xml.types use ContentKind
 from Rattle.xml.crate.proofs.Names use name_unique, body_unique
 from std.Path use sym, ◌∙◌
@@ -80,6 +82,22 @@ content_value_unique _ (Some _) _ _ p q = grind
 
 pub content_unique : (xs : List ℕ) (r s : ContentResult) → Content xs r → Content xs s → r ≡ s
 content_unique xs r s p q = content_value_unique (content_parts xs).0 (content_parts xs).1 r s p q
+
+instruction_value_unique : (name : List ℕ) (raw : RawValue) (r s : InstructionResult) →
+  InstructionValue name raw r → InstructionValue name raw s → r ≡ s
+instruction_value_unique _ None _ _ p q = p ∙ sym q
+instruction_value_unique _ (Some _) _ _ p q = grind
+
+instruction_branch_unique : (pi : Bool) (xs : List ℕ) (r s : InstructionResult) →
+  cond pi (InstructionBody xs r) (r ≡ None) → cond pi (InstructionBody xs s) (s ≡ None) → r ≡ s
+instruction_branch_unique false _ _ _ p q = p ∙ sym q
+instruction_branch_unique true _ r s (a, x, first, p) (b, y, second, q) =
+  let same = name_unique first second in
+  instruction_value_unique b _ r s (rw (same.0, same.1) at p) q
+
+pub instruction_unique : (xs : List ℕ) (r s : InstructionResult) →
+  Instruction xs r → Instruction xs s → r ≡ s
+instruction_unique xs = instruction_branch_unique (pi_prefix xs) (drop 2 xs)
 
 dispatch_unique : (spaces tag : Bool) (xs : List ℕ) (stack : Stack) (seen : Bool) (r s : Next) →
   dispatch spaces tag xs stack seen r → dispatch spaces tag xs stack seen s → r ≡ s

@@ -516,3 +516,20 @@ fn malformed_preamble() {
         assert!(super::parse_dom(input).is_none());
     }
 }
+
+#[test]
+fn instruction_syntax() {
+    use super::split_instruction;
+    let Some((name, data, rest)) = split_instruction("<?茶 \t\r\n一\r\n二 &amp; <a/> ??><r/>".as_bytes()) else { panic!() };
+    assert!(name == "茶".as_bytes());
+    assert!(data.as_slice() == "一\n二 &amp; <a/> ?".as_bytes() && rest == b"<r/>");
+    let Some((target, empty, tail)) = split_instruction(b"<?xml-stylesheet?>tail") else { panic!() };
+    assert!(target == b"xml-stylesheet" && empty.len() == 0 && tail == b"tail");
+    let invalid: [&[u8]; 16] = [
+        b"<?xml?>", b"<?xmL?>", b"<?xMl?>", b"<?xML?>", b"<?Xml?>", b"<?XmL?>", b"<?XMl?>", b"<?XML?>",
+        b"<??>", b"<? a?>", b"<?1a?>", b"<?a:!?>", b"<?a \x00?>", b"<?a \xff?>", b"<?a ?", b"<a/>",
+    ];
+    for input in invalid {
+        assert!(split_instruction(input).is_none());
+    }
+}

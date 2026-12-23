@@ -596,6 +596,65 @@ pub fn split_content(input: &[u8]) -> Option<(ContentKind, Vec<u8>, &[u8])>
 }
 
 #[total]
+fn reserved_target(name: &[u8]) -> bool
+    ensures { result ≡ specs.reserved_target name.now }
+{
+    name == b"xml" || name == b"xmL" || name == b"xMl" || name == b"xML"
+        || name == b"Xml" || name == b"XmL" || name == b"XMl" || name == b"XML"
+}
+
+#[total]
+fn instruction_data<'a>(name: &[u8], rest: &'a [u8]) -> Option<(&'a [u8], &'a [u8])>
+    ensures {
+        (elim result [ None ↦ None | Some t ↦ Some (t.0.now, t.1.now) ])
+            ≡ specs.instruction_data name.now rest.now
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length rest.now ] }
+{
+    if name.len() == 0 || reserved_target(name) {
+        return None;
+    }
+    let data = skip_space(rest);
+    if data.len() == rest.len() && !data.starts_with(b"?>") {
+        return None;
+    }
+    let n = marker(data, b"?>")?;
+    Some((data.split_at(n).0, data.split_at(n + 2).1))
+}
+
+#[total]
+fn instruction_body(input: &[u8]) -> Option<(&[u8], Vec<u8>, &[u8])>
+    ensures {
+        specs.InstructionBody input.now
+            (elim result [ None ↦ None | Some t ↦ Some (t.0.now, t.1, t.2.now) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.2.now < length input.now ] }
+{
+    let (name, rest) = split_name(input);
+    let (raw, tail) = instruction_data(name, rest)?;
+    if invalid_offset(raw).is_some() {
+        return None;
+    }
+    Some((name, normalize(raw, false, false)?, tail))
+}
+
+/// Read one processing instruction at byte zero, returning its target,
+/// line-normalized data without leading space, and the untouched suffix.
+#[total]
+pub fn split_instruction(input: &[u8]) -> Option<(&[u8], Vec<u8>, &[u8])>
+    ensures {
+        specs.Instruction input.now
+            (elim result [ None ↦ None | Some t ↦ Some (t.0.now, t.1, t.2.now) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.2.now < length input.now ] }
+{
+    if !input.starts_with(b"<?") {
+        return None;
+    }
+    instruction_body(input.split_at(2).1)
+}
+
+#[total]
 fn update(stack: &mut Vec<Vec<u8>>, seen: bool, kind: TagKind, name: &[u8]) -> bool
     ensures {
         (cond result (Some stack.new) None) ≡ specs.update seen stack.old kind name.now

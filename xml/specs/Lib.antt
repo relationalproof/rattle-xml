@@ -377,6 +377,46 @@ ContentValue kind (Some t) r =
 abbrev pub Content : List ℕ → ContentResult → Type 0
 Content xs = ContentValue (content_parts xs).0 (content_parts xs).1
 
+-- [16] PI and [17] PITarget. No case variant of the exact name "xml"
+-- is an instruction. The longer "xml-stylesheet" remains a legal target.
+abbrev pub reserved_target : List ℕ → Bool
+reserved_target name =
+  list_eq eqb name [ 120, 109, 108 ] || list_eq eqb name [ 120, 109, 76 ] ||
+  list_eq eqb name [ 120, 77, 108 ] || list_eq eqb name [ 120, 77, 76 ] ||
+  list_eq eqb name [ 88, 109, 108 ] || list_eq eqb name [ 88, 109, 76 ] ||
+  list_eq eqb name [ 88, 77, 108 ] || list_eq eqb name [ 88, 77, 76 ]
+
+abbrev pub instruction_data : List ℕ → List ℕ → RawValue
+instruction_data name rest =
+  let body = skip_space rest in
+  cond (eqb (length name) 0 || reserved_target name ||
+        (eqb (length body) (length rest) && not (starts_with eqb body [ 63, 62 ]))) None
+    (elim (marker [ 63, 62 ] 0 body) [
+        None ↦ None
+      | Some n ↦ Some (take n body, drop (n + 2) body) ])
+
+abbrev pub InstructionResult : Type 0
+InstructionResult = Option (List ℕ × List ℕ × List ℕ)
+
+abbrev pub InstructionValue : List ℕ → RawValue → InstructionResult → Type 0
+InstructionValue _ None r = r ≡ None
+InstructionValue name (Some t) r =
+  (Valid t.0 × (r ≡ elim (normalize false false [] [] false t.0) [
+      None ↦ None
+    | Some value ↦ Some (name, value, t.1) ])) ⊎
+  ((¬ Valid t.0) × (r ≡ None))
+
+abbrev pub InstructionBody : List ℕ → InstructionResult → Type 0
+InstructionBody xs r =
+  (name : List ℕ) × (rest : List ℕ) × NameScan xs name rest ×
+    InstructionValue name (instruction_data name rest) r
+
+abbrev pub pi_prefix : List ℕ → Bool
+pi_prefix xs = starts_with eqb xs [ 60, 63 ]
+
+abbrev pub Instruction : List ℕ → InstructionResult → Type 0
+Instruction xs r = cond (pi_prefix xs) (InstructionBody (drop 2 xs) r) (r ≡ None)
+
 -- XML 1.0 [23], [24], [32] and [80]. Require literal pseudo-attribute
 -- values in order. Only version 1.0 and UTF-8 are implemented.
 abbrev pub decl_field : List ℕ → List ℕ → RawValue
