@@ -28,6 +28,10 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", "c <= 0xfffd", "c <= 0xfffe", "xml/src/lib.rt", "is_xml_char"),
+            ("xml/src/lib.rt", "else {\n            return Some(text.len() - rest.len());",
+             "else {\n            return Some(0);", "xml/proofs/Lib.antt", "reject _ _ _"),
+            ("xml/src/lib.rt", "Ok(escape_text(text))", 'Ok(escape_text(b""))', "xml/proofs/Lib.antt", "escape_text"),
             ("xml/src/lib.rt", 'b"&lt;"', 'b"&gt;"', "xml/src/lib.rt", "append_text_byte"),
             ("cli/src/main.rt", "Err(_) => 1", "Err(_) => 0", "cli/proofs/Lib.antt", "known.filter.result"),
             ("xml/proofs/Properties.antt", "38 ∷ drop 4", "38 ∷ drop 3", "xml/proofs/Properties.antt", "undo_byte"),
