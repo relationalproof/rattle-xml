@@ -21,7 +21,7 @@ end
 puts "PASS RattleRuby and CRuby/Nokogiri agree on #{expected.lines.grep(/^Nokogiri::XML::/).length} DOM nodes"
 
 rejected = run!(*compat, File.join(__dir__, "reject.rb"))
-unless rejected == "invalid\n" * 13 + "unsupported\n" * 4 + "option\n" * 2 + "type\nfrozen\n"
+unless rejected == "invalid\n" * 15 + "unsupported\n" * 4 + "option\n" * 2 + "type\nfrozen\n"
   abort "Unexpected rejection or freeze results\n#{rejected}"
 end
-puts "PASS invalid documents, unsupported operations, options, types and read-only nodes"
+puts "PASS rejected token offsets, unsupported operations, options, types and read-only nodes"

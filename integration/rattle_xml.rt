@@ -10,7 +10,10 @@ fn string<'a>(heap: &mut Heap<'a>, bytes: Vec<u8>) -> RubyResult<Value<'a>> {
 }
 
 pub fn parse<'a>(heap: &mut Heap<'a>, input: Value<'a>) -> RubyResult<Value<'a>> {
-    let Some(nodes) = xml::parse_dom(heap.raw(input)?) else { return Ok(Value::Nil); };
+    let nodes = match xml::try_parse_dom(heap.raw(input)?) {
+        Ok(nodes) => nodes,
+        Err(i) => return Ok(Value::Int(i64::try_from(i).map_err(|_| "XML offset too large")?)),
+    };
     let mut rows = Vec::new();
     for (kind, parent, payload, attrs) in nodes {
         let (tag, target) = match kind {

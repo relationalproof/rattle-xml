@@ -1,9 +1,10 @@
 require "rattle_xml"
 
-def invalid(xml)
+def invalid(xml, offset)
   Nokogiri.XML(xml)
   raise "accepted invalid or unsupported document"
-rescue Nokogiri::XML::SyntaxError
+rescue Nokogiri::XML::SyntaxError => error
+  raise error unless error.message == "invalid or unsupported XML at byte #{offset}"
   puts "invalid"
 end
 
@@ -14,19 +15,21 @@ rescue NotImplementedError
   puts "unsupported"
 end
 
-invalid("<?xml version='1.0' encoding='UTF-16'?><a/>")
-invalid("<!--c--><?xml version='1.0'?><a/>")
-invalid("<r><?XmL?></r>")
-invalid("<r/><?pi")
-invalid("")
-invalid("<a>")
-invalid("<a></b>")
-invalid("<a/><b/>")
-invalid("<a x='a' x='b'/>")
-invalid("<a>&custom;</a>")
-invalid("<!DOCTYPE a><a/>")
-invalid("<a/>tail")
-invalid("<a>\x00</a>")
+invalid("<?xml version='1.0' encoding='UTF-16'?><a/>", 0)
+invalid("<!--c--><?xml version='1.0'?><a/>", 8)
+invalid("<r><?XmL?></r>", 3)
+invalid("<r/><?pi", 4)
+invalid("<茶>水</冰>", 8)
+invalid("\uFEFF<?xml?>", 3)
+invalid("", 0)
+invalid("<a>", 3)
+invalid("<a></b>", 3)
+invalid("<a/><b/>", 4)
+invalid("<a x='a' x='b'/>", 0)
+invalid("<a>&custom;</a>", 3)
+invalid("<!DOCTYPE a><a/>", 0)
+invalid("<a/>tail", 4)
+invalid("<a>\x00</a>", 3)
 unsupported { Nokogiri.HTML("<b/>") }
 unsupported { Nokogiri::HTML4::Document.parse("<b/>") }
 unsupported { Nokogiri::XML::DocumentFragment.new("<b/>") }

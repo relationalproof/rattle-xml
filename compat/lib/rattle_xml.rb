@@ -12,7 +12,9 @@ module RattleXML
     raise TypeError, "expected XML string" unless input.is_a?(String)
     raise ArgumentError, "parser options are not supported" if block_given?
     rows = __rattle_xml_parse__(input)
-    raise Nokogiri::XML::SyntaxError, "invalid or unsupported XML" unless rows
+    if rows.is_a?(Integer)
+      raise Nokogiri::XML::SyntaxError, "invalid or unsupported XML at byte #{rows}"
+    end
 
     document = Nokogiri::XML::Document.new(BUILD, nil, "document", 9, nil, [])
     nodes = []
