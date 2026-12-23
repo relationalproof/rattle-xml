@@ -1,8 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Attributes ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use None, Some, [], length, ℕ, ◌≡◌, ◌++◌
-from Rattle.xml.specs use done, malformed, duplicate, more
+from RattleGenerated.Prelude use List, None, [], eqb, false, ℕ, ◌≡◌, ◌≢◌, ◌++◌, ◌∷◌
+from Rattle.xml.specs use Absent, Distinct, Fields, done, malformed, duplicate, more, has_key
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
 use Rattle.xml.crate.needs as needs
 
 pub read_fields-returns-then-before_end {𝓁} : needs.read_fields-returns-then-before_end-goal {𝓁}
@@ -22,6 +23,20 @@ read_fields-returns-then-has_key known =
     at known.split_attribute-key.ensures.value in
   known.scan.invariant.1 None (duplicate _ _ _ _ _ (grind) it (cc))
 
+-- Appending a fresh name preserves pairwise inequality.
+absent_snoc : (key : List ℕ) (xs : Fields) (k v : List ℕ) →
+  Absent key xs → k ≢ key → Absent key (xs ++ [ (k, v) ])
+absent_snoc _ [] _ _ _ diff = (diff, tt)
+absent_snoc key (pair ∷ xs) k v absent diff =
+  (absent.0, absent_snoc key xs k v absent.1 diff)
+
+distinct_snoc : (xs : Fields) (k v : List ℕ) →
+  Distinct xs → has_key k xs ≡ false → Distinct (xs ++ [ (k, v) ])
+distinct_snoc [] _ _ _ _ = (tt, tt)
+distinct_snoc (pair ∷ xs) k v unique fresh =
+  let diff : k ≢ pair.0 = λ eq. grind only (eq, fresh, list_eq_itself eqb k (λ x. grind)) in
+  (absent_snoc pair.0 xs k v unique.0 diff, distinct_snoc xs k v unique.1 (grind))
+
 pub read_fields-scan-preserved {𝓁} : needs.read_fields-scan-preserved-goal {𝓁}
 read_fields-scan-preserved known =
   let it = rw (known.in_ok-key.is, known.skip_space-next.ensures.value)
@@ -30,4 +45,6 @@ read_fields-scan-preserved known =
   let added = rw (known.append_bytes.ensures.value, known.new-owned.ensures.value)
     at known.push.ensures.value in
   (omega only (size, known.scan.invariant.0, known.skip_space-next.ensures.bound),
-    λ r run. known.scan.invariant.1 r (more _ _ _ _ _ r (grind) it (cc) (rw added at run)))
+    λ r run. known.scan.invariant.1 r (more _ _ _ _ _ r (grind) it (cc) (rw added at run)),
+    rw added (distinct_snoc known.scan.fields known.in_ok-key.field-0.0.now
+      known.in_ok-key.field-0.1 known.scan.invariant.2 (cc)))

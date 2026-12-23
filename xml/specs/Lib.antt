@@ -293,3 +293,12 @@ DetailedScan (a ∷ b ∷ rest) r =
       ((end_tag : TagResult) × TagBody true rest end_tag × (r ≡ with_fields [] end_tag))
       (OpenBody (b ∷ rest) r))
     (r ≡ None)
+
+-- Pairwise inequality stated independently of the executable search.
+abbrev pub Absent : List ℕ → Fields → Type 0
+Absent _ [] = ⊤
+Absent k (pair ∷ rest) = (pair.0 ≢ k) × Absent k rest
+
+abbrev pub Distinct : Fields → Type 0
+Distinct [] = ⊤
+Distinct (pair ∷ rest) = Absent pair.0 rest × Distinct rest

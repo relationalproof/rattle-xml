@@ -73,6 +73,7 @@ has_key = record {
 abbrev pub read_fields {𝓁} : read_fields-given {𝓁, _}
 read_fields = record {
   scan = λ now. (length now.rest.now ≤ length now.input.now) ×
-    ((r : specs.FieldsResult) → specs.ReadFields now.rest.now now.fields r → specs.ReadFields now.input.now [] r);
+    ((r : specs.FieldsResult) → specs.ReadFields now.rest.now now.fields r → specs.ReadFields now.input.now [] r) ×
+    specs.Distinct now.fields;
   scan-measure = λ now. length now.rest;
 }
