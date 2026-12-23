@@ -8,7 +8,7 @@ RattleXML 是以 Rattle 寫成的 XML 工具庫，使用 AnTT 描述與驗證核
 
 ## 在本機執行
 
-將 `rattle-xml` 與 [Rattle](https://github.com/RattleNative/rattle) 放在同一層，先依照 Rattle 的[建置說明](https://github.com/RattleNative/rattle/blob/main/rattle/README.md#building-from-source)準備好 `../rattle/rattle/build/rattle`。本專案用 x86-64 Linux、Bazel 9.3.1 和 Python 3 測試。可重現的 Rattle 原始碼版本為 [e3dac16cc](https://github.com/RattleNative/rattle/tree/e3dac16ccf1e5d5c568347de5b41387f3382b0d9)。編譯器與這份原始碼的 Linux 模型必須一致。
+將 `rattle-xml` 與 [Rattle](https://github.com/RattleNative/rattle) 放在同一層，先依照 Rattle 的[建置說明](https://github.com/RattleNative/rattle/blob/main/rattle/README.md#building-from-source)準備好 `../rattle/rattle/build/rattle`。本專案用 x86-64 Linux、Bazel 9.3.1 和 Python 3 測試。可重現的 Rattle 原始碼版本為 [7c0765227](https://github.com/RattleNative/rattle/tree/7c0765227a32f948c446ee9b950e872c74937faf)。編譯器與這份原始碼的 Linux 模型必須一致。
 
 ```sh
 ./check.sh
@@ -25,7 +25,7 @@ ruby tests/nokogiri.rb
 
 若使用與 RattleRuby 相同的 mise 環境，可執行 `mise exec ruby@3.4.13 -- ruby tests/nokogiri.rb`。
 
-GitHub Actions 會在 x86-64 Linux 上取出同一份 Rattle 原始碼，下載並核對預先固定的 Linux 編譯器發行檔，再執行 `./verify.sh`。該腳本會檢查證明、比對 `escape_text` 與 `.verdict`，並跑 Nokogiri 互通測試與突變測試。若 Linux 發行檔尚未公布或校驗失敗，工作流程會直接失敗，不會改為略過證明。
+GitHub Actions 會在 x86-64 Linux 上取出同一份 Rattle 原始碼，下載並核對 [v0.4.0-preview](https://github.com/RattleNative/rattle/releases/tag/v0.4.0-preview) 的 Linux 編譯器發行檔，再執行 `./verify.sh`。該腳本會檢查證明、比對 `escape_text` 與 `.verdict`，並跑 Nokogiri 互通測試與突變測試。若發行檔缺失或校驗失敗，工作流程會直接失敗，不會改為略過證明。該預編譯器需要 x86-64-v3（AVX2）。
 
 ## 函式庫介面
 
@@ -187,7 +187,7 @@ assert!(hits.len() == 1 && hits[0] == 1);
 
 ## 在 RattleRuby 讀取 XML
 
-這是選用功能。需要同層 Rattle 專案中的 `rattle/examples/rattleruby` 原始碼，前述公開版本 `e3dac16cc` 尚未包含它。[建置腳本](build-rattleruby.py)在暫存副本加入 [VM 介面](integration/rattle_xml.rt)，將 `//xml` 直接連結到 `build/rattleruby-xml`。原本的 RattleRuby 原始碼和執行檔不會改動。
+這是選用功能。需要同層 Rattle 專案中的 `rattle/examples/rattleruby` 原始碼，前述公開版本 `7c0765227` 尚未包含它。[建置腳本](build-rattleruby.py)在暫存副本加入 [VM 介面](integration/rattle_xml.rt)，將 `//xml` 直接連結到 `build/rattleruby-xml`。原本的 RattleRuby 原始碼和執行檔不會改動。
 
 ```sh
 # 只建置可執行檔時用 ./build-rattleruby.py
@@ -240,7 +240,7 @@ puts doc.at_xpath("//tea[@id='2']").text                     # 綠茶
 mise exec ruby@3.4.13 -- ./verify.sh
 ```
 
-[驗證腳本](verify.sh)執行 Rattle 的證明檢查與單元測試，並逐位元組比對測試使用的 CLI 和 Rattle 產生的 `.verdict`。下列性質適用於任意輸入位元組串，證明以 Rattle [信任模型](https://github.com/RattleNative/rattle/blob/e3dac16ccf1e5d5c568347de5b41387f3382b0d9/rattle/docs/THREAT_MODEL.md)為前提。
+[驗證腳本](verify.sh)執行 Rattle 的證明檢查與單元測試，並逐位元組比對測試使用的 CLI 和 Rattle 產生的 `.verdict`。下列性質適用於任意輸入位元組串，證明以 Rattle [信任模型](https://github.com/RattleNative/rattle/blob/7c0765227a32f948c446ee9b950e872c74937faf/rattle/docs/THREAT_MODEL.md)為前提。
 
 | 範圍 | 已證明的性質 |
 | --- | --- |

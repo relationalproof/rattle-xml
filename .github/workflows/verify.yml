@@ -14,17 +14,14 @@ concurrency:
 
 env:
   RATTLE_REPO: https://github.com/RattleNative/rattle.git
-  RATTLE_COMMIT: e3dac16ccf1e5d5c568347de5b41387f3382b0d9
+  RATTLE_COMMIT: 7c0765227a32f948c446ee9b950e872c74937faf
   BAZELISK_VERSION: "1.25.0"
   RUBY_VERSION: "3.4.13"
   NOKOGIRI_VERSION: "1.19.7"
-  # PLACEHOLDER: set both values once RattleNative/rattle publishes an x86-64
-  # Linux tarball built from RATTLE_COMMIT (or a tag that carries that commit).
-  # Leave either value empty to fail this job. Do not bootstrap the compiler
-  # here, and do not skip ./verify.sh when the asset is missing.
-  # Expected asset name once published: rattle-linux-x86_64.tar.gz
-  RATTLE_LINUX_RELEASE_URL: ""
-  RATTLE_LINUX_SHA256: ""
+  # v0.4.0-preview Linux x86-64 static-pie tarball, built from RATTLE_COMMIT.
+  # Requires x86-64-v3 (AVX2). Empty URL or checksum still fails the job.
+  RATTLE_LINUX_RELEASE_URL: https://github.com/RattleNative/rattle/releases/download/v0.4.0-preview/rattle-v0.4.0-preview-x86_64-linux.tar.gz
+  RATTLE_LINUX_SHA256: ddb70fd5c1d20780d34ade3c81fa843bde35a572203848eacbf9b5c53e573116
 
 jobs:
   verify:
@@ -63,11 +60,9 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${RATTLE_LINUX_RELEASE_URL}" || -z "${RATTLE_LINUX_SHA256}" ]]; then
-            echo "::error::RattleNative/rattle has no pinned x86-64 Linux release asset for ${RATTLE_COMMIT}."
-            echo "Published previews currently ship rattle-macos-aarch64.tar.gz and rattle-windows-x86_64.zip only."
-            echo "Set RATTLE_LINUX_RELEASE_URL and RATTLE_LINUX_SHA256 in .github/workflows/verify.yml"
-            echo "after the Linux tarball is published. This job will not bootstrap the compiler"
-            echo "and will not skip the proof/verdict check."
+            echo "::error::RattleNative/rattle Linux release URL or SHA256 pin is empty for ${RATTLE_COMMIT}."
+            echo "Set RATTLE_LINUX_RELEASE_URL and RATTLE_LINUX_SHA256 in .github/workflows/verify.yml."
+            echo "This job will not bootstrap the compiler and will not skip the proof/verdict check."
             exit 1
           fi
           curl -fsSL -o /tmp/rattle-linux-x86_64.tar.gz "$RATTLE_LINUX_RELEASE_URL"
