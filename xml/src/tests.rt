@@ -576,3 +576,22 @@ fn query_positions_follow_document_order() {
     let ids = super::positions(&[true, false, true, true, false]);
     assert!(ids.len() == 3 && ids[0] == 0 && ids[1] == 2 && ids[2] == 3);
 }
+
+#[test]
+fn class_words_and_attribute_comparisons() {
+    use super::{AttrOp, contains_word, matches_field};
+    assert!(contains_word(b"a red blue", b"red"));
+    assert!(contains_word(b"a\tred\r\nblue", b"blue"));
+    assert!(!contains_word(b"redder infrared", b"red"));
+    assert!(!contains_word(b"a red blue", b"red blue"));
+    assert!(!contains_word(b"  ", b""));
+    let Some(rows) = super::parse_dom(b"<r id='' class='red&#9;green' title='a&amp;b'/>") else { panic!() };
+    assert!(rows.len() == 1);
+    let attrs = &rows[0].3;
+    assert!(matches_field(attrs, b"id", AttrOp::Present, b""));
+    assert!(matches_field(attrs, b"id", AttrOp::Equal, b""));
+    assert!(!matches_field(attrs, b"key", AttrOp::Equal, b""));
+    assert!(matches_field(attrs, b"class", AttrOp::Word, b"green"));
+    assert!(!matches_field(attrs, b"class", AttrOp::Equal, b"green"));
+    assert!(matches_field(attrs, b"title", AttrOp::Equal, b"a&b"));
+}

@@ -953,5 +953,96 @@ fn positions(mask: &[bool]) -> Vec<usize>
     out
 }
 
+#[derive(Clone, Copy)]
+pub enum AttrOp {
+    Present,
+    Equal,
+    Word,
+}
+
+/// Attribute name, comparison, operand. Present ignores the operand.
+pub type Filters = Vec<(Vec<u8>, AttrOp, Vec<u8>)>;
+
+#[total]
+fn query_space(b: u8) -> bool
+    ensures { result ≡ specs.query_space b }
+{
+    b == 32 || b == 9 || b == 10 || b == 13
+}
+
+#[total]
+fn single_word(word: &[u8]) -> bool
+    ensures { result ≡ specs.no_space word.now }
+{
+    for &byte in word {
+        if query_space(byte) {
+            return false;
+        }
+    }
+    true
+}
+
+#[total]
+fn word_end(rest: &[u8]) -> bool
+    ensures { result ≡ specs.word_end rest.now }
+{
+    let Some((&next, _)) = rest.split_first() else { return true };
+    query_space(next)
+}
+
+#[total]
+fn contains_word(input: &[u8], word: &[u8]) -> bool
+    ensures { result ≡ specs.contains_word word.now input.now }
+{
+    if word.len() == 0 || !single_word(word) {
+        return false;
+    }
+    let mut rest = input;
+    let mut boundary = true;
+    while rest.len() > 0 {
+        if boundary && rest.starts_with(word) && word_end(rest.split_at(word.len()).1) {
+            return true;
+        }
+        boundary = query_space(rest[0]);
+        rest = rest.split_at(1).1;
+    }
+    false
+}
+
+#[total]
+fn compare_value(actual: &[u8], op: AttrOp, expected: &[u8]) -> bool
+    ensures { result ≡ specs.compare_value actual.now op expected.now }
+{
+    match op {
+        AttrOp::Present => true,
+        AttrOp::Equal => actual == expected,
+        AttrOp::Word => contains_word(actual, expected),
+    }
+}
+
+#[total]
+fn matches_field(fields: &Attributes, key: &[u8], op: AttrOp, expected: &[u8]) -> bool
+    ensures { result ≡ specs.matches_field key.now op expected.now fields.now }
+{
+    for pair in fields.as_slice() {
+        if pair.0.as_slice() == key && compare_value(pair.1.as_slice(), op, expected) {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn matches_filters(fields: &Attributes, filters: &Filters) -> bool
+    ensures { result ≡ specs.matches_filters fields.now filters.now }
+{
+    for test in filters.as_slice() {
+        if !matches_field(fields, test.0.as_slice(), test.1, test.2.as_slice()) {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests;

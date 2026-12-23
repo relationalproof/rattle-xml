@@ -1,5 +1,6 @@
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
+from Rattle.xml.types use AttrOp, Present, Equal, Word
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
@@ -613,3 +614,42 @@ DocumentCheck input (Some i) = Fault input i
 abbrev pub positions : ℕ → List Bool → List ℕ
 positions _ [] = []
 positions i (hit ∷ rest) = cond hit [ i ] [] ++ positions (i + 1) rest
+
+-- Class selectors use whole words separated by XML whitespace.
+abbrev pub query_space : ℕ → Bool
+query_space b = eqb b 32 || eqb b 9 || eqb b 10 || eqb b 13
+
+abbrev pub no_space : List ℕ → Bool
+no_space [] = true
+no_space (b ∷ rest) = not (query_space b) && no_space rest
+
+abbrev pub word_end : List ℕ → Bool
+word_end [] = true
+word_end (b ∷ _) = query_space b
+
+abbrev pub find_word : List ℕ → Bool → List ℕ → Bool
+find_word _ _ [] = false
+find_word word boundary (b ∷ rest) =
+  (boundary && starts_with eqb (b ∷ rest) word && word_end (drop (length word) (b ∷ rest))) ||
+  find_word word (query_space b) rest
+
+abbrev pub contains_word : List ℕ → List ℕ → Bool
+contains_word word xs = not (eqb (length word) 0) && no_space word && find_word word true xs
+
+abbrev pub compare_value : List ℕ → AttrOp → List ℕ → Bool
+compare_value _ Present _ = true
+compare_value actual Equal expected = list_eq eqb actual expected
+compare_value actual Word expected = contains_word expected actual
+
+abbrev pub matches_field : List ℕ → AttrOp → List ℕ → Fields → Bool
+matches_field _ _ _ [] = false
+matches_field key op expected (pair ∷ rest) =
+  (list_eq eqb pair.0 key && compare_value pair.1 op expected) || matches_field key op expected rest
+
+abbrev pub Filters : Type 0
+Filters = List (List ℕ × AttrOp × List ℕ)
+
+abbrev pub matches_filters : Fields → Filters → Bool
+matches_filters _ [] = true
+matches_filters fields (test ∷ rest) =
+  matches_field test.0 test.1 test.2 fields && matches_filters fields rest

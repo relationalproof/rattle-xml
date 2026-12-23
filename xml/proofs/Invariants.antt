@@ -3,6 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, ℕ, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
+from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 use Rattle.xml.specs as specs
 
@@ -103,4 +104,28 @@ abbrev pub positions {𝓁} : positions-given {𝓁, _}
 positions = record {
   loop-hit = λ now. (now.i + length now.hit-iterator ≡ length now.mask.now) ×
     (now.out ++ specs.positions now.i now.hit-iterator ≡ specs.positions 0 now.mask.now);
+}
+
+abbrev pub single_word {𝓁} : single_word-given {𝓁, _}
+single_word = record {
+  loop-byte = λ now. specs.no_space now.byte-iterator ≡ specs.no_space now.word.now;
+}
+
+abbrev pub contains_word {𝓁} : contains_word-given {𝓁, _}
+contains_word = record {
+  loop-rest = λ now. specs.find_word now.word.now now.boundary now.rest.now ≡
+    specs.contains_word now.word.now now.input.now;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub matches_field {𝓁} : matches_field-given {𝓁, _}
+matches_field = record {
+  loop-pair = λ now. specs.matches_field now.key.now now.op now.expected.now now.pair-iterator ≡
+    specs.matches_field now.key.now now.op now.expected.now now.fields.now;
+}
+
+abbrev pub matches_filters {𝓁} : matches_filters-given {𝓁, _}
+matches_filters = record {
+  loop-test = λ now. specs.matches_filters now.fields.now now.test-iterator ≡
+    specs.matches_filters now.fields.now now.filters.now;
 }
