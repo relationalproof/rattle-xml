@@ -15,6 +15,7 @@ use Rattle.xml.crate.needs as needs
 
 mod Properties
 pub mod Names
+pub mod Attributes
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 

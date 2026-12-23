@@ -273,3 +273,14 @@ fn rejected_attribute_prefixes() {
     assert!(super::split_attribute(b"a='&external;'").is_none());
     assert!(super::split_attribute(b"a='&#xD800;'").is_none());
 }
+
+#[test]
+fn separated_fields() {
+    let Some((fields, rest)) = super::read_fields(" a='1'\t茶=\"2\" a1='' \r\n/>".as_bytes()) else { panic!() };
+    assert!(rest == b"/>" && fields.len() == 3);
+    assert!(fields[0].0.as_slice() == b"a" && fields[0].1.as_slice() == b"1");
+    assert!(fields[1].0.as_slice() == "茶".as_bytes() && fields[1].1.as_slice() == b"2");
+    assert!(fields[2].0.as_slice() == b"a1" && fields[2].1.len() == 0);
+    assert!(super::read_fields(b" a='a' b='' a='b'>").is_none());
+    assert!(super::read_fields(b" a='a' b>").is_none());
+}

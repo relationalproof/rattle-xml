@@ -234,3 +234,34 @@ abbrev pub Attribute : List ℕ → AttrResult → Type 0
 Attribute input r =
   (name : List ℕ) × (rest : List ℕ) × NameScan input name rest ×
     Value name (cond (eqb (length name) 0) None (assignment (skip_space rest))) r
+
+abbrev pub Fields : Type 0
+Fields = List (List ℕ × List ℕ)
+
+abbrev pub has_key : List ℕ → Fields → Bool
+has_key key [] = false
+has_key key (kv ∷ kvs) = list_eq eqb kv.0 key || has_key key kvs
+
+-- A new attribute requires a nonempty separator. Trailing space is
+-- consumed before returning control to the tag delimiter parser.
+abbrev pub before_end : List ℕ → Bool
+before_end [] = true
+before_end (b ∷ _) = eqb b 47 || eqb b 62
+
+abbrev pub finished : List ℕ → Bool
+finished xs = eqb (length xs) (length (skip_space xs)) || before_end (skip_space xs)
+
+abbrev pub FieldsResult : Type 0
+FieldsResult = Option (Fields × List ℕ)
+
+pub data ReadFields : List ℕ → Fields → FieldsResult → Type 0 where
+  done : (xs : List ℕ) (seen : Fields) → finished xs ≡ true →
+    ReadFields xs seen (Some (seen, skip_space xs))
+  malformed : (xs : List ℕ) (seen : Fields) → finished xs ≡ false →
+    Attribute (skip_space xs) None → ReadFields xs seen None
+  duplicate : (xs : List ℕ) (seen : Fields) (k v rest : List ℕ) → finished xs ≡ false →
+    Attribute (skip_space xs) (Some (k, v, rest)) → has_key k seen ≡ true →
+    ReadFields xs seen None
+  more : (xs : List ℕ) (seen : Fields) (k v rest : List ℕ) (r : FieldsResult) → finished xs ≡ false →
+    Attribute (skip_space xs) (Some (k, v, rest)) → has_key k seen ≡ false →
+    ReadFields rest (seen ++ [ (k, v) ]) r → ReadFields xs seen r

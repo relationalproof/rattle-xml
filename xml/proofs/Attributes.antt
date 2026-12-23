@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Attributes ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use None, Some, [], length, ℕ, ◌≡◌, ◌++◌
+from Rattle.xml.specs use done, malformed, duplicate, more
+use Rattle.xml.crate.needs as needs
+
+pub read_fields-returns-then-before_end {𝓁} : needs.read_fields-returns-then-before_end-goal {𝓁}
+read_fields-returns-then-before_end known =
+  rw known.skip_space-next.ensures.value
+    (known.scan.invariant.1 _ (done _ _ (grind)))
+
+pub read_fields-returns-in_err-key {𝓁} : needs.read_fields-returns-in_err-key-goal {𝓁}
+read_fields-returns-in_err-key known =
+  let bad = rw (known.in_err-key.is, known.skip_space-next.ensures.value)
+    at known.split_attribute-key.ensures.value in
+  known.scan.invariant.1 None (malformed _ _ (grind) bad)
+
+pub read_fields-returns-then-has_key {𝓁} : needs.read_fields-returns-then-has_key-goal {𝓁}
+read_fields-returns-then-has_key known =
+  let it = rw (known.in_ok-key.is, known.skip_space-next.ensures.value)
+    at known.split_attribute-key.ensures.value in
+  known.scan.invariant.1 None (duplicate _ _ _ _ _ (grind) it (cc))
+
+pub read_fields-scan-preserved {𝓁} : needs.read_fields-scan-preserved-goal {𝓁}
+read_fields-scan-preserved known =
+  let it = rw (known.in_ok-key.is, known.skip_space-next.ensures.value)
+    at known.split_attribute-key.ensures.value in
+  let size = rw known.in_ok-key.is at known.split_attribute-key.ensures.progress in
+  let added = rw (known.append_bytes.ensures.value, known.new-owned.ensures.value)
+    at known.push.ensures.value in
+  (omega only (size, known.scan.invariant.0, known.skip_space-next.ensures.bound),
+    λ r run. known.scan.invariant.1 r (more _ _ _ _ _ r (grind) it (cc) (rw added at run)))

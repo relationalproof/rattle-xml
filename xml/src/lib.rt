@@ -401,5 +401,54 @@ pub fn split_attribute(input: &[u8]) -> Option<(&[u8], Vec<u8>, &[u8])>
     Some((name, normalize(raw)?, tail))
 }
 
+/// Attribute names and normalized values in source order.
+pub type Attributes = Vec<(Vec<u8>, Vec<u8>)>;
+
+#[total]
+fn has_key(fields: &[(Vec<u8>, Vec<u8>)], key: &[u8]) -> bool
+    ensures { result ≡ specs.has_key key.now fields.now }
+{
+    for entry in fields {
+        if entry.0.as_slice() == key {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn before_end(rest: &[u8]) -> bool
+    ensures { result ≡ specs.before_end rest.now }
+{
+    let Some((&b, _)) = rest.split_first() else { return true };
+    b == b'/' || b == b'>'
+}
+
+#[total]
+fn read_fields(input: &[u8]) -> Option<(Attributes, &[u8])>
+    ensures {
+        specs.ReadFields input.now []
+            (elim result [ None ↦ None | Some t ↦ Some (t.0, t.1.now) ])
+    }
+    ensures bound { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now ≤ length input.now ] }
+{
+    let mut fields = Vec::new();
+    let mut rest = input;
+    'scan: loop {
+        let next = skip_space(rest);
+        if rest.len() == next.len() || before_end(next) {
+            return Some((fields, next));
+        }
+        let (key, value, tail) = split_attribute(next)?;
+        if has_key(&fields, key) {
+            return None;
+        }
+        let mut owned = Vec::new();
+        append_bytes(&mut owned, key);
+        fields.push((owned, value));
+        rest = tail;
+    }
+}
+
 #[cfg(test)]
 mod tests;
