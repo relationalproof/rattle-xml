@@ -52,3 +52,21 @@ pub fn is_xml_char(c: u32) -> bool
         || (0xe000 <= c && c <= 0xfffd)
         || (0x10000 <= c && c <= 0x10ffff)
 }
+
+/// None for valid XML 1.0 text, otherwise the byte offset of the first bad sequence.
+#[total]
+pub fn invalid_offset(text: &[u8]) -> Option<usize>
+    ensures { specs.Checked text.now result }
+{
+    let mut rest = text;
+    while rest.len() > 0 {
+        let Ok(c) = std::str::first_char(rest) else {
+            return Some(text.len() - rest.len());
+        };
+        if !is_xml_char(c as u32) {
+            return Some(text.len() - rest.len());
+        }
+        rest = rest.split_at(c.len_utf8()).1;
+    }
+    None
+}

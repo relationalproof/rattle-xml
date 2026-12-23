@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use ◌++◌, ◌≡◌
-from Rattle.xml.crate.given use append_bytes-given, escape_text-given
+from RattleGenerated.Prelude use List, length, ℕ, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given
 use Rattle.xml.specs as specs
 
 abbrev pub append_bytes {𝓁} : append_bytes-given {𝓁, _}
@@ -13,4 +13,15 @@ append_bytes = record {
 abbrev pub escape_text {𝓁} : escape_text-given {𝓁, _}
 escape_text = record {
   loop-byte = λ now. now.out ++ specs.escape_text now.byte-iterator ≡ specs.escape_text now.text.now;
+}
+
+abbrev pub Scanned : List ℕ → List ℕ → Type 0
+Scanned text rest =
+  (front : List ℕ) × specs.Valid front × (text ≡ front ++ rest)
+    × (specs.Valid text → specs.Valid rest) × (length rest ≤ length text)
+
+abbrev pub invalid_offset {𝓁} : invalid_offset-given {𝓁, _}
+invalid_offset = record {
+  loop-rest = λ now. Scanned now.text.now now.rest.now;
+  loop-rest-measure = λ now. length now.rest;
 }

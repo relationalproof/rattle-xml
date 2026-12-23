@@ -1,3 +1,5 @@
+from Rattle.core.specs.Text.Utf8 use IsFirst, encode_all
+from RattleGenerated.Prelude use None, Option, Some, true, ◌≢◌, ⊤
 from RattleGenerated.Prelude use Bool, leb, ◌&&◌, ◌||◌
 from RattleGenerated.Prelude use length, refl, ◌*◌, ◌≤◌, ◌≡◌
 from std.List use append_assoc
@@ -42,3 +44,23 @@ xml_char c =
   (leb 0x20 c && leb c 0xd7ff) ||
   (leb 0xe000 c && leb c 0xfffd) ||
   (leb 0x10000 c && leb c 0x10ffff)
+
+abbrev pub Allowed : List ℕ → Type 0
+Allowed [] = ⊤
+Allowed (c ∷ cs) = (xml_char c ≡ true) × Allowed cs
+
+abbrev pub Valid : List ℕ → Type 0
+Valid bytes = (cs : List ℕ) × Allowed cs × (bytes ≡ encode_all cs)
+
+abbrev pub Starts : List ℕ → Type 0
+Starts bytes = (c : ℕ) × (rest : List ℕ) × IsFirst bytes c rest × (xml_char c ≡ true)
+
+-- The offset counts bytes, including the entire valid prefix.
+abbrev pub InvalidAt : List ℕ → ℕ → Type 0
+InvalidAt bytes offset =
+  (front : List ℕ) × (back : List ℕ) × (bytes ≡ front ++ back) × (length front ≡ offset)
+  × Valid front × (back ≢ []) × (¬ Starts back) × (¬ Valid bytes)
+
+abbrev pub Checked : List ℕ → Option ℕ → Type 0
+Checked bytes None = Valid bytes
+Checked bytes (Some i) = InvalidAt bytes i

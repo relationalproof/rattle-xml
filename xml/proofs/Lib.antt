@@ -4,6 +4,74 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc
 
+from Rattle.xml.crate.invariants use Scanned
+from Rattle.xml.specs use Allowed, Valid, InvalidAt, Starts, xml_char
+from Rattle.core.specs.Text.Utf8 use encode_all, encode, IsFirst, IsScalar
+from Rattle.core.specs.Lemmas.Text.Utf8 use first_once
+from native.List use length-append
+from RattleGenerated.Prelude use List, [], length, refl, true, false, ℕ, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌
+from std.Path use ap, sym, subst, ◌∙◌
+use Rattle.xml.crate.needs as needs
+
 mod Properties
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+scalar : (c : ℕ) → xml_char c ≡ true → IsScalar c
+scalar c ok = grind
+
+starts : {xs : List ℕ} → 0 < length xs → Valid xs → Starts xs
+starts nonempty ([], _, empty) = absurd (grind only (empty, nonempty))
+starts _ (c ∷ cs, allowed, same) =
+  (c, encode_all cs, (scalar c allowed.0, same), allowed.0)
+
+tail_valid : {xs : List ℕ} (c : ℕ) (rest : List ℕ) →
+  IsFirst xs c rest → Valid xs → Valid rest
+tail_valid c rest it ([], _, empty) = absurd (grind only (empty, it.1))
+tail_valid c rest it (d ∷ ds, allowed, same) =
+  (ds, allowed.1, (first_once c d rest (encode_all ds) it (scalar d allowed.0, same)).1)
+
+snoc : (xs : List ℕ) (c : ℕ) → Allowed xs → xml_char c ≡ true →
+  (Allowed (xs ++ [ c ])) × (encode_all (xs ++ [ c ]) ≡ encode_all xs ++ encode c)
+snoc [] c _ ok = ((ok, tt), append-nil (encode c))
+snoc (x ∷ xs) c good ok =
+  let more = snoc xs c good.1 ok in
+  ((good.0, more.0), grind (more.1, append_assoc))
+
+advance : {text xs : List ℕ} (c : ℕ) (rest : List ℕ) →
+  Scanned text xs → IsFirst xs c rest → xml_char c ≡ true → Scanned text rest
+advance {text} {xs} c rest (front, (cs, valid, same), eq, suffix, bound) first ok =
+  let more = snoc cs c valid ok in
+  let fits = ap length first.1 ∙ length-append (encode c) rest in
+  (front ++ encode c, (cs ++ [ c ], more.0, grind (same, more.1)),
+    eq ∙ ap (front ++◌) first.1 ∙ sym (append_assoc front (encode c) rest),
+    λ good. tail_valid c rest first (suffix good), omega only (fits, bound))
+
+reject : (text xs : List ℕ) (offset : ℕ) →
+  Scanned text xs → 0 < length xs → offset ≡ length text - length xs →
+  ¬ Starts xs → InvalidAt text offset
+reject text xs offset (front, good, eq, suffix, _) nonempty at_start bad =
+  let size = ap length eq ∙ length-append front xs in
+  (front, xs, eq, omega, good, λ empty. absurd (grind only (empty, nonempty)),
+    bad, λ valid. bad (starts nonempty (suffix valid)))
+
+pub invalid_offset-returns-else-decode {𝓁} : needs.invalid_offset-returns-else-decode-goal {𝓁}
+invalid_offset-returns-else-decode known =
+  let invalid = rw known.in-Err.is at known.decode-c.ensures.value in
+  reject _ _ _ known.loop-rest.invariant (grind) (grind)
+    λ (c, rest, first, _). invalid.0 c rest first
+
+pub invalid_offset-returns-then-not-is_xml_char {𝓁} : needs.invalid_offset-returns-then-not-is_xml_char-goal {𝓁}
+invalid_offset-returns-then-not-is_xml_char known =
+  let first = rw known.in-Ok.is at known.decode-c.ensures.value in
+  reject _ _ _ known.loop-rest.invariant (grind) (grind)
+    λ (d, rest, other, ok).
+      let same = (first_once _ d _ rest first other).0 in
+      cc only (same, ok, known.is_xml_char.ensures.value, known.if-not-is_xml_char.is)
+
+pub invalid_offset-loop-rest-preserved {𝓁} : needs.invalid_offset-loop-rest-preserved-goal {𝓁}
+invalid_offset-loop-rest-preserved known =
+  let first = rw known.in-Ok.is at known.decode-c.ensures.value in
+  advance known.in-Ok.field-0 known.split_at-rest.result.1.now known.loop-rest.invariant
+    (first.0, grind only (first.1, known.split_at-rest.ensures.rest, known.len_utf8.ensures.value))
+    (cc only (known.is_xml_char.ensures.value, known.if-not-is_xml_char.is))

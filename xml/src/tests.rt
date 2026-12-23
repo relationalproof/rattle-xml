@@ -34,3 +34,28 @@ fn xml_char_ranges() {
         assert!(!super::is_xml_char(c));
     }
 }
+
+#[test]
+fn valid_text() {
+    assert!(super::invalid_offset(b"").is_none());
+    assert!(super::invalid_offset("中文🌱\n\r\t<&".as_bytes()).is_none());
+    assert!(super::invalid_offset(&[0xf4, 0x8f, 0xbf, 0xbf]).is_none());
+}
+
+#[test]
+fn forbidden_xml_offsets() {
+    assert!(super::invalid_offset(b"\x00") == Some(0));
+    assert!(super::invalid_offset("中文🌱\x0b".as_bytes()) == Some(10));
+    assert!(super::invalid_offset(&[65, 0xef, 0xbf, 0xbe, 0]) == Some(1));
+    assert!(super::invalid_offset(&[0xef, 0xbf, 0xbf]) == Some(0));
+}
+
+#[test]
+fn malformed_utf8_offsets() {
+    assert!(super::invalid_offset(&[65, 0xc0, 0x80]) == Some(1));
+    assert!(super::invalid_offset(&[0xc3, 0xa9, 0xf0, 0x9f]) == Some(2));
+    assert!(super::invalid_offset(&[0xed, 0xa0, 0x80]) == Some(0));
+    assert!(super::invalid_offset(&[0xf4, 0x90, 0x80, 0x80]) == Some(0));
+    assert!(super::invalid_offset(&[0x80]) == Some(0));
+    assert!(super::invalid_offset(&[65, 0xe2, 65, 0xa0]) == Some(1));
+}
