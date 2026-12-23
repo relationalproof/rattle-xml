@@ -28,6 +28,16 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", "out.push(b'\\n');", "out.push(b'\\r');", "xml/src/lib.rt", "normalize"),
+            ("xml/src/lib.rt", 'marker(raw, b"]]>")', 'marker(raw, b"]]<")', "xml/src/lib.rt", "text_run"),
+            ("xml/src/lib.rt", 'rest.starts_with(b">")', 'rest.starts_with(b"<")', "xml/src/lib.rt", "section"),
+            ("xml/src/lib.rt", "matches!(kind, ContentKind::Text)", "matches!(kind, ContentKind::CData)",
+             "xml/src/lib.rt", "split_content"),
+            ("xml/src/lib.rt", "key.as_slice() == name", "key.as_slice() != name", "xml/src/lib.rt", "update"),
+            ("xml/src/lib.rt", "if seen && stack.len() == 0", "if seen && stack.len() == 1",
+             "xml/src/lib.rt", "update"),
+            ("xml/src/lib.rt", "return Some((tail, true));", "return Some((tail, seen));",
+             "xml/src/lib.rt", "document_step"),
             ("xml/src/lib.rt", "out.push(b' ');", "out.push(b'_');", "xml/src/lib.rt", "normalize"),
             ("xml/src/lib.rt", "cr = b == b'\\r';", "cr = false;", "xml/src/lib.rt", "normalize"),
             ("xml/src/lib.rt", "rest[0] == quote", "rest[0] != quote", "xml/src/lib.rt", "delimiter"),
