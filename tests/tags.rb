@@ -148,35 +148,43 @@ end
 
 # Every sequence of four tokens, including the empty token. The bit at
 # position i records strict acceptance of the i-th document in base 8.
-tokens = ["", "<a>", "</a>", "<b>", "</b>", "<e/>", "x", "<!--c-->"]
-outcomes = tokens.repeated_permutation(4).map do |parts|
-  begin
-    Nokogiri::XML(parts.join) { |cfg| cfg.strict.nonet }
-    "1"
-  rescue Nokogiri::XML::SyntaxError
-    "0"
+alphabets = [
+  ["", "<a>", "</a>", "<b>", "</b>", "<e/>", "x", "<!--c-->"],
+  ["", "\uFEFF", "<?xml version='1.0'?>", "<?go x?>", "<r>", "</r>", "<r/>", "\n"],
+]
+outcomes = []
+alphabets.each_with_index do |tokens, index|
+  results = tokens.repeated_permutation(4).map do |parts|
+    begin
+      Nokogiri::XML(parts.join) { |cfg| cfg.strict.nonet }
+      "1"
+    rescue Nokogiri::XML::SyntaxError
+      "0"
+    end
   end
+  outcomes.concat(results)
+  expected = [results.join].pack("b*")
+  tests << <<~RT
+    #[test]
+    fn short_documents_#{index}() {
+        let tokens: [&[u8]; 8] = [#{tokens.map { |t| bytes(t) }.join(", ")}];
+        let expected = #{bytes(expected)};
+        for i in 0usize..4096 {
+            let mut input = Vec::new();
+            for divisor in [512usize, 64, 8, 1] {
+                assert!(divisor > 0);
+                for &b in tokens[(i / divisor) % 8] {
+                    input.push(b);
+                }
+            }
+            let ok = (expected[i / 8] & (1u8 << (i % 8))) != 0;
+            assert!(xml::is_document(&input) == ok);
+            assert!(xml::parse_dom(&input).is_some() == ok);
+            assert!(xml::document_error_offset(&input).is_none() == ok);
+        }
+    }
+  RT
 end
-expected = [outcomes.join].pack("b*")
-tests << <<~RT
-  #[test]
-  fn short_documents() {
-      let tokens: [&[u8]; 8] = [#{tokens.map { |t| bytes(t) }.join(", ")}];
-      let expected = #{bytes(expected)};
-      for i in 0usize..4096 {
-          let mut input = Vec::new();
-          for divisor in [512usize, 64, 8, 1] {
-              assert!(divisor > 0);
-              for &b in tokens[(i / divisor) % 8] {
-                  input.push(b);
-              }
-          }
-          let ok = (expected[i / 8] & (1u8 << (i % 8))) != 0;
-          assert!(xml::is_document(&input) == ok);
-          assert!(xml::parse_dom(&input).is_some() == ok);
-      }
-  }
-RT
 
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
