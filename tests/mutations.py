@@ -1,0 +1,50 @@
+"""Check that the verifier rejects targeted errors, without editing tracked files."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL = ROOT.parent / "rattle/rattle/build/bazel"
+BAZEL = os.environ.get("BAZEL") or (str(LOCAL) if LOCAL.is_file() else "bazel")
+
+
+def build(pkg):
+    return subprocess.run([BAZEL, "build", f"//{pkg}/cli:escape_text"], cwd=ROOT,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def main():
+    # Put the temporary packages under this Bazel module to reuse the standard
+    # library proofs. Keep the crate names unchanged for AnTT module imports.
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix="mutant_") as folder:
+        dest = Path(folder)
+        for crate in ("xml", "cli"):
+            shutil.copytree(ROOT / crate, dest / crate)
+        rules = dest / "cli/BUILD.bazel"
+        rules.write_text(rules.read_text().replace('"//xml"', f'"//{dest.name}/xml"'))
+        baseline = build(dest.name)
+        if baseline.returncode:
+            raise SystemExit(baseline.stdout)
+        cases = [
+            ("xml/src/lib.rt", 'b"&lt;"', 'b"&gt;"', "xml/src/lib.rt", "append_text_byte"),
+            ("cli/src/main.rt", "Err(_) => 1", "Err(_) => 0", "cli/proofs/Lib.antt", "known.filter.result"),
+            ("xml/proofs/Properties.antt", "38 ∷ drop 4", "38 ∷ drop 3", "xml/proofs/Properties.antt", "undo_byte"),
+        ]
+        for file, correct, wrong, location, goal in cases:
+            path = dest / file
+            original = path.read_text()
+            if original.count(correct) != 1:
+                raise SystemExit(f"Mutation no longer applies to {file}")
+            path.write_text(original.replace(correct, wrong))
+            result = build(dest.name)
+            path.write_text(original)
+            if (result.returncode != 1 or "error: " not in result.stdout or
+                    f"--> {dest.name}/{location}:" not in result.stdout or goal not in result.stdout):
+                raise SystemExit(f"Unexpected result for {file}: {result.stdout}")
+            print(f"PASS verifier rejected {file} ({goal})")
+
+
+if __name__ == "__main__":
+    main()
