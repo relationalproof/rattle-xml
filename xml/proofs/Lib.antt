@@ -14,6 +14,7 @@ from std.Path use ap, sym, subst, ◌∙◌
 use Rattle.xml.crate.needs as needs
 
 mod Properties
+pub mod Names
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 

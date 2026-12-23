@@ -1,0 +1,70 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Names ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Bool, List, [], drop, eqb, false, length, refl, take, true, ℕ,
+    ◌&&◌, ◌++◌, ◌-◌, ◌∷◌, ◌≡◌
+from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
+from Rattle.core.specs.Lemmas.Text.Utf8 use first_once
+from Rattle.xml.crate.invariants use Naming
+from Rattle.xml.specs use NameChars, NameScan, Stopped, member
+from native.List use length-append
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+use Rattle.xml.crate.needs as needs
+
+extend : (first : Bool) (cs : List ℕ) (c : ℕ) →
+  NameChars first cs → member (first && eqb (length cs) 0) c ≡ true →
+  (NameChars first (cs ++ [ c ])) × (encode_all (cs ++ [ c ]) ≡ encode_all cs ++ encode c)
+extend first [] c _ ok = ((grind, tt), append-nil (encode c))
+extend first (x ∷ xs) c chars ok =
+  let more = extend false xs c chars.1 (grind) in
+  ((chars.0, more.0), grind (more.1, append_assoc))
+
+consume : {input rest : List ℕ} {first : Bool} (c : ℕ) (tail : List ℕ) →
+  Naming input rest first → IsFirst rest c tail → member first c ≡ true →
+  Naming input tail false
+consume {input} {rest} c tail (cs, chars, eq, init, bound) it ok =
+  let more = extend true cs c chars (cc) in
+  let fits = ap length it.1 ∙ length-append (encode c) tail in
+  (cs ++ [ c ], more.0, grind only (eq, it.1, more.1, append_assoc),
+    grind only (length-append cs [ c ]), omega only (bound, fits))
+
+pub split_name-loop-rest-preserved {𝓁} : needs.split_name-loop-rest-preserved-goal {𝓁}
+split_name-loop-rest-preserved known =
+  let it = rw known.in-Ok.is at known.decode-c.ensures.value in
+  consume known.in-Ok.field-0 known.split_at-rest.result.1.now known.loop-rest.invariant
+    (it.0, grind only (it.1, known.split_at-rest.ensures.rest, known.len_utf8.ensures.value))
+    (cc only (known.name_member.ensures.value, known.if-not-name_member.is))
+
+split : (xs ys : List ℕ) →
+  (take (length xs) (xs ++ ys) ≡ xs) × (drop (length xs) (xs ++ ys) ≡ ys)
+split [] _ = (refl, refl)
+split (x ∷ xs) ys = (ap (x ∷◌) (split xs ys).0, (split xs ys).1)
+
+finish : {input name after rest : List ℕ} {first : Bool} →
+  Naming input rest first → name ≡ take (length input - length rest) input →
+  after ≡ drop (length input - length rest) input → Stopped first rest → NameScan input name after
+finish {input} {name} {after} {rest} (cs, chars, eq, init, _) front back stop =
+  let size = ap length eq ∙ length-append (encode_all cs) rest in
+  let n : length input - length rest ≡ length (encode_all cs) = omega in
+  let parts = split (encode_all cs) rest in
+  let left : name ≡ encode_all cs = cc only (front, eq, n, parts.0) in
+  let right : after ≡ rest = cc only (back, eq, n, parts.1) in
+  (cs, chars, left, cc only (left, right, eq), rw (right, sym init) stop)
+
+pub split_name-returns-else-decode {𝓁} : needs.split_name-returns-else-decode-goal {𝓁}
+split_name-returns-else-decode known =
+  let invalid = rw known.in-Err.is at known.decode-c.ensures.value in
+  finish known.loop-rest.invariant (cc) (cc) λ c tail it _. invalid.0 c tail it
+
+pub split_name-returns-then-not-name_member {𝓁} : needs.split_name-returns-then-not-name_member-goal {𝓁}
+split_name-returns-then-not-name_member known =
+  let it = rw known.in-Ok.is at known.decode-c.ensures.value in
+  finish known.loop-rest.invariant (cc) (cc) λ c tail other ok.
+    let same = (first_once _ c _ tail it other).0 in
+    cc only (same, ok, known.name_member.ensures.value, known.if-not-name_member.is)
+
+pub split_name-returns {𝓁} : needs.split_name-returns-goal {𝓁}
+split_name-returns known =
+  finish known.loop-rest.invariant (grind) (grind) λ c tail it _.
+    absurd (grind only (it.1, known.len.ensures.value, known.loop-rest-test.is))

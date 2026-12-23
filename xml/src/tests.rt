@@ -160,3 +160,24 @@ fn name_alphabet() {
         assert!(super::is_name_char(n) == (first || extra));
     }
 }
+
+#[test]
+fn longest_name() {
+    let (name, tail) = super::split_name("茶:葉-2.0\u{301}·/>".as_bytes());
+    assert!(name == "茶:葉-2.0\u{301}·".as_bytes());
+    assert!(tail == b"/>");
+    let (whole, empty) = super::split_name("_:🌱".as_bytes());
+    assert!(whole == "_:🌱".as_bytes() && empty.len() == 0);
+    assert!(super::split_name(b"a\xf0\x9f").1 == b"\xf0\x9f");
+    assert!(super::split_name(b"abc\x00").0 == b"abc");
+}
+
+#[test]
+fn no_name() {
+    assert!(super::split_name(b"").0.len() == 0);
+    assert!(super::split_name(b"1name").1 == b"1name");
+    assert!(super::split_name(b"-x").1 == b"-x");
+    assert!(super::split_name(b" foo").1 == b" foo");
+    assert!(super::split_name(b"\x80x").1 == b"\x80x");
+    assert!(super::split_name("\u{301}x".as_bytes()).0.len() == 0);
+}

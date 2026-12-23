@@ -1,7 +1,7 @@
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode_all
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, leb, length, ltb, refl, true, ℕ, ⊤,
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, ltb, refl, true, ℕ, ⊤,
     ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
 from native.List use length-append
 from std.List use append_assoc
@@ -122,3 +122,19 @@ abbrev pub name_char : ℕ → Bool
 name_char c =
   name_start c || eqb c 45 || eqb c 46 || (leb 48 c && leb c 57) ||
   eqb c 0xb7 || (leb 0x300 c && leb c 0x36f) || (leb 0x203f c && leb c 0x2040)
+
+abbrev pub member : Bool → ℕ → Bool
+member first c = cond first (name_start c) (name_char c)
+
+-- [5] Name, with the empty prefix permitted when no name starts here.
+abbrev pub NameChars : Bool → List ℕ → Type 0
+NameChars _ [] = ⊤
+NameChars first (c ∷ cs) = (member first c ≡ true) × NameChars false cs
+
+abbrev pub Stopped : Bool → List ℕ → Type 0
+Stopped first rest = (c : ℕ) (tail : List ℕ) → IsFirst rest c tail → member first c ≢ true
+
+abbrev pub NameScan : List ℕ → List ℕ → List ℕ → Type 0
+NameScan input name rest =
+  (cs : List ℕ) × NameChars true cs × (name ≡ encode_all cs) × (input ≡ name ++ rest)
+    × Stopped (eqb (length cs) 0) rest

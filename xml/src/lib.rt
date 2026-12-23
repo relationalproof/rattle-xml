@@ -186,5 +186,33 @@ pub fn is_name_char(c: u32) -> bool
         || c == 0xb7 || (0x300 <= c && c <= 0x36f) || (0x203f <= c && c <= 0x2040)
 }
 
+#[total]
+fn name_member(first: bool, c: u32) -> bool
+    ensures { result ≡ specs.member first c }
+{
+    if first { is_name_start(c) } else { is_name_char(c) }
+}
+
+/// Split off the longest XML Name. A non-name or malformed UTF-8 byte
+/// stays in the remainder, including at the beginning of the input.
+#[total]
+pub fn split_name(input: &[u8]) -> (&[u8], &[u8])
+    ensures { specs.NameScan input.now result.0.now result.1.now }
+{
+    let mut rest = input;
+    let mut first = true;
+    while rest.len() > 0 {
+        let Ok(c) = std::str::first_char(rest) else {
+            return input.split_at(input.len() - rest.len());
+        };
+        if !name_member(first, c as u32) {
+            return input.split_at(input.len() - rest.len());
+        }
+        rest = rest.split_at(c.len_utf8()).1;
+        first = false;
+    }
+    input.split_at(input.len())
+}
+
 #[cfg(test)]
 mod tests;

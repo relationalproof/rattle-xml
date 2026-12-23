@@ -1,8 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use List, length, ℕ, ◌++◌, ◌≡◌, ◌≤◌
-from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given
+from RattleGenerated.Prelude use Bool, eqb, true, List, length, ℕ, ◌++◌, ◌≡◌, ◌≤◌
+from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given
+from Rattle.core.specs.Text.Utf8 use encode_all
 use Rattle.xml.specs as specs
 
 abbrev pub append_bytes {𝓁} : append_bytes-given {𝓁, _}
@@ -30,5 +31,16 @@ abbrev pub number {𝓁} : number-given {𝓁, _}
 number = record {
   loop-rest = λ now. (now.n ≤ 0x10ffff) ×
     (specs.number now.radix now.n now.rest.now ≡ specs.number now.radix 0 now.args.rest.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub Naming : List ℕ → List ℕ → Bool → Type 0
+Naming input rest first =
+  (cs : List ℕ) × specs.NameChars true cs × (input ≡ encode_all cs ++ rest)
+    × (first ≡ eqb (length cs) 0) × (length rest ≤ length input)
+
+abbrev pub split_name {𝓁} : split_name-given {𝓁, _}
+split_name = record {
+  loop-rest = λ now. Naming now.input.now now.rest.now now.first;
   loop-rest-measure = λ now. length now.rest;
 }
