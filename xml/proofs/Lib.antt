@@ -9,7 +9,7 @@ from Rattle.xml.specs use Allowed, Valid, InvalidAt, Starts, xml_char, escape_ap
 from Rattle.core.specs.Text.Utf8 use encode_all, encode, IsFirst, IsScalar
 from Rattle.core.specs.Lemmas.Text.Utf8 use first_once
 from native.List use length-append
-from RattleGenerated.Prelude use List, [], cond, eqb, length, refl, true, false, ℕ, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌
+from RattleGenerated.Prelude use List, [], cond, eqb, length, refl, true, ℕ, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌<◌
 from std.Path use ap, sym, subst, ◌∙◌
 use Rattle.xml.crate.needs as needs
 

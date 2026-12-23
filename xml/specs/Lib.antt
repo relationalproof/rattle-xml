@@ -1,9 +1,8 @@
 from Rattle.core.specs.Traits.Cmp use list_eq
-from RattleGenerated.Prelude use false, ltb, ◌+◌, ◌-◌
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode_all
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, leb, length, refl, true, ℕ, ⊤,
-    ◌&&◌, ◌*◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, leb, length, ltb, refl, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
 from native.List use length-append
 from std.List use append_assoc
 

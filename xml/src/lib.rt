@@ -1,4 +1,4 @@
-//! Validation and serialization of XML 1.0 element text.
+//! XML 1.0 text validation, escaping and reference decoding.
 
 #[total]
 fn append_bytes(out: &mut Vec<u8>, bytes: &[u8])
@@ -80,9 +80,6 @@ pub fn try_escape_text(text: &[u8]) -> Result<Vec<u8>, usize>
     Ok(escape_text(text))
 }
 
-#[cfg(test)]
-mod tests;
-
 #[total]
 fn digit(b: u8) -> u32
     ensures { result ≡ specs.digit b }
@@ -104,6 +101,8 @@ fn number(mut rest: &[u8], radix: u32) -> Option<char>
     requires { radix ≡ 10 ⊎ radix ≡ 16 }
     ensures { result ≡ specs.number radix 0 rest.now }
 {
+    // A leading zero is legal. If there are no digits, n stays at zero,
+    // which is excluded by XML 1.0 even when written as a reference.
     let mut n = 0u32;
     while rest.len() > 0 {
         let b = rest[0];
@@ -163,3 +162,6 @@ pub fn decode_reference(input: &[u8]) -> Option<char>
     }
     decode_char_ref(input)
 }
+
+#[cfg(test)]
+mod tests;
