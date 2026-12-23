@@ -5,11 +5,11 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc
 
 from Rattle.xml.crate.invariants use Scanned
-from Rattle.xml.specs use Allowed, Valid, InvalidAt, Starts, xml_char
+from Rattle.xml.specs use Allowed, Valid, InvalidAt, Starts, xml_char, escape_append, escape_text, text_byte
 from Rattle.core.specs.Text.Utf8 use encode_all, encode, IsFirst, IsScalar
 from Rattle.core.specs.Lemmas.Text.Utf8 use first_once
 from native.List use length-append
-from RattleGenerated.Prelude use List, [], length, refl, true, false, ℕ, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌
+from RattleGenerated.Prelude use List, [], cond, eqb, length, refl, true, false, ℕ, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌
 from std.Path use ap, sym, subst, ◌∙◌
 use Rattle.xml.crate.needs as needs
 
@@ -75,3 +75,39 @@ invalid_offset-loop-rest-preserved known =
   advance known.in-Ok.field-0 known.split_at-rest.result.1.now known.loop-rest.invariant
     (first.0, grind only (first.1, known.split_at-rest.ensures.rest, known.len_utf8.ensures.value))
     (cc only (known.is_xml_char.ensures.value, known.if-not-is_xml_char.is))
+
+-- Escaping at the scalar level must commute with UTF-8 encoding.
+abbrev spell : ℕ → List ℕ
+spell c = cond (eqb c 38) [ 38, 97, 109, 112, 59 ]
+  (cond (eqb c 60) [ 38, 108, 116, 59 ]
+  (cond (eqb c 62) [ 38, 103, 116, 59 ]
+  (cond (eqb c 13) [ 38, 35, 49, 51, 59 ] [ c ])))
+
+non_ascii : (b : ℕ) → 127 < b → text_byte b ≡ [ b ]
+non_ascii b large = grind
+
+commutes : (c : ℕ) → escape_text (encode c) ≡ encode_all (spell c)
+commutes c = grind (append-nil, non_ascii)
+
+spell_allowed : (c : ℕ) → xml_char c ≡ true → Allowed (spell c)
+spell_allowed c ok = grind
+
+prepend : (front : List ℕ) (bytes : List ℕ) → Allowed front → Valid bytes →
+  Valid (encode_all front ++ bytes)
+prepend [] bytes _ good = good
+prepend (c ∷ cs) bytes ok good =
+  let (rest, allowed, same) = prepend cs bytes ok.1 good in
+  (c ∷ rest, (ok.0, allowed), append_assoc (encode c) (encode_all cs) bytes ∙ ap (encode c ++◌) same)
+
+preserves : (cs : List ℕ) → Allowed cs → Valid (escape_text (encode_all cs))
+preserves [] _ = ([], tt, refl)
+preserves (c ∷ cs) allowed =
+  let rest = escape_text (encode_all cs) in
+  let out = prepend (spell c) rest (spell_allowed c allowed.0) (preserves cs allowed.1) in
+  subst Valid (sym (escape_append (encode c) (encode_all cs) ∙ ap (◌++ rest) (commutes c))) out
+
+pub try_escape_text-returns {𝓁} : needs.try_escape_text-returns-goal {𝓁}
+try_escape_text-returns known =
+  let good : Valid known.args.text.now = rw known.in-None.is at known.invalid_offset.ensures.value in
+  let same = known.escape_text.ensures.value in
+  (good, same, subst Valid (sym (same ∙ ap escape_text good.2)) (preserves good.0 good.1))

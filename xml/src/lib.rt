@@ -1,4 +1,4 @@
-//! Serialization of XML 1.0 element text.
+//! Validation and serialization of XML 1.0 element text.
 
 #[total]
 fn append_bytes(out: &mut Vec<u8>, bytes: &[u8])
@@ -39,9 +39,6 @@ pub fn escape_text(text: &[u8]) -> Vec<u8>
     out
 }
 
-#[cfg(test)]
-mod tests;
-
 /// XML 1.0 Fifth Edition, production [2] Char. Input is a Unicode code point.
 #[total]
 pub fn is_xml_char(c: u32) -> bool
@@ -70,3 +67,18 @@ pub fn invalid_offset(text: &[u8]) -> Option<usize>
     }
     None
 }
+
+/// Validate a complete UTF-8 text value before emitting any escaped bytes.
+/// Err contains the zero-based byte offset of the first invalid sequence.
+#[total]
+pub fn try_escape_text(text: &[u8]) -> Result<Vec<u8>, usize>
+    ensures { specs.Escaped text.now result }
+{
+    if let Some(offset) = invalid_offset(text) {
+        return Err(offset);
+    }
+    Ok(escape_text(text))
+}
+
+#[cfg(test)]
+mod tests;

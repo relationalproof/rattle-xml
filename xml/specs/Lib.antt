@@ -1,10 +1,9 @@
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode_all
-from RattleGenerated.Prelude use None, Option, Some, true, ◌≢◌, ⊤
-from RattleGenerated.Prelude use Bool, leb, ◌&&◌, ◌||◌
-from RattleGenerated.Prelude use length, refl, ◌*◌, ◌≤◌, ◌≡◌
-from std.List use append_assoc
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, leb, length, refl, true, ℕ, ⊤,
+    ◌&&◌, ◌*◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
 from native.List use length-append
-from RattleGenerated.Prelude use List, [], cond, eqb, ℕ, ◌++◌, ◌∷◌
+from std.List use append_assoc
 
 -- XML 1.0 element character data, expressed as UTF-8 bytes.
 abbrev pub text_byte : ℕ → List ℕ
@@ -64,3 +63,7 @@ InvalidAt bytes offset =
 abbrev pub Checked : List ℕ → Option ℕ → Type 0
 Checked bytes None = Valid bytes
 Checked bytes (Some i) = InvalidAt bytes i
+
+abbrev pub Escaped : List ℕ → Result (List ℕ) ℕ → Type 0
+Escaped bytes (Err i) = InvalidAt bytes i
+Escaped bytes (Ok out) = Valid bytes × (out ≡ escape_text bytes) × Valid out

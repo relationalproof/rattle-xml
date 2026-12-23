@@ -59,3 +59,12 @@ fn malformed_utf8_offsets() {
     assert!(super::invalid_offset(&[0x80]) == Some(0));
     assert!(super::invalid_offset(&[65, 0xe2, 65, 0xa0]) == Some(1));
 }
+
+#[test]
+fn checked_text() {
+    assert!(matches!(super::try_escape_text(b""), Ok(_)));
+    let Ok(out) = super::try_escape_text("中文 <🌱> &\r".as_bytes()) else { panic!() };
+    assert!(out.as_slice() == "中文 &lt;🌱&gt; &amp;&#13;".as_bytes());
+    assert!(matches!(super::try_escape_text(b"<\x00&"), Err(1)));
+    assert!(matches!(super::try_escape_text(b"&\xf0\x9f"), Err(1)));
+}
