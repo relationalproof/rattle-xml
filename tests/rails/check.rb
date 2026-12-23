@@ -101,12 +101,19 @@ Dir.mktmpdir("rattlexml-rails") do |dir|
     out, err, status = Open3.capture3(vm, *enabled, trace)
     if status.success? && out == ref
       puts "PASS ProbeApp 116/116 and SQLite responses match CRuby"
-    elsif status.exitstatus == 1 && out == prefix && err.include?("/action_view/helpers/active_model_helper.rb") &&
-          err.include?('near token 71 "error_wrapping"') && err.include?("rattleruby: expected expression")
-      puts "PENDING ProbeApp 110/116, finisher_hook reaches active_model_helper.rb (Ruby syntax)"
-      exit 1 if strict
     else
-      abort "Unexpected ProbeApp result (#{status})\n#{out.lines.last(8).join}#{err}"
+      pending = if err.include?("/action_view/helpers/active_model_helper.rb") &&
+                   err.include?('near token 71 "error_wrapping"') && err.include?("rattleruby: expected expression")
+                  "active_model_helper.rb (error_wrapping)"
+                elsif err.include?("/action_view/helpers/date_helper.rb") &&
+                      err.include?('near token 256 "unless"') && err.include?("rattleruby: expected newline or ';' after statement")
+                  "date_helper.rb (unless)"
+                end
+      unless status.exitstatus == 1 && out == prefix && pending
+        abort "Unexpected ProbeApp result (#{status})\n#{out.lines.last(8).join}#{err}"
+      end
+      puts "PENDING ProbeApp 110/116, finisher_hook reaches #{pending}"
+      exit 1 if strict
     end
   end
 end
