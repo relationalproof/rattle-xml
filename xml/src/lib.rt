@@ -41,3 +41,14 @@ pub fn escape_text(text: &[u8]) -> Vec<u8>
 
 #[cfg(test)]
 mod tests;
+
+/// XML 1.0 Fifth Edition, production [2] Char. Input is a Unicode code point.
+#[total]
+pub fn is_xml_char(c: u32) -> bool
+    ensures { result ≡ specs.xml_char c }
+{
+    c == 9 || c == 10 || c == 13
+        || (0x20 <= c && c <= 0xd7ff)
+        || (0xe000 <= c && c <= 0xfffd)
+        || (0x10000 <= c && c <= 0x10ffff)
+}

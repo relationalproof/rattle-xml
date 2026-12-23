@@ -1,3 +1,4 @@
+from RattleGenerated.Prelude use Bool, leb, ◌&&◌, ◌||◌
 from RattleGenerated.Prelude use length, refl, ◌*◌, ◌≤◌, ◌≡◌
 from std.List use append_assoc
 from native.List use length-append
@@ -33,3 +34,11 @@ expansion (x ∷ xs) =
   let b = byte_bounds x in
   let ih = expansion xs in
   (omega (more, b.0, ih.0), omega (more, b.1, ih.1))
+
+-- XML 1.0 Fifth Edition, Char (production 2).
+abbrev pub xml_char : ℕ → Bool
+xml_char c =
+  eqb c 9 || eqb c 10 || eqb c 13 ||
+  (leb 0x20 c && leb c 0xd7ff) ||
+  (leb 0xe000 c && leb c 0xfffd) ||
+  (leb 0x10000 c && leb c 0x10ffff)
