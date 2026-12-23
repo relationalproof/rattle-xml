@@ -1,8 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Document ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use eqb, length, ◌&&◌, ◌≡◌
-from Rattle.xml.specs use advance, eof, rejected
+from RattleGenerated.Prelude use List, None, Some, [], cond, eqb, length, refl, take, true, ℕ,
+    ◌&&◌, ◌++◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≢◌
+from Rattle.xml.specs use Stack, advance, close_top, eof, rejected
+from native.List use get_elem?, length-append
+from std.Path use ap
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
 use Rattle.xml.crate.needs as needs
 
 pub is_document-returns-else-document_step {𝓁} : needs.is_document-returns-else-document_step-goal {𝓁}
@@ -21,3 +26,30 @@ is_document-returns known =
   let final : known.after-if-seen.value ≡
         (known.loop-rest.seen && eqb (length known.loop-rest.stack) 0) = grind in
   rw final (known.loop-rest.invariant _ (eof _ _ _ (grind)))
+
+-- Relate the implementation's last-index operation to nested elements.
+last_pair : (stack : Stack) (key : List ℕ) →
+  (get_elem? (stack ++ [ key ]) (length stack) ≡ Some key) ×
+  (take (length stack) (stack ++ [ key ]) ≡ stack)
+last_pair [] key = (refl, refl)
+last_pair (top ∷ stack) key =
+  let pair = last_pair stack key in
+  (pair.0, ap (top ∷◌) pair.1)
+
+pub close_last : (stack : Stack) (key name : List ℕ) →
+  close_top (stack ++ [ key ]) name ≡ cond (list_eq eqb key name) (Some stack) None
+close_last stack key name =
+  let size = length-append stack [ key ] in
+  let last : length (stack ++ [ key ]) - 1 ≡ length stack = omega in
+  let parts = last_pair stack key in
+  grind only (size, last, parts.0, parts.1)
+
+pub matched : (stack : Stack) (key : List ℕ) → close_top (stack ++ [ key ]) key ≡ Some stack
+matched stack key = grind only (close_last stack key key, list_eq_itself eqb key (λ x. grind))
+
+pub mismatched : (stack : Stack) (key name : List ℕ) →
+  key ≢ name → close_top (stack ++ [ key ]) name ≡ None
+mismatched stack key name different =
+  let bad : list_eq eqb key name ≢ true =
+        λ same. different (same_if_list_eq eqb key name same (λ x y ok. grind)) in
+  grind only (close_last stack key name, bad)
