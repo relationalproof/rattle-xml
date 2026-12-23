@@ -1,0 +1,5 @@
+RattleXML
+
+This product includes software developed at Anthropic PBC.
+The command-line filter and its I/O proofs adapt the Rattle cat example
+(rattle/tests/programs/cat), Copyright 2026 Anthropic PBC.

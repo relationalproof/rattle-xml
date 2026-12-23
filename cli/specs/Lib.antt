@@ -1,0 +1,53 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified for RattleXML to verify streaming XML text escaping.
+
+-- What `escape_text` claims of its system calls.
+
+from Rattle.xml.specs use escape_text
+from Prim.Native.Nat use ℕ, ◌≤◌
+pub from Rattle.std.specs.System.Io use Own, all_calls
+from Rattle.std.specs.System.Io use Exchange, bytes_in, bytes_out, is_transfer
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use all
+from native.List use length
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub is_filtering : Exchange → Bool
+is_filtering call = is_transfer "read" 0 call || is_transfer "write" 1 call
+
+-- It has written the escaped input but `waiting`, and has done nothing else.
+abbrev pub Lags : List Exchange → (waiting : List ℕ) → Type 0
+Lags calls waiting =
+    (all is_filtering calls ≡ true) × (bytes_out 1 calls ++ waiting ≡ escape_text (bytes_in 0 calls))
+
+-- The output is a prefix of the escaped input, and at most one buffer behind.
+abbrev pub Escaping : List Exchange → Type 0
+Escaping calls = (waiting : List ℕ) × Lags calls waiting × (length waiting ≤ 40960)
+
+abbrev pub has_succeeded : Exchange → Bool
+has_succeeded call = elim call.result [ pos _ ↦ true | negsuc _ ↦ false ]
+
+-- No call has failed either. After a failure, a read can give 0 before the input's end.
+abbrev pub Behind : List Exchange → (waiting : List ℕ) → Type 0
+Behind calls waiting = Lags calls waiting × (all has_succeeded calls ≡ true)
+
+abbrev pub EndsWith : List Exchange → (Exchange → Type 0) → Type 0
+EndsWith calls Holds =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Holds last
+
+abbrev pub HasFailed : List Exchange → Type 0
+HasFailed calls =
+    EndsWith calls λ last. (is_filtering last ≡ true) × (error : ℕ) × (last.result ≡ negsuc error)
+
+-- The input has ended, and the output is its full escaped form.
+abbrev pub IsDone : List Exchange → Type 0
+IsDone calls =
+    EndsWith calls (λ last. (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0))
+    × Behind calls []
+
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls = ((status ≡ 0) × IsDone calls) ⊎ ((status ≡ 1) × HasFailed calls)

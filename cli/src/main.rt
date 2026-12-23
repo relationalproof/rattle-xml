@@ -1,21 +1,52 @@
-//! Read raw XML element text on stdin and write its escaped form to stdout.
-use std::io::{self, Read, Write};
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Modified for RattleXML to verify streaming XML text escaping.
 
-#[unconfined]
-fn main() -> u8 {
-    let mut input = io::stdin();
-    let mut output = io::stdout();
-    let mut buffer = [0u8; 8192];
-    loop {
-        let count = match input.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(count) => count,
-            Err(_) => return 1,
-        };
-        let Some(bytes) = buffer.get(..count) else { return 1 };
-        if output.write_all(&xml::escape_text(bytes)).is_err() {
-            return 1;
-        }
+//! Escapes XML element text from stdin to stdout. The input may never end.
+
+#![never_panics]
+
+use std::io::{self, Errno};
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+
+/// A write may take only some of the bytes.
+fn write_all(mut bytes: &[u8]) -> Result<(), Errno>
+    requires io { specs.Behind io.old bytes.now × (length bytes.now ≤ 40960) }
+    always io { specs.Own specs.Escaping io.log }
+    ensures io { elim result [ Ok _ ↦ specs.Behind io.new [] | Err _ ↦ specs.HasFailed io.new ] }
+{
+    while bytes.len() > 0 {
+        let written = io::write(OUTPUT, bytes)?;
+        bytes = bytes.split_at(written).1;
     }
-    if output.flush().is_ok() { 0 } else { 1 }
+    Ok(())
+}
+
+fn filter() -> Result<(), Errno>
+    requires io { specs.Behind io.old [] }
+    always io { specs.Own specs.Escaping io.log }
+    ensures io { elim result [ Ok _ ↦ specs.IsDone io.new | Err _ ↦ specs.HasFailed io.new ] }
+{
+    let mut buffer = [0; 8192];
+    loop {
+        let count = io::read(INPUT, &mut buffer)?;
+        if count == 0 {
+            return Ok(());
+        }
+        let escaped = xml::escape_text(buffer.split_at(count).0);
+        write_all(&escaped)?;
+    }
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.Escaping io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    match filter() {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
 }
