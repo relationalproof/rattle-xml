@@ -25,6 +25,8 @@ ruby tests/nokogiri.rb
 
 若使用與 RattleRuby 相同的 mise 環境，可執行 `mise exec ruby@3.4.13 -- ruby tests/nokogiri.rb`。
 
+GitHub Actions 會在 x86-64 Linux 上取出同一份 Rattle 原始碼，下載並核對預先固定的 Linux 編譯器發行檔，再執行 `./verify.sh`。該腳本會檢查證明、比對 `escape_text` 與 `.verdict`，並跑 Nokogiri 互通測試與突變測試。若 Linux 發行檔尚未公布或校驗失敗，工作流程會直接失敗，不會改為略過證明。
+
 ## 函式庫介面
 
 在 Rattle 目標的 `deps` 加入 `//xml`。以下函式接受位元組切片或 Unicode 碼位。
