@@ -28,6 +28,11 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", "path.push(nodes.len());", "path.push(0);", "xml/src/lib.rt", "record_tag"),
+            ("xml/src/lib.rt", "owner, key, fields", "owner, key, Vec::new()", "xml/src/lib.rt", "record_tag"),
+            ("xml/src/lib.rt", "ContentKind::CData => NodeKind::CDataNode",
+             "ContentKind::CData => NodeKind::TextNode", "xml/src/lib.rt", "content_kind"),
+            ("xml/src/lib.rt", "parent(path), value", "None, value", "xml/src/lib.rt", "record_content"),
             ("xml/src/lib.rt", "out.push(b'\\n');", "out.push(b'\\r');", "xml/src/lib.rt", "normalize"),
             ("xml/src/lib.rt", 'marker(raw, b"]]>")', 'marker(raw, b"]]<")', "xml/src/lib.rt", "text_run"),
             ("xml/src/lib.rt", 'rest.starts_with(b">")', 'rest.starts_with(b"<")', "xml/src/lib.rt", "section"),
