@@ -7,7 +7,7 @@ from RattleGenerated.Prelude use Bool, List, Option, inl, inr, Some, [], false, 
   ◌++◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌↔◌
 from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, get_elem?-eq-none
-from Rattle.xml.specs use Nodes, QueryStep, reachable, evaluate, positions, select, walk
+from Rattle.xml.specs use Nodes, Row, QueryStep, element_kind, matches_row, reachable, evaluate, positions, select, walk
 
 -- The next returned index is at least one greater than the last one.
 abbrev pub Ordered : ℕ → List ℕ → Type 0
@@ -74,3 +74,38 @@ in_bounds rows context steps i found =
   where
   show_zero : (i : ℕ) → 0 + i ≡ i
   show_zero i = omega
+
+pub select_ordered : (rows : Nodes) (context : Option ℕ) (steps : List QueryStep) →
+  Ordered 0 (select rows context steps)
+select_ordered rows context steps = ordered 0 (evaluate rows context true [] steps)
+
+pub select_exact : (rows : Nodes) (context : Option ℕ) (steps : List QueryStep) (i : ℕ) →
+  Contains i (select rows context steps) ↔
+    (get_elem? (evaluate rows context true [] steps) i ≡ Some true)
+select_exact rows context steps i =
+  let zero_add : 0 + i ≡ i = omega in
+  rw zero_add at (exact 0 i (evaluate rows context true [] steps))
+
+abbrev pub Elements : Nodes → List Bool → Type 0
+Elements rows mask = (i : ℕ) → get_elem? mask i ≡ Some true →
+  (row : Row) × (get_elem? rows i ≡ Some row) × (element_kind row.0 ≡ true)
+
+walk_elements : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : QueryStep)
+  (scope : List Bool) (rows : Nodes) → Elements rows (walk first context prev step scope rows)
+walk_elements _ _ _ _ _ [] _ found = absurd (cc)
+walk_elements _ _ _ _ _ (row ∷ _) zero found = (row, refl, grind)
+walk_elements first context prev step scope (row ∷ rows) (suc i) found =
+  let here = reachable first context prev step.0 scope row.1 in
+  walk_elements first context prev step (scope ++ [ here ]) rows i found
+
+elements : (rows : Nodes) (context : Option ℕ) (first : Bool) (prev : List Bool)
+  (steps : List QueryStep) → Elements rows prev → Elements rows (evaluate rows context first prev steps)
+elements _ _ _ _ [] ok = ok
+elements rows context first prev (step ∷ rest) _ =
+  elements rows context false _ rest (walk_elements first context prev step [] rows)
+
+pub select_elements : (rows : Nodes) (context : Option ℕ) (steps : List QueryStep) (i : ℕ) →
+  Contains i (select rows context steps) →
+  (row : Row) × (get_elem? rows i ≡ Some row) × (element_kind row.0 ≡ true)
+select_elements rows context steps i found =
+  elements rows context true [] steps (λ _ hit. absurd (cc)) i ((select_exact rows context steps i).0 found)
