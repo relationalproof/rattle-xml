@@ -690,7 +690,8 @@ pub enum NodeKind {
 
 /// Each row stores kind, parent index, element name or character data,
 /// and attributes. Top-level nodes have the document as their parent.
-pub type Nodes = Vec<(NodeKind, Option<usize>, Vec<u8>, Attributes)>;
+pub type NodeRow = (NodeKind, Option<usize>, Vec<u8>, Attributes);
+pub type Nodes = Vec<NodeRow>;
 
 #[total]
 fn parent(path: &[usize]) -> Option<usize>
@@ -1042,6 +1043,80 @@ fn matches_filters(fields: &Attributes, filters: &Filters) -> bool
         }
     }
     true
+}
+
+/// Descendant (true) or child (false), element name (empty for *), and
+/// a conjunction of attribute tests.
+pub type QueryStep = (bool, Vec<u8>, Filters);
+
+#[total]
+fn bit_at(mask: &[bool], i: usize) -> bool
+    ensures { result ≡ specs.bit_at mask.now i }
+{
+    if i < mask.len() { mask[i] } else { false }
+}
+
+#[total]
+fn direct(first: bool, context: Option<usize>, prev: &[bool], owner: Option<usize>) -> bool
+    ensures { result ≡ specs.direct first context prev.now owner }
+{
+    let Some(i) = owner else { return first && context.is_none() };
+    if first {
+        let Some(j) = context else { return false };
+        return i == j;
+    }
+    bit_at(prev, i)
+}
+
+#[total]
+fn reachable(first: bool, context: Option<usize>, prev: &[bool], deep: bool,
+             scope: &[bool], owner: Option<usize>) -> bool
+    ensures { result ≡ specs.reachable first context prev.now deep scope.now owner }
+{
+    if direct(first, context, prev, owner) {
+        return true;
+    }
+    let Some(i) = owner else { return false };
+    deep && bit_at(scope, i)
+}
+
+#[total]
+fn matches_row(row: &NodeRow, step: &QueryStep) -> bool
+    ensures { result ≡ specs.matches_row row.now step.now }
+{
+    matches!(&row.0, NodeKind::Element)
+        && (step.1.len() == 0 || row.2.as_slice() == step.1.as_slice())
+        && matches_filters(&row.3, &step.2)
+}
+
+#[total]
+fn walk(rows: &[NodeRow], context: Option<usize>, first: bool,
+        prev: &[bool], step: &QueryStep) -> Vec<bool>
+    ensures { result ≡ specs.walk first context prev.now step.now [] rows.now }
+{
+    let mut scope = Vec::new();
+    let mut hits = Vec::new();
+    for row in rows {
+        let inside = reachable(first, context, prev, step.0, &scope, row.1);
+        scope.push(inside);
+        hits.push(inside && matches_row(row, step));
+    }
+    hits
+}
+
+/// Evaluate a compiled path in document order. None starts at the
+/// document. Some(i) starts below row i. An empty path has no hits.
+#[total]
+pub fn select(rows: &[NodeRow], context: Option<usize>, steps: &[QueryStep]) -> Vec<usize>
+    ensures { result ≡ specs.select rows.now context steps.now }
+{
+    let mut prev = Vec::new();
+    let mut first = true;
+    for step in steps {
+        prev = walk(rows, context, first, &prev, step);
+        first = false;
+    }
+    positions(&prev)
 }
 
 #[cfg(test)]

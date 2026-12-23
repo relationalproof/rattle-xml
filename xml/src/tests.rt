@@ -595,3 +595,35 @@ fn class_words_and_attribute_comparisons() {
     assert!(!matches_field(attrs, b"class", AttrOp::Equal, b"green"));
     assert!(matches_field(attrs, b"title", AttrOp::Equal, b"a&b"));
 }
+
+#[test]
+fn query_paths_and_context() {
+    use super::select;
+    let Some(rows) = super::parse_dom(b"<?a?><r><a><a><b/>x</a><b/></a><a/><b/><!--b--></r>") else { panic!() };
+    assert!(select(&rows, None, &[]).len() == 0);
+    let wildcard = [(false, Vec::new(), Vec::new())];
+    let root = select(&rows, None, &wildcard);
+    assert!(root.len() == 1 && root[0] == 1);
+    let children = select(&rows, Some(2), &wildcard);
+    assert!(children.len() == 2 && children[0] == 3 && children[1] == 6);
+    assert!(select(&rows, Some(99), &wildcard).len() == 0);
+    let b = [(true, Vec::from(b"b"), Vec::new())];
+    let hits = select(&rows, Some(2), &b);
+    assert!(hits.len() == 2 && hits[0] == 4 && hits[1] == 6);
+    let nested = [(true, Vec::from(b"a"), Vec::new()), (true, Vec::from(b"b"), Vec::new())];
+    let distinct = select(&rows, None, &nested);
+    assert!(distinct.len() == 2 && distinct[0] == 4 && distinct[1] == 6);
+    assert!(select(&rows, Some(7), &nested).len() == 0);
+}
+
+#[test]
+fn query_compound_filters() {
+    use super::{AttrOp, select};
+    let Some(rows) = super::parse_dom(b"<r><a id='1' class='x y'/><a id='2' class='xy'/><a class='y'/></r>") else { panic!() };
+    let mut filters = Vec::new();
+    filters.push((Vec::from(b"class"), AttrOp::Word, Vec::from(b"y")));
+    filters.push((Vec::from(b"id"), AttrOp::Present, Vec::new()));
+    let path = [(false, Vec::from(b"r"), Vec::new()), (false, Vec::from(b"a"), filters)];
+    let hits = select(&rows, None, &path);
+    assert!(hits.len() == 1 && hits[0] == 1);
+}

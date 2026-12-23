@@ -653,3 +653,50 @@ abbrev pub matches_filters : Fields → Filters → Bool
 matches_filters _ [] = true
 matches_filters fields (test ∷ rest) =
   matches_field test.0 test.1 test.2 fields && matches_filters fields rest
+
+abbrev pub bit_at : List Bool → ℕ → Bool
+bit_at mask i = elim (get_elem? mask i) [ None ↦ false | Some hit ↦ hit ]
+
+-- On the first step None denotes the document, Some i a context row.
+-- Later steps start at every hit from the preceding step.
+abbrev pub direct : Bool → Option ℕ → List Bool → Option ℕ → Bool
+direct first context _ None = first && elim context [ None ↦ true | Some _ ↦ false ]
+direct first context prev (Some i) =
+  cond first (elim context [ None ↦ false | Some j ↦ eqb i j ]) (bit_at prev i)
+
+abbrev pub reachable : Bool → Option ℕ → List Bool → Bool → List Bool → Option ℕ → Bool
+reachable first context prev deep scope owner = direct first context prev owner ||
+  (deep && elim owner [ None ↦ false | Some i ↦ bit_at scope i ])
+
+abbrev pub QueryStep : Type 0
+QueryStep = Bool × List ℕ × Filters
+
+abbrev pub element_kind : NodeKind → Bool
+element_kind Element = true
+element_kind TextNode = false
+element_kind CDataNode = false
+element_kind CommentNode = false
+element_kind (ProcessingInstruction _) = false
+
+abbrev pub Row : Type 0
+Row = NodeKind × Option ℕ × List ℕ × Fields
+
+abbrev pub matches_row : Row → QueryStep → Bool
+matches_row row step = element_kind row.0 &&
+  (eqb (length step.1) 0 || list_eq eqb row.2 step.1) && matches_filters row.3 step.2
+
+-- scope holds exactly the prior rows reachable along this axis, including
+-- nonmatching intermediate elements. Only hits feed the next step.
+abbrev pub walk : Bool → Option ℕ → List Bool → QueryStep → List Bool → Nodes → List Bool
+walk _ _ _ _ _ [] = []
+walk first context prev step scope (row ∷ rest) =
+  let inside = reachable first context prev step.0 scope row.1 in
+  (inside && matches_row row step) ∷ walk first context prev step (scope ++ [ inside ]) rest
+
+abbrev pub evaluate : Nodes → Option ℕ → Bool → List Bool → List QueryStep → List Bool
+evaluate _ _ _ prev [] = prev
+evaluate rows context first prev (step ∷ rest) =
+  evaluate rows context false (walk first context prev step [] rows) rest
+
+abbrev pub select : Nodes → Option ℕ → List QueryStep → List ℕ
+select rows context steps = positions 0 (evaluate rows context true [] steps)

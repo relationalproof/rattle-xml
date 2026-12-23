@@ -4,6 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, ℕ, ◌+◌, ◌++◌, ◌≡◌, ◌≤◌
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
+from Rattle.xml.crate.given use walk-given, select-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 use Rattle.xml.specs as specs
 
@@ -128,4 +129,17 @@ abbrev pub matches_filters {𝓁} : matches_filters-given {𝓁, _}
 matches_filters = record {
   loop-test = λ now. specs.matches_filters now.fields.now now.test-iterator ≡
     specs.matches_filters now.fields.now now.filters.now;
+}
+
+abbrev pub walk {𝓁} : walk-given {𝓁, _}
+walk = record {
+  loop-row = λ now. now.hits ++
+    specs.walk now.first now.context now.prev.now now.step.now now.scope now.row-iterator ≡
+    specs.walk now.first now.context now.prev.now now.step.now [] now.rows.now;
+}
+
+abbrev pub select {𝓁} : select-given {𝓁, _}
+select = record {
+  loop-step = λ now. specs.evaluate now.rows.now now.context now.first now.prev now.step-iterator ≡
+    specs.evaluate now.rows.now now.context true [] now.steps.now;
 }

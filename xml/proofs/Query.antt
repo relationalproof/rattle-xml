@@ -1,8 +1,13 @@
-from RattleGenerated.Prelude use Bool, List, inl, inr, Some, [], false, true, length, refl, ℕ, ⊤, ◌+◌, ◌∷◌,
-  ◌≡◌, ◌≤◌, ◌⊎◌, ◌↔◌
+from RattleGenerated.Prelude use ThisTarget
+mod Query ⦃this_target : ThisTarget⦄ where
+
+use Rattle.xml.crate.needs as needs
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from RattleGenerated.Prelude use Bool, List, Option, inl, inr, Some, [], false, true, length, refl, ℕ, ⊤, ◌+◌, ◌∷◌,
+  ◌++◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌↔◌
 from Prim.Native.Nat use zero, suc
-from native.List use get_elem?
-from Rattle.xml.specs use positions
+from native.List use get_elem?, get_elem?-eq-none
+from Rattle.xml.specs use Nodes, QueryStep, reachable, evaluate, positions, select, walk
 
 -- The next returned index is at least one greater than the last one.
 abbrev pub Ordered : ℕ → List ℕ → Type 0
@@ -41,3 +46,31 @@ exact i (suc k) (true ∷ rest) =
   let next : i + suc k ≡ i + 1 + k = omega in
   let ih = exact (i + 1) k rest in
   rw next ((elim [ inl same ↦ absurd omega | inr found ↦ ih.0 found ]), λ h. inr (ih.1 h))
+
+pub bit_at-returns {𝓁} : needs.bit_at-returns-goal {𝓁}
+bit_at-returns known = grind get_elem?-eq-none
+
+walk_length : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : QueryStep)
+  (scope : List Bool) (rows : Nodes) → length (walk first context prev step scope rows) ≡ length rows
+walk_length _ _ _ _ _ [] = refl
+walk_length first context prev step scope (row ∷ rows) =
+  let here = reachable first context prev step.0 scope row.1 in
+  let ih = walk_length first context prev step (scope ++ [ here ]) rows in
+  grind
+
+bounded : (rows : Nodes) (context : Option ℕ) (first : Bool) (prev : List Bool)
+  (steps : List QueryStep) → length prev ≤ length rows →
+  length (evaluate rows context first prev steps) ≤ length rows
+bounded _ _ _ _ [] ok = ok
+bounded rows context first prev (step ∷ rest) _ =
+  bounded rows context false _ rest (omega (walk_length first context prev step [] rows))
+
+pub in_bounds : (rows : Nodes) (context : Option ℕ) (steps : List QueryStep) (i : ℕ) →
+  Contains i (select rows context steps) → i < length rows
+in_bounds rows context steps i found =
+  let mask = evaluate rows context true [] steps in
+  let hit = (exact 0 i mask).0 (rw (show_zero i) found) in
+  omega (at_bound mask i hit, bounded rows context true [] steps omega)
+  where
+  show_zero : (i : ℕ) → 0 + i ≡ i
+  show_zero i = omega
