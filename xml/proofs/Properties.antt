@@ -1,0 +1,52 @@
+from Rattle.xml.specs use escape_text, text_byte
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, not, refl, true, ◌&&◌, ◌||◌, ℕ, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use drop, get_or
+from std.Path use ap, sym, ◌∙◌
+
+-- A left inverse on the encoder's image only. The first byte after '&'
+-- distinguishes amp, lt, gt and #13. No arbitrary XML parsing is implied.
+abbrev unquote : List ℕ → List ℕ
+unquote [] = []
+unquote (x ∷ xs) =
+  let rest = unquote xs in
+  let tag = get_or rest 0 0 in
+  cond (eqb x 38)
+    (cond (eqb tag 97) (38 ∷ drop 4 rest)
+    (cond (eqb tag 108) (60 ∷ drop 3 rest)
+    (cond (eqb tag 103) (62 ∷ drop 3 rest)
+                        (13 ∷ drop 4 rest))))
+    (x ∷ rest)
+
+undo_byte : (x : ℕ) (ys : List ℕ) → unquote (text_byte x ++ ys) ≡ x ∷ unquote ys
+undo_byte x ys = grind
+
+pub round_trip : (xs : List ℕ) → unquote (escape_text xs) ≡ xs
+round_trip [] = refl
+round_trip (x ∷ xs) = undo_byte x (escape_text xs) ∙ ap (x ∷◌) (round_trip xs)
+
+pub injective : (xs ys : List ℕ) → escape_text xs ≡ escape_text ys → xs ≡ ys
+injective xs ys same = sym (round_trip xs) ∙ ap unquote same ∙ round_trip ys
+
+-- Every '&' must begin one of the four complete reference spellings.
+abbrev starts : List ℕ → List ℕ → Bool
+starts [] _ = true
+starts (_ ∷ _) [] = false
+starts (b ∷ bs) (y ∷ ys) = eqb b y && starts bs ys
+
+abbrev reference : List ℕ → Bool
+reference xs =
+  starts [ 97, 109, 112, 59 ] xs || starts [ 108, 116, 59 ] xs ||
+  starts [ 103, 116, 59 ] xs || starts [ 35, 49, 51, 59 ] xs
+
+abbrev clean : List ℕ → Bool
+clean [] = true
+clean (b ∷ rest) =
+  not (eqb b 60 || eqb b 62 || eqb b 13) &&
+  (not (eqb b 38) || reference rest) && clean rest
+
+clean_byte : (x : ℕ) (ys : List ℕ) → clean (text_byte x ++ ys) ≡ clean ys
+clean_byte x ys = grind
+
+pub escaped_syntax : (xs : List ℕ) → clean (escape_text xs) ≡ true
+escaped_syntax [] = refl
+escaped_syntax (x ∷ xs) = clean_byte x (escape_text xs) ∙ escaped_syntax xs
