@@ -255,8 +255,8 @@ mise exec ruby@3.4.13 -- ./verify.sh
 | [元素查詢](xml/proofs/Query.antt) | 對每條已編譯路徑，索引出現在結果中若且唯若對應節點符合 [AnTT 路徑求值規格](xml/specs/Lib.antt)。所有結果都是範圍內的元素索引，且嚴格遞增。 |
 | [分段與長度](xml/specs/Lib.antt) | 任意切分後再串接等於一次轉義。長度為 n 的輸入，輸出介於 n 和 5n 位元組。 |
 | [語法與可逆性](xml/proofs/Properties.antt) | 輸出不含原始小於號、大於號或 CR，每個 `&` 都開始一個完整的指定參照。規格中的左逆函式能還原原文，因此不同輸入不會得到相同輸出。 |
-| [CLI 系統呼叫](cli/specs/Lib.antt) | 寫出的資料是已讀資料轉義後的前綴，最多還有 40,960 位元組待寫。退出碼 0 表示讀至 EOF 且完整輸出，退出碼 1 對應讀寫失敗。 |
-| [CLI 證明](cli/proofs/Lib.antt) | 包含短寫入與錯誤處理。[入口合約檢查](cli/proofs/Guarantee.antt)固定 `main` 的保證。 |
+| [CLI 系統呼叫](cli/specs/Lib.antt) | 寫出的資料是已讀資料轉義後的前綴，最多還有 40,960 位元組待寫。退出碼 0 表示讀至 EOF 且完整輸出，退出碼 1 對應讀寫失敗，包含成功但寫入 0 位元組。 |
+| [CLI 證明](cli/proofs/Lib.antt) | 包含短寫入、寫入 0 位元組與錯誤處理。[入口合約檢查](cli/proofs/Guarantee.antt)固定 `main` 的保證。 |
 
 CLI 可以等待輸入。證明沒有承諾執行時間、記憶體用量或排除資源耗盡。規格中的還原函式只用於證明，外部解析器與 Ruby 程式不在 AnTT 證明範圍內。
 
