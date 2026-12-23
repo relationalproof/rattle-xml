@@ -28,6 +28,17 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", "out.push(i);", "out.push(i / 2);", "xml/src/lib.rt", "positions"),
+            ("xml/src/lib.rt", "boundary = query_space(rest[0]);", "boundary = true;",
+             "xml/src/lib.rt", "contains_word"),
+            ("xml/src/lib.rt", "AttrOp::Equal => actual == expected", "AttrOp::Equal => actual != expected",
+             "xml/src/lib.rt", "compare_value"),
+            ("xml/src/lib.rt", "if !matches_field(fields,", "if matches_field(fields,",
+             "xml/src/lib.rt", "matches_filters"),
+            ("xml/src/lib.rt", "return i == j;", "return i != j;", "xml/src/lib.rt", "direct"),
+            ("xml/src/lib.rt", "deep && bit_at(scope, i)", "bit_at(scope, i)", "xml/src/lib.rt", "reachable"),
+            ("xml/src/lib.rt", "scope.push(inside);", "scope.push(true);", "xml/src/lib.rt", "walk"),
+            ("xml/src/lib.rt", "first, &prev, step);", "true, &prev, step);", "xml/src/lib.rt", "select"),
             ("xml/src/lib.rt", 'version != b"1.0"', 'version != b"1.1"', "xml/src/lib.rt", "declaration"),
             ("xml/src/lib.rt", 'label == b"UTF-8"', 'label == b"UTF-7"', "xml/src/lib.rt", "utf8_label"),
             ("xml/src/lib.rt", 'value != b"yes"', 'value != b"YES"', "xml/src/lib.rt", "standalone"),
