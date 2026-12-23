@@ -1,4 +1,4 @@
-//! XML 1.0 text validation, escaping and reference decoding.
+//! XML 1.0 text validation, escaping and reference decoding and tag scanning.
 
 #[total]
 fn append_bytes(out: &mut Vec<u8>, bytes: &[u8])
@@ -212,6 +212,88 @@ pub fn split_name(input: &[u8]) -> (&[u8], &[u8])
         first = false;
     }
     input.split_at(input.len())
+}
+
+/// Start, end and empty-element tags in document order.
+#[derive(Clone, Copy)]
+pub enum TagKind {
+    Start,
+    End,
+    Empty,
+}
+
+#[total]
+fn skip_space(mut rest: &[u8]) -> &[u8]
+    ensures { result.now ≡ specs.skip_space rest.now }
+    ensures bound { length result.now ≤ length rest.now }
+{
+    while rest.len() > 0 {
+        let b = rest[0];
+        if b != b' ' && b != b'\t' && b != b'\n' && b != b'\r' {
+            return rest;
+        }
+        rest = rest.split_at(1).1;
+    }
+    rest
+}
+
+#[total]
+fn tag_end<'a>(closing: bool, name: &'a [u8], rest: &'a [u8]) -> Option<(TagKind, &'a [u8], &'a [u8])>
+    ensures {
+        (elim result [ None ↦ None | Some t ↦ Some (t.0, t.1.now, t.2.now) ])
+            ≡ specs.tag_end closing name.now rest.now
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.2.now < length rest.now ] }
+{
+    let (&b, tail) = rest.split_first()?;
+    if b == b'>' {
+        let kind = if closing { TagKind::End } else { TagKind::Start };
+        return Some((kind, name, tail));
+    }
+    if b == b'/' && !closing {
+        let (&end, after) = tail.split_first()?;
+        if end == b'>' {
+            return Some((TagKind::Empty, name, after));
+        }
+    }
+    None
+}
+
+#[total]
+fn tag_body(closing: bool, input: &[u8]) -> Option<(TagKind, &[u8], &[u8])>
+    ensures {
+        specs.TagBody closing input.now
+            (elim result [ None ↦ None | Some t ↦ Some (t.0, t.1.now, t.2.now) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.2.now < length input.now ] }
+{
+    let (name, rest) = split_name(input);
+    if name.len() == 0 {
+        return None;
+    }
+    tag_end(closing, name, skip_space(rest))
+}
+
+/// Read one attribute-free XML tag at byte zero, borrowing the name and
+/// unconsumed suffix. None includes incomplete and unsupported markup.
+#[total]
+pub fn split_tag(input: &[u8]) -> Option<(TagKind, &[u8], &[u8])>
+    ensures {
+        specs.TagScan input.now
+            (elim result [ None ↦ None | Some t ↦ Some (t.0, t.1.now, t.2.now) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.2.now < length input.now ] }
+{
+    let (&open, body) = input.split_first()?;
+    if open != b'<' {
+        return None;
+    }
+    let (&first, tail) = body.split_first()?;
+    if first == b'/' {
+        tag_body(true, tail)
+    } else {
+        tag_body(false, body)
+    }
 }
 
 #[cfg(test)]

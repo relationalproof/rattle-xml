@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use Bool, eqb, true, List, length, ℕ, ◌++◌, ◌≡◌, ◌≤◌
-from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given
+from Rattle.xml.crate.given use append_bytes-given, escape_text-given, invalid_offset-given, number-given, split_name-given, skip_space-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 use Rattle.xml.specs as specs
 
@@ -42,5 +42,12 @@ Naming input rest first =
 abbrev pub split_name {𝓁} : split_name-given {𝓁, _}
 split_name = record {
   loop-rest = λ now. Naming now.input.now now.rest.now now.first;
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub skip_space {𝓁} : skip_space-given {𝓁, _}
+skip_space = record {
+  loop-rest = λ now. (length now.rest.now ≤ length now.args.rest.now) ×
+    (specs.skip_space now.rest.now ≡ specs.skip_space now.args.rest.now);
   loop-rest-measure = λ now. length now.rest;
 }

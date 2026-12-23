@@ -181,3 +181,45 @@ fn no_name() {
     assert!(super::split_name(b"\x80x").1 == b"\x80x");
     assert!(super::split_name("\u{301}x".as_bytes()).0.len() == 0);
 }
+
+#[test]
+fn adjacent_tags() {
+    use super::TagKind;
+    let doc = "<茶\t><🌱-1 \r\n/></茶 >尾".as_bytes();
+    let Some((TagKind::Start, root, children)) = super::split_tag(doc) else { panic!() };
+    assert!(root == "茶".as_bytes() && children == "<🌱-1 \r\n/></茶 >尾".as_bytes());
+    let Some((TagKind::Empty, child, closing)) = super::split_tag(children) else { panic!() };
+    assert!(child == "🌱-1".as_bytes() && closing == "</茶 >尾".as_bytes());
+    let Some((TagKind::End, end, tail)) = super::split_tag(closing) else { panic!() };
+    assert!(end == root && tail == "尾".as_bytes());
+}
+
+#[test]
+fn tag_boundaries() {
+    use super::TagKind;
+    let Some((TagKind::Empty, name, tail)) = super::split_tag(b"<x:y/>\xff") else { panic!() };
+    assert!(name == b"x:y" && tail == b"\xff");
+    assert!(matches!(super::split_tag(b"<_>"), Some((TagKind::Start, _, _))));
+    assert!(matches!(super::split_tag(b"</a\r\n>"), Some((TagKind::End, _, _))));
+    assert!(super::split_tag(b"<x\xff>").is_none());
+    assert!(super::split_tag(b"<x\x0b/>").is_none());
+    assert!(super::split_tag(b"<x\xc2\xa0/>").is_none());
+}
+
+#[test]
+fn incomplete_or_unsupported_tags() {
+    assert!(super::split_tag(b"").is_none());
+    assert!(super::split_tag(b"<").is_none());
+    assert!(super::split_tag(b"</").is_none());
+    assert!(super::split_tag(b"<>").is_none());
+    assert!(super::split_tag(b"</>").is_none());
+    assert!(super::split_tag(b"< />").is_none());
+    assert!(super::split_tag(b"<1a>").is_none());
+    assert!(super::split_tag(b"<a/").is_none());
+    assert!(super::split_tag(b"<a/ >").is_none());
+    assert!(super::split_tag(b"</a/>").is_none());
+    assert!(super::split_tag(b"<a b='c'>").is_none());
+    assert!(super::split_tag(b"<?xml?>").is_none());
+    assert!(super::split_tag(b"<!-- -->").is_none());
+    assert!(super::split_tag(b"text<a>").is_none());
+}

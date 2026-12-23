@@ -1,3 +1,4 @@
+from Rattle.xml.types use TagKind, Start, End, Empty
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode_all
 from RattleGenerated.Prelude use
@@ -138,3 +139,36 @@ abbrev pub NameScan : List ℕ → List ℕ → List ℕ → Type 0
 NameScan input name rest =
   (cs : List ℕ) × NameChars true cs × (name ≡ encode_all cs) × (input ≡ name ++ rest)
     × Stopped (eqb (length cs) 0) rest
+
+-- XML whitespace [3] is limited to four ASCII bytes.
+abbrev pub skip_space : List ℕ → List ℕ
+skip_space [] = []
+skip_space (b ∷ bs) = cond (eqb b 32 || eqb b 9 || eqb b 10 || eqb b 13)
+  (skip_space bs) (b ∷ bs)
+
+abbrev pub TagResult : Type 0
+TagResult = Option (TagKind × List ℕ × List ℕ)
+
+abbrev pub empty_end : List ℕ → List ℕ → TagResult
+empty_end _ [] = None
+empty_end name (b ∷ bs) = cond (eqb b 62) (Some (Empty, name, bs)) None
+
+abbrev pub tag_end : Bool → List ℕ → List ℕ → TagResult
+tag_end _ _ [] = None
+tag_end closing name (b ∷ bs) =
+  cond (eqb b 62) (Some (cond closing End Start, name, bs))
+    (cond (eqb b 47) (cond closing None (empty_end name bs)) None)
+
+-- Attribute-free subset of [40], [42] and [44]. Require a nonempty Name.
+abbrev pub TagBody : Bool → List ℕ → TagResult → Type 0
+TagBody closing input result =
+  (name : List ℕ) × (rest : List ℕ) × NameScan input name rest ×
+  (result ≡ cond (eqb (length name) 0) None (tag_end closing name (skip_space rest)))
+
+abbrev pub TagScan : List ℕ → TagResult → Type 0
+TagScan [] result = result ≡ None
+TagScan (_ ∷ []) result = result ≡ None
+TagScan (a ∷ b ∷ rest) result =
+  cond (eqb a 60)
+    (cond (eqb b 47) (TagBody true rest result) (TagBody false (b ∷ rest) result))
+    (result ≡ None)
