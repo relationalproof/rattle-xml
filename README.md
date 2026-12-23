@@ -263,7 +263,7 @@ The CLI may block waiting for input. The proofs do not promise runtime bounds, m
 | Test suite | Coverage |
 | --- | --- |
 | [Rattle unit tests](xml/src/tests.rt) | 49 cases covering UTF-8 errors, first error offsets, entities, attributes, mixed content, declarations, processing instructions, document structure, DOM, and queries, including 4,096-level nested elements. Walks all 1,114,112 Unicode code points to test name rules and decimal/hexadecimal references. |
-| [Streaming tests](tests/stream.py) | All 65,536 byte pairs, 8 KiB and 16 KiB boundaries, plus failure paths for reading a directory and writing to `/dev/full`. |
+| [Streaming tests](tests/stream.py) | All 65,536 byte pairs, 8 KiB and 16 KiB boundaries, read failure on a directory, write failure on `/dev/full`, and deterministic `ptrace` zero-byte write fault injection (immediate and after a partial write). |
 | [Nokogiri interop tests](tests/nokogiri.rb) | 6 examples and all 1,112,033 XML 1.0 valid character values, strictly parsed in batches and compared verbatim. |
 | [Tag interop tests](tests/tags.rb) | Reads 16 documents with Nokogiri Reader, comparing 50 tag events for kind, name, and order, plus 19 attribute names and values, confirming full input consumption. Also checks rejection of 8 malformed documents. |
 | [Content and document interop tests](tests/tags.rb) | Compares 12 content nodes against Nokogiri DOM. Combines two sets of 8 tokens (including empty string) into 8,192 sequences of length 4, comparing `is_document`, `document_error_offset`, and `parse_dom` against Nokogiri strict mode acceptance/rejection. Because Nokogiri 1.19.7's Reader preserves raw CRLF in CDATA, DOM mode is used here to check line endings. |
