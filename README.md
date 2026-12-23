@@ -1,8 +1,8 @@
 # RattleXML
 
-A Rattle scanner, document checker, DOM parser, and element query engine for a subset of XML 1.0 encoded in UTF-8, with AnTT proofs for the library and streaming Linux CLI. RattleRuby can opt into a read-only subset of the Nokogiri XML API. A separate load shim supports selected Rails helpers. HTML sanitization is unavailable.
+A general-purpose, formally verified XML 1.0 (UTF-8) library written in Rattle, providing a scanner, document validator, DOM parser, and element query engine with AnTT proofs, alongside a verified streaming Linux CLI. Optional integration layers expose a read-only Nokogiri XML API subset for RattleRuby and a separate load shim for selected Rails helpers. HTML parsing and HTML sanitization are out of scope.
 
-RattleXML is written in Rattle and uses AnTT to specify and verify its core functions, with the long-term goal of providing a Nokogiri-compatible interface for running Rails on RattleRuby. It currently supports XML 1.0 element text validation, escaping, and single-reference decoding, as well as scanning tags, attributes, text, CDATA, comments, and processing instructions. It can validate complete documents within the supported subset or build a DOM for reading and querying from Rattle and RattleRuby. The `escape_text` CLI performs escaping only. An optional [RattleRuby load shim](compat/lib/nokogiri.rb) lets Rails load selected Action View helpers. Full XML specification coverage, HTML parsing, and HTML sanitization are not yet supported.
+The core `//xml` crate has no Ruby or Nokogiri dependency: every non-test function is marked `#[total]` and proven against AnTT specifications covering XML 1.0 text validation, escaping, single-reference decoding, tag and attribute scanning, element content, prologs, processing instructions, full document validation, DOM construction, and element queries. The `escape_text` CLI proves its Linux read/write syscall behavior end-to-end. Optional integration layers (`integration/`, `compat/lib/`) demonstrate embedding the verified core into RattleRuby as one concrete consumer, while Nokogiri (libxml2) also serves as an external differential-testing reference. Full XML specification coverage (such as DTDs and XML Namespaces) is not yet implemented.
 
 ## Running Locally
 
@@ -183,52 +183,6 @@ assert!(hits.len() == 1 && hits[0] == 1);
 
 Each step scans all nodes once in order, using parent indices to determine scope. Even when multiple ancestors match the previous step, a descendant appears at most once. Scratch space scales linearly with node count. Attribute matching adds cost proportional to the number of filters, attribute count, and string lengths.
 
-## Reading XML in RattleRuby
-
-This feature is optional. It requires the `rattle/examples/rattleruby` sources in the sibling Rattle checkout, which are not yet included in the public revision `7c0765227` noted above. The [build script](build-rattleruby.py) patches a temporary copy with the [VM bridge](integration/rattle_xml.rt) and links `//xml` directly into `build/rattleruby-xml`. The original RattleRuby sources and binary are left untouched.
-
-```sh
-# Build the binary only with ./build-rattleruby.py
-# Build and compare against CRuby with Nokogiri installed
-mise exec ruby@3.4.13 -- ./check-dom.sh
-./build/rattleruby-xml -I "$PWD/compat/lib" <<'RB'
-require "rattle_xml"
-doc = Nokogiri.XML("<tea id='1'>water<b>ice</b><!--skip--></tea>")
-puts doc.root["id"]
-puts doc.root.text
-RB
-```
-
-The example prints `1` and `waterice`. Enable the [read-only API](compat/lib/rattle_xml.rb) with `require "rattle_xml"` or `-r rattle_xml`. Requiring only `nokogiri` retains the Rails load-shim behavior described below.
-
-- `RattleXML.parse`, `Nokogiri.XML`, `Nokogiri::XML.parse`, and `Nokogiri::XML::Document.parse` each accept a single UTF-8 string. Malformed input or unsupported constructs raise `Nokogiri::XML::SyntaxError` whose message includes the byte error offset described above. Error recovery, extra arguments, and configuration blocks are not supported.
-- Supported accessors include `root`, `parent`, `document`, `children`, `element_children`, `name`, `type`, `keys`, and `node["id"]`. `children` is a frozen Ruby `Array` and does not provide Nokogiri `NodeSet` query methods.
-- `text` and `content` on elements and documents concatenate descendant text and CDATA nodes in order, skipping comments and processing instructions. Processing instruction nodes support `processing_instruction?`, `name`, and `content`. Serialization, fragment parsing, and HTML sanitization are not yet available.
-
-### Using the CSS and XPath Subset
-
-```ruby
-require "rattle_xml"
-doc = Nokogiri.XML("<menu><tea id='1' class='hot'>black tea</tea><tea id='2'>green tea</tea></menu>")
-puts doc.css("menu > tea").map { |tea| tea["id"] }.join(",")  # 1,2
-puts doc.at_css("tea.hot").text                              # black tea
-puts doc.root.xpath("./tea[@id]").size                       # 2
-puts doc.at_xpath("//tea[@id='2']").text                     # green tea
-```
-
-| Query | Supported syntax |
-| --- | --- |
-| CSS | `tea`, `*`, `#one`, `.hot`, `tea.hot[lang='en']`, `[id]`, `menu tea`, `menu > tea` |
-| XPath | `/menu/tea`, `//tea`, `tea`, `./tea`, `.//tea`, `*`, `tea[@id]`, `tea[@id="2"]` |
-
-`css` searches descendants below the current node. XPath `/` and `//` start at the document, while `./`, `.//`, and unprefixed paths start at the current node. Names and attribute values are case-sensitive. Attribute filters match parsed values. Queries apply only to XML without namespaces; prefixes cannot be resolved and default namespaces are not applied.
-
-`css` and `xpath` return a read-only `Nokogiri::XML::NodeSet` supporting `each`, `map`, `[]`, `size`, `first`, `last`, `empty?`, and `text`. `at_css` and `at_xpath` return the first matching original node, or `nil` if none matches. Each query copies element names and attributes from parsed data for the core engine to match, and currently computes the full result even when only the first match is requested.
-
-Only a single query string is accepted per call. CSS selector groups, escapes, and pseudo-classes, as well as XPath positional predicates, functions, unions, and returning attribute nodes, are not yet supported. Unparseable queries raise `Nokogiri::CSS::SyntaxError` or `Nokogiri::XML::XPath::SyntaxError` without executing any partial path.
-
-The [acceptance script](tests/dom/check.rb) runs the same program on CRuby/Nokogiri and RattleRuby, comparing 35 nodes across 5 documents as well as [58 queries](tests/dom/query.rb), first-match results, and node identity. A 256-level nested element test covers text extraction and overlapping ancestors. RattleRuby also tests 15 error offsets, 26 rejected queries, unsupported operations, and node freezing. This suite is separate from `./verify.sh`. AnTT proofs cover the Rattle XML core; CSS and XPath string compilation, VM bridging, and the Ruby layer are currently verified by tests.
-
 ## Formal Verification and Testing
 
 ```sh
@@ -285,13 +239,63 @@ All other bytes are preserved verbatim, including quotes, LF, and multi-byte UTF
 
 The [implementation and contracts](xml/src/lib.rt) require the output to equal the byte sequence defined by the [AnTT specification](xml/specs/Lib.antt). The [loop invariant](xml/proofs/Invariants.antt) connects the emitted prefix with the escaped remaining input. The [chunking property](xml/specs/Lib.antt) proves that splitting input at any byte boundary, escaping each half, and concatenating the outputs equals escaping the whole input at once. CLI I/O and Nokogiri parsing behavior are verified by tests.
 
-## Loading Rails Text Helpers in RattleRuby
+## Optional Integrations and Compatibility Layers
+
+The core `//xml` library is independent of Ruby and Rails. The optional layers below show one concrete integration path—embedding RattleXML in RattleRuby to serve a read-only Nokogiri XML API subset and a Rails helper load shim.
+
+### RattleRuby Read-Only XML API (Nokogiri Subset)
+
+This integration is optional. It requires the `rattle/examples/rattleruby` sources in the sibling Rattle checkout, which are not yet included in the public revision `7c0765227` noted above. The [build script](build-rattleruby.py) patches a temporary copy with the [VM bridge](integration/rattle_xml.rt) and links `//xml` directly into `build/rattleruby-xml`. The original RattleRuby sources and binary are left untouched.
+
+```sh
+# Build the binary only with ./build-rattleruby.py
+# Build and compare against CRuby with Nokogiri installed
+mise exec ruby@3.4.13 -- ./check-dom.sh
+./build/rattleruby-xml -I "$PWD/compat/lib" <<'RB'
+require "rattle_xml"
+doc = Nokogiri.XML("<tea id='1'>water<b>ice</b><!--skip--></tea>")
+puts doc.root["id"]
+puts doc.root.text
+RB
+```
+
+The example prints `1` and `waterice`. Enable the [read-only API](compat/lib/rattle_xml.rb) with `require "rattle_xml"` or `-r rattle_xml`. Requiring only `nokogiri` retains the Rails load-shim behavior described below.
+
+- `RattleXML.parse`, `Nokogiri.XML`, `Nokogiri::XML.parse`, and `Nokogiri::XML::Document.parse` each accept a single UTF-8 string. Malformed input or unsupported constructs raise `Nokogiri::XML::SyntaxError` whose message includes the byte error offset described above. Error recovery, extra arguments, and configuration blocks are not supported.
+- Supported accessors include `root`, `parent`, `document`, `children`, `element_children`, `name`, `type`, `keys`, and `node["id"]`. `children` is a frozen Ruby `Array` and does not provide Nokogiri `NodeSet` query methods.
+- `text` and `content` on elements and documents concatenate descendant text and CDATA nodes in order, skipping comments and processing instructions. Processing instruction nodes support `processing_instruction?`, `name`, and `content`. Serialization, fragment parsing, and HTML sanitization are not yet available.
+
+#### Using the CSS and XPath Subset
+
+```ruby
+require "rattle_xml"
+doc = Nokogiri.XML("<menu><tea id='1' class='hot'>black tea</tea><tea id='2'>green tea</tea></menu>")
+puts doc.css("menu > tea").map { |tea| tea["id"] }.join(",")  # 1,2
+puts doc.at_css("tea.hot").text                              # black tea
+puts doc.root.xpath("./tea[@id]").size                       # 2
+puts doc.at_xpath("//tea[@id='2']").text                     # green tea
+```
+
+| Query | Supported syntax |
+| --- | --- |
+| CSS | `tea`, `*`, `#one`, `.hot`, `tea.hot[lang='en']`, `[id]`, `menu tea`, `menu > tea` |
+| XPath | `/menu/tea`, `//tea`, `tea`, `./tea`, `.//tea`, `*`, `tea[@id]`, `tea[@id="2"]` |
+
+`css` searches descendants below the current node. XPath `/` and `//` start at the document, while `./`, `.//`, and unprefixed paths start at the current node. Names and attribute values are case-sensitive. Attribute filters match parsed values. Queries apply only to XML without namespaces; prefixes cannot be resolved and default namespaces are not applied.
+
+`css` and `xpath` return a read-only `Nokogiri::XML::NodeSet` supporting `each`, `map`, `[]`, `size`, `first`, `last`, `empty?`, and `text`. `at_css` and `at_xpath` return the first matching original node, or `nil` if none matches. Each query copies element names and attributes from parsed data for the core engine to match, and currently computes the full result even when only the first match is requested.
+
+Only a single query string is accepted per call. CSS selector groups, escapes, and pseudo-classes, as well as XPath positional predicates, functions, unions, and returning attribute nodes, are not yet supported. Unparseable queries raise `Nokogiri::CSS::SyntaxError` or `Nokogiri::XML::XPath::SyntaxError` without executing any partial path.
+
+The [acceptance script](tests/dom/check.rb) runs the same program on CRuby/Nokogiri and RattleRuby, comparing 35 nodes across 5 documents as well as [58 queries](tests/dom/query.rb), first-match results, and node identity. A 256-level nested element test covers text extraction and overlapping ancestors. RattleRuby also tests 15 error offsets, 26 rejected queries, unsupported operations, and node freezing. This suite is separate from `./verify.sh`. AnTT proofs cover the Rattle XML core; CSS and XPath string compilation, VM bridging, and the Ruby layer are currently verified by tests.
+
+### Rails Action View Text Helper Load Shim
 
 When running RattleRuby, place `-I /path/to/rattle-xml/compat/lib` ahead of gem load paths. This directory is opt-in for RattleRuby only; CRuby tests continue to use upstream Nokogiri. No changes to Rails, Loofah, or other installed gems are needed.
 
 `compat/lib/nokogiri.rb` defines in Ruby the document and fragment classes that Loofah subclasses on load, and reports that Gumbo and libxml2 are unavailable. Rails acceptance tests use `rattleruby.openssl` without loading `rattle_xml`. This layer has no AnTT proofs. **Do not rely on it for HTML sanitization.** When non-empty input needs parsing, `sanitize`, `strip_tags`, `strip_links`, and default `simple_format` raise `NotImplementedError`.
 
-### Re-running Acceptance Tests
+#### Re-running Acceptance Tests
 
 This optional test depends on `rattle/examples/rattleruby`, which is not yet included in the public Rattle revision mentioned above. It requires the sibling RattleRuby sources (including `rails/activated_gems.rb` and `rails/routed_json.rb`), a built `rattleruby.openssl`, and RattleRuby's Rails test gems. Local testing used CRuby 3.4.13, Rails 8.1.4.1, Loofah 2.25.3, rails-html-sanitizer 1.7.2, and Nokogiri 1.19.7. Override executables with `RAILS_RUBY` and `RATTLERUBY`.
 
@@ -316,11 +320,12 @@ ProbeApp currently cannot activate the `sqlite3` gem after initialization finish
 
 `--require-full-boot` requires the full app under the original load setup to also return the same two SQLite query results as CRuby, and currently exits with status 1.
 
-## Next Steps
+## Roadmap
 
-1. Bring query string compilation under formal verification and reduce data copying across repeated queries.
-2. Add XML serialization with round-trip verification and compare outputs against CRuby and Nokogiri.
-3. Re-run strict acceptance checks once RattleRuby supports SQLite.
+1. Add verified XML serialization (attribute escaping and DOM serialization) with formal round-trip checks and differential testing against Nokogiri.
+2. Add XML Namespaces support across scanning, document validation, DOM nodes, and element queries.
+3. Bring query string compilation into the Rattle core under formal verification and reduce data copying across repeated queries.
+4. Expose streaming pull/event APIs for low-memory XML processing, and re-run strict RattleRuby/Rails acceptance checks once SQLite is supported.
 
 ## License
 
