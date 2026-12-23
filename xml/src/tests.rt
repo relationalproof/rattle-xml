@@ -68,3 +68,20 @@ fn checked_text() {
     assert!(matches!(super::try_escape_text(b"<\x00&"), Err(1)));
     assert!(matches!(super::try_escape_text(b"&\xf0\x9f"), Err(1)));
 }
+
+// Walk the whole Unicode range. Express exclusions independently of the
+// production's inclusive ranges, then exercise the UTF-8 decoder as well.
+#[test]
+fn every_code_point() {
+    for n in 0u32..0x110000 {
+        let forbidden = (n < 32 && n != 9 && n != 10 && n != 13)
+            || (0xd800 <= n && n < 0xe000) || n == 0xfffe || n == 0xffff;
+        assert!(super::is_xml_char(n) == !forbidden);
+        if let Some(c) = char::from_u32(n) {
+            let mut bytes = [0u8; 4];
+            let text = c.encode_utf8(&mut bytes);
+            let expected = if forbidden { Some(0) } else { None };
+            assert!(super::invalid_offset(text.as_bytes()) == expected);
+        }
+    }
+}
