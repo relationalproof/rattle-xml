@@ -175,27 +175,29 @@ TagScan (_ ∷ []) result = result ≡ None
 TagScan (a ∷ b ∷ rest) result =
   tag_branch (eqb a 60) (eqb b 47) b rest result
 
--- XML 1.0 §2.11 and §3.3.3, for CDATA attributes without a DTD.
+-- XML 1.0 §2.11 and §3.3.3. Text retains tabs and LF. Turn CR and
+-- CRLF into LF outside attributes, and disable expansion in literal sections.
 -- A referenced character is appended directly. Only literal whitespace
 -- is normalized, with a single space for a CRLF sequence.
-abbrev pub literal : Bool → ℕ → List ℕ
-literal cr b =
+abbrev pub literal : Bool → Bool → ℕ → List ℕ
+literal attribute cr b =
   cond (cr && eqb b 10) []
-    (cond (eqb b 9 || eqb b 10 || eqb b 13) [ 32 ] [ b ])
+    (cond (attribute && (eqb b 9 || eqb b 10 || eqb b 13)) [ 32 ]
+      (cond (eqb b 13) [ 10 ] [ b ]))
 
-abbrev pub normalize : List ℕ → List ℕ → Bool → List ℕ → Option (List ℕ)
-normalize out ref cr [] = cond (eqb (length ref) 0) (Some out) None
-normalize out ref cr (b ∷ bs) =
-  cond (eqb b 60) None
+abbrev pub normalize : Bool → Bool → List ℕ → List ℕ → Bool → List ℕ → Option (List ℕ)
+normalize attribute expand out ref cr [] = cond (eqb (length ref) 0) (Some out) None
+normalize attribute expand out ref cr (b ∷ bs) =
+  cond (expand && eqb b 60) None
     (cond (eqb (length ref) 0)
-      (cond (eqb b 38)
-        (normalize out [ 38 ] false bs)
-        (normalize (out ++ literal cr b) [] (eqb b 13) bs))
+      (cond (expand && eqb b 38)
+        (normalize attribute expand out [ 38 ] false bs)
+        (normalize attribute expand (out ++ literal attribute cr b) [] (eqb b 13) bs))
       (cond (eqb b 59)
         (elim (reference (ref ++ [ 59 ])) [
           None ↦ None
-        | Some c ↦ normalize (out ++ encode c) [] false bs ])
-        (normalize out (ref ++ [ b ]) false bs)))
+        | Some c ↦ normalize attribute expand (out ++ encode c) [] false bs ])
+        (normalize attribute expand out (ref ++ [ b ]) false bs)))
 
 -- [25] Eq and [10] AttValue. Locate the first matching quote, retaining
 -- the opposite quote as ordinary data and leaving the suffix untouched.
@@ -225,7 +227,7 @@ AttrResult = Option (List ℕ × List ℕ × List ℕ)
 abbrev pub Value : List ℕ → RawValue → AttrResult → Type 0
 Value _ None r = r ≡ None
 Value name (Some t) r =
-  (Valid t.0 × (r ≡ elim (normalize [] [] false t.0) [
+  (Valid t.0 × (r ≡ elim (normalize true true [] [] false t.0) [
     None ↦ None
   | Some value ↦ Some (name, value, t.1) ])) ⊎
   ((¬ Valid t.0) × (r ≡ None))

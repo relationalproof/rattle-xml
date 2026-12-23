@@ -226,22 +226,22 @@ fn incomplete_or_unsupported_tags() {
 
 #[test]
 fn attribute_normalization() {
-    let Some(out) = super::normalize(b"\r\n\n\t\r&#9;&#xA;&#13;\n") else { panic!() };
+    let Some(out) = super::normalize(b"\r\n\n\t\r&#9;&#xA;&#13;\n", true, true) else { panic!() };
     assert!(out.as_slice() == b"    \t\n\r ");
-    let Some(decoded) = super::normalize(b"&lt;&gt;&quot;&apos;&amp;amp;&#x8336;") else { panic!() };
+    let Some(decoded) = super::normalize(b"&lt;&gt;&quot;&apos;&amp;amp;&#x8336;", true, true) else { panic!() };
     assert!(decoded.as_slice() == "<>\"'&amp;茶".as_bytes());
-    let Some(blank) = super::normalize(b"") else { panic!() };
+    let Some(blank) = super::normalize(b"", true, true) else { panic!() };
     assert!(blank.len() == 0);
 }
 
 #[test]
 fn malformed_attribute_content() {
-    assert!(super::normalize(b"raw<markup").is_none());
-    assert!(super::normalize(b"x & y").is_none());
-    assert!(super::normalize(b"&amp").is_none());
-    assert!(super::normalize(b"&unknown;").is_none());
-    assert!(super::normalize(b"&#x0;").is_none());
-    assert!(super::normalize(b"&amp;&;").is_none());
+    assert!(super::normalize(b"raw<markup", true, true).is_none());
+    assert!(super::normalize(b"x & y", true, true).is_none());
+    assert!(super::normalize(b"&amp", true, true).is_none());
+    assert!(super::normalize(b"&unknown;", true, true).is_none());
+    assert!(super::normalize(b"&#x0;", true, true).is_none());
+    assert!(super::normalize(b"&amp;&;", true, true).is_none());
 }
 
 #[test]
@@ -317,4 +317,12 @@ fn invalid_tag_attributes() {
     assert!(split_tag_with_attributes(b"</a x='1'>").is_none());
     assert!(split_tag_with_attributes(b"< x='1'>").is_none());
     assert!(split_tag_with_attributes(b"<!DOCTYPE r>").is_none());
+}
+
+#[test]
+fn content_normalization() {
+    let Some(text) = super::normalize(b"\t\r\n\r&amp;&#13;\n", false, true) else { panic!() };
+    assert!(text.as_slice() == b"\t\n\n&\r\n");
+    let Some(raw) = super::normalize(b"<&amp;\t\r\n\r&", false, false) else { panic!() };
+    assert!(raw.as_slice() == b"<&amp;\t\n\n&");
 }

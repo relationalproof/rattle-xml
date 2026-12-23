@@ -54,8 +54,8 @@ skip_space = record {
 
 abbrev pub normalize {𝓁} : normalize-given {𝓁, _}
 normalize = record {
-  loop-b = λ now. specs.normalize now.out now.pending now.cr now.b-iterator
-    ≡ specs.normalize [] [] false now.raw.now;
+  loop-b = λ now. specs.normalize now.attribute now.expand now.out now.pending now.cr now.b-iterator
+    ≡ specs.normalize now.attribute now.expand [] [] false now.raw.now;
 }
 
 abbrev pub delimiter {𝓁} : delimiter-given {𝓁, _}
