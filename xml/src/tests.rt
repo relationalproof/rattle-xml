@@ -326,3 +326,18 @@ fn content_normalization() {
     let Some(raw) = super::normalize(b"<&amp;\t\r\n\r&", false, false) else { panic!() };
     assert!(raw.as_slice() == b"<&amp;\t\n\n&");
 }
+
+#[test]
+fn content_boundaries() {
+    let Some((raw, tail)) = super::text_run(b"one &lt;<x>") else { panic!() };
+    assert!(raw == b"one &lt;" && tail == b"<x>");
+    assert!(super::text_run(b"<a>").is_none());
+    assert!(super::text_run(b"x]]>y").is_none());
+    let Some((data, after)) = super::section(b"]]]>]]>", false) else { panic!() };
+    assert!(data == b"]" && after == b"]]>");
+    let Some((comment, rest)) = super::section(b"a-b-->tail", true) else { panic!() };
+    assert!(comment == b"a-b" && rest == b"tail");
+    assert!(super::section(b"--x-->", true).is_none());
+    assert!(super::section(b"--->", true).is_none());
+    assert!(super::section(b"unterminated]]", false).is_none());
+}

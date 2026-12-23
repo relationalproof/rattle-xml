@@ -1,3 +1,4 @@
+from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
@@ -312,3 +313,35 @@ Absent k (pair ∷ rest) = (pair.0 ≢ k) × Absent k rest
 abbrev pub Distinct : Fields → Type 0
 Distinct [] = ⊤
 Distinct (pair ∷ rest) = Absent pair.0 rest × Distinct rest
+
+-- Scan from left to right, consuming one byte after a mismatch so that
+-- overlapping candidates such as ]]]> are not skipped.
+abbrev pub marker : List ℕ → ℕ → List ℕ → Option ℕ
+marker _ _ [] = None
+marker stop i (b ∷ bs) = cond (starts_with eqb (b ∷ bs) stop)
+  (Some i) (marker stop (i + 1) bs)
+
+abbrev pub cdata_end : List ℕ
+cdata_end = [ 93, 93, 62 ]
+
+-- [14] A nonempty run through the next '<' or EOF. The literal CDATA
+-- terminator is forbidden before decoding character references.
+abbrev pub text_run : List ℕ → RawValue
+text_run xs =
+  let n : ℕ = elim (delimiter 60 0 xs) [ None ↦ length xs | Some i ↦ i ] in
+  let raw = take n xs in
+  cond (eqb n 0) None
+    (elim (marker cdata_end 0 raw) [ Some _ ↦ None | None ↦ Some (raw, drop n xs) ])
+
+-- [15] A comment's first '--' must be immediately followed by '>'.
+-- [18] A CDATA section ends at the first ']]>'.
+abbrev pub section : Bool → List ℕ → RawValue
+section comment xs =
+  let stop = cond comment [ 45, 45 ] cdata_end in
+  elim (marker stop 0 xs) [
+    None ↦ None
+  | Some n ↦
+    let rest = drop (n + length stop) xs in
+    cond comment
+      (cond (starts_with eqb rest [ 62 ]) (Some (take n xs, drop 1 rest)) None)
+      (Some (take n xs, rest)) ]

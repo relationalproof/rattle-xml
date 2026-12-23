@@ -494,5 +494,63 @@ pub fn split_tag_with_attributes(input: &[u8]) -> Option<(TagKind, &[u8], Attrib
     open_body(body)
 }
 
+#[total]
+fn marker(input: &[u8], stop: &[u8]) -> Option<usize>
+    ensures { result ≡ specs.marker stop.now 0 input.now }
+    ensures fits { elim result [ None ↦ ⊤ | Some i ↦ i + length stop.now ≤ length input.now ] }
+{
+    let mut rest = input;
+    let mut i = 0;
+    while rest.len() > 0 {
+        if rest.starts_with(stop) {
+            return Some(i);
+        }
+        rest = rest.split_at(1).1;
+        i += 1;
+    }
+    None
+}
+
+#[total]
+fn text_run(input: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures {
+        (elim result [ None ↦ None | Some t ↦ Some (t.0.now, t.1.now) ]) ≡ specs.text_run input.now
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+{
+    let n = match delimiter(input, b'<') {
+        Some(i) => i,
+        None => input.len(),
+    };
+    if n == 0 {
+        return None;
+    }
+    let (raw, rest) = input.split_at(n);
+    if marker(raw, b"]]>").is_some() {
+        return None;
+    }
+    Some((raw, rest))
+}
+
+#[total]
+fn section(input: &[u8], comment: bool) -> Option<(&[u8], &[u8])>
+    ensures {
+        (elim result [ None ↦ None | Some t ↦ Some (t.0.now, t.1.now) ]) ≡ specs.section comment input.now
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+{
+    let stop: &[u8] = if comment { b"--" } else { b"]]>" };
+    let n = marker(input, stop)?;
+    let raw = input.split_at(n).0;
+    let rest = input.split_at(n + stop.len()).1;
+    if comment {
+        if !rest.starts_with(b">") {
+            return None;
+        }
+        return Some((raw, rest.split_at(1).1));
+    }
+    Some((raw, rest))
+}
+
 #[cfg(test)]
 mod tests;
