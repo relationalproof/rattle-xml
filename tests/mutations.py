@@ -28,6 +28,13 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", "out.push(b' ');", "out.push(b'_');", "xml/src/lib.rt", "normalize"),
+            ("xml/src/lib.rt", "cr = b == b'\\r';", "cr = false;", "xml/src/lib.rt", "normalize"),
+            ("xml/src/lib.rt", "rest[0] == quote", "rest[0] != quote", "xml/src/lib.rt", "delimiter"),
+            ("xml/src/lib.rt", "eq != b'='", "eq != b':'", "xml/src/lib.rt", "assignment"),
+            ("xml/src/lib.rt", "entry.0.as_slice() == key", "entry.1.as_slice() == key", "xml/src/lib.rt", "has_key"),
+            ("xml/src/lib.rt", "if has_key(&fields, key)", "if has_key(&fields, tail)",
+             "xml/proofs/Attributes.antt", "duplicate"),
             ("xml/src/lib.rt", "c <= 0xeffff", "c <= 0xfffff", "xml/src/lib.rt", "is_name_start"),
             ("xml/src/lib.rt", "first = false;", "first = true;", "xml/proofs/Names.antt", "consume known"),
             ("xml/src/lib.rt", "b != b'\\r'", "b != b'\\x0b'", "xml/src/lib.rt", "skip_space"),
