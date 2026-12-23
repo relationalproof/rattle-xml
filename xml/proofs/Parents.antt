@@ -1,0 +1,84 @@
+from Rattle.xml.specs use
+  Built, Fields, Nodes, Parsed, content_kind, emit, emitted, initial, outside_space, parent, tag_nodes, tag_prefix
+from Rattle.xml.types use TagKind, NodeKind, Start, End, Empty, Element
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], false, length, refl, take, true, ℕ, ⊤,
+  ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_front, at_back
+from native.List use get_elem?
+from Prim.Native.Nat use suc, zero
+from std.Path use subst, sym, ◌∙◌
+
+abbrev pub Row : Type 0
+Row = NodeKind × Option ℕ × List ℕ × Fields
+
+-- Non-document links must point to elements in the *previous* prefix.
+-- Parent traversal therefore has strictly decreasing indices.
+abbrev pub Owner : Nodes → Option ℕ → Type 0
+Owner _ None = ⊤
+Owner nodes (Some i) =
+  (row : Row) × (get_elem? nodes i ≡ Some row) × (row.0 ≡ Element) × (i < length nodes)
+
+pub data Linked : Nodes → Type 0 where
+  empty : Linked []
+  snoc : (nodes : Nodes) (row : Row) → Linked nodes → Owner nodes row.1 → Linked (nodes ++ [ row ])
+
+abbrev Path : List ℕ → Nodes → Type 0
+Path [] nodes = ⊤
+Path (i ∷ path) nodes = Owner nodes (Some i) × Path path nodes
+
+abbrev Good : List ℕ × Nodes → Type 0
+Good pair = Linked pair.1 × Path pair.0 pair.1
+
+at_index : (path : List ℕ) (nodes : Nodes) (i : ℕ) →
+  Path path nodes → Owner nodes (get_elem? path i)
+at_index [] _ _ _ = tt
+at_index (_ ∷ _) _ zero ok = ok.0
+at_index (_ ∷ path) nodes (suc i) ok = at_index path nodes i ok.1
+
+keep : (path : List ℕ) (n : ℕ) (nodes : Nodes) → Path path nodes → Path (take n path) nodes
+keep _ zero _ _ = tt
+keep [] (suc _) _ _ = tt
+keep (_ ∷ path) (suc n) nodes ok = (ok.0, keep path n nodes ok.1)
+
+grow : (path : List ℕ) (nodes : Nodes) (new : Row) →
+  Path path nodes → Path path (nodes ++ [ new ])
+grow [] _ _ _ = tt
+grow (i ∷ path) nodes new ((row, found, element, bound), rest) =
+  let still = at_front nodes [ new ] i bound ∙ found in
+  ((row, still, element, at_bound _ _ still), grow path nodes new rest)
+
+push : (path : List ℕ) (nodes : Nodes) (i : ℕ) →
+  Path path nodes → Owner nodes (Some i) → Path (path ++ [ i ]) nodes
+push [] _ _ _ ok = (ok, tt)
+push (_ ∷ path) nodes i valid ok = (valid.0, push path nodes i valid.1 ok)
+
+tag_ok : (kind : TagKind) (key : List ℕ) (attrs : Fields) (path : List ℕ) (nodes : Nodes) →
+  Good (path, nodes) → Good (tag_nodes kind key attrs path nodes)
+tag_ok End _ _ path nodes ok = (ok.0, keep path _ nodes ok.1)
+tag_ok Empty key attrs path nodes ok =
+  let row : Row = (Element, parent path, key, attrs) in
+  (snoc nodes row ok.0 (at_index path nodes _ ok.1), grow path nodes row ok.1)
+tag_ok Start key attrs path nodes ok =
+  let row : Row = (Element, parent path, key, attrs) in
+  let here : get_elem? (nodes ++ [ row ]) (length nodes) ≡ Some row =
+        at_back nodes [ row ] (length nodes) 0 omega in
+  (snoc nodes row ok.0 (at_index path nodes _ ok.1),
+   push path _ (length nodes) (grow path nodes row ok.1) (row, here, refl, at_bound _ _ here))
+
+preserved : (space tag : Bool) (xs path : List ℕ) (nodes : Nodes) (after : List ℕ) (out : Nodes) →
+  Good (path, nodes) → emit space tag xs path nodes after out → Good (after, out)
+preserved true _ _ _ _ _ _ ok eq = subst Good (sym eq) ok
+preserved false true _ path nodes _ _ ok (t, _, eq) =
+  subst Good (sym eq) (tag_ok t.0 t.1 t.2 path nodes ok)
+preserved false false _ path nodes _ _ ok (c, _, eq) =
+  let row : Row = (content_kind c.0, parent path, c.1, []) in
+  subst Good (sym eq) (snoc nodes row ok.0 (at_index path nodes _ ok.1), grow path nodes row ok.1)
+
+built : {input xs : List ℕ} {stack : List (List ℕ)} {seen : Bool} {path : List ℕ} {nodes : Nodes} →
+  Built input xs stack seen path nodes → Good (path, nodes)
+built (initial _) = (empty, tt)
+built (emitted _ xs stack _ path nodes _ _ _ after out prior _ _ wrote) =
+  preserved (outside_space xs stack) (tag_prefix xs) xs path nodes after out (built prior) wrote
+
+pub parsed_links : (input : List ℕ) (nodes : Nodes) → Parsed input (Some nodes) → Linked nodes
+parsed_links _ _ (_, (_, tree)) = (built tree).0

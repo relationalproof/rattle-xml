@@ -19,6 +19,7 @@ pub mod Attributes
 pub mod Determinism
 pub mod Document
 pub mod Dom
+pub mod Parents
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
