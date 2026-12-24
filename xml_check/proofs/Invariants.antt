@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use usize_bits, ℕ, ◌-◌, ◌^◌, ◌≡◌
+from Rattle.xml_check.crate.given use drain_chunk-given, drain_eof-given, validate-given
+from Rattle.xml_check.specs use PullSteps, Reading, StreamTrace
+from Rattle.std.specs.System.Io use bytes_in
+from native.List use length
+
+abbrev pub drain_chunk {𝓁} : drain_chunk-given {𝓁, _}
+drain_chunk = record {
+  drain = λ now. PullSteps (2 ^ usize_bits - 1) now.args.parser.old now.parser.old;
+}
+
+abbrev pub drain_eof {𝓁} : drain_eof-given {𝓁, _}
+drain_eof = record {
+  finish = λ now. PullSteps (2 ^ usize_bits - 1) now.args.parser.old now.parser.old;
+}
+
+abbrev pub validate {𝓁} : validate-given {𝓁, _}
+validate = record {
+  read = λ now.
+    Reading now.io.now ×
+    (length now.buffer ≡ 8192) ×
+    StreamTrace (2 ^ usize_bits - 1) (bytes_in 0 now.io.now) now.parser;
+}

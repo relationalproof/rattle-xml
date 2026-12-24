@@ -1,0 +1,214 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Guarantee
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌^◌
+from RattleGenerated.Prelude use Err, Ok, Result, false, true, usize_bits
+from Rattle.xml.specs use StreamPull, StreamState, stream_feed
+from Rattle.xml.types use Eof, Error, Event, NeedMore, XmlEvent
+from Rattle.xml_check.specs use
+    DrainChunk, DrainEof, EndsWithEof, OnlyReads, PullSteps, ReadFailed, Reading, StreamTrace,
+    has_succeeded, is_reading, steps_cons, steps_nil, trace_feed, trace_init, trace_pull
+from Rattle.xml_check.crate.needs use drain_chunk-needs, drain_eof-needs, validate-needs, main-needs
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, bytes_in, bytes_read, count_of, decode
+from Rattle.std.specs.Lemmas.Io use
+    all_and_one_more, append_nothing, count_is, is_a_read, read_adds_input
+from Rattle.std.specs.Lemmas.Claims use only_own
+from RattleStatements.Proofs.OwnCalls use own_steps
+from Rattle.std.types use io-Errno
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from native.List use length, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev as_error : ℕ → Result ℕ io-Errno
+as_error error = Err (record { field-0 = error })
+
+length-replicate : (count byte : ℕ) → length (replicate count byte) ≡ count
+unfolding replicate
+length-replicate zero _ = refl
+length-replicate (suc count) byte = ap suc (length-replicate count byte)
+
+pull_steps_snoc : {cap : ℕ} {a b c : StreamState} {ev : XmlEvent} →
+  PullSteps cap a b → StreamPull cap b c (Event ev) → PullSteps cap a c
+pull_steps_snoc (steps_nil _ _) step = steps_cons _ _ _ _ _ step (steps_nil _ _)
+pull_steps_snoc (steps_cons _ _ _ _ _ first rest) step =
+  steps_cons _ _ _ _ _ first (pull_steps_snoc rest step)
+
+trace_steps : {cap : ℕ} {fed : List ℕ} {a b : StreamState} →
+  StreamTrace cap fed a → PullSteps cap a b → StreamTrace cap fed b
+trace_steps tr (steps_nil _ _) = tr
+trace_steps tr (steps_cons _ _ _ _ _ step rest) = trace_steps (trace_pull _ _ _ _ _ tr step) rest
+
+mod _ (io after : List Exchange) where
+  still_reading : (call : Exchange) → io ++ [ call ] ≡ after → is_reading call ≡ true →
+    all is_reading after ≡ all is_reading io
+  still_reading call is_next ok =
+    ap (all is_reading) (sym is_next) ∙ all_and_one_more is_reading io call ok
+
+  still_succeeding : {count : ℕ} (call : Exchange) → io ++ [ call ] ≡ after →
+    call.result ≡ pos count → all has_succeeded after ≡ all has_succeeded io
+  still_succeeding call is_next answered =
+    ap (all has_succeeded) (sym is_next)
+    ∙ all_and_one_more has_succeeded io call
+        λ i. has_succeeded (record call { result = answered i })
+
+  read_only : (size : ℕ) → Reading io × (size ≡ 8192) → Reads 0 size io after → OnlyReads after
+  read_only _ (rd, _) it = still_reading it.call it.is_next (is_a_read it) ∙ rd.0
+
+  mod _ (result : Result ℕ io-Errno) where
+    abbrev Outcome : (IfOk : ℕ → Type 0) → Type 0
+    Outcome IfOk =
+      ((count : ℕ) × (result ≡ Ok count) × IfOk count)
+      ⊎ ((error : io-Errno) × (result ≡ Err error) × ReadFailed after)
+
+    by_answer : (IfOk : ℕ → Type 0) (call : Exchange) (answer : ℤ) →
+      io ++ [ call ] ≡ after → is_reading call ≡ true → call.result ≡ answer →
+      result ≡ decode Ok as_error answer →
+      ((count : ℕ) → call.result ≡ pos count → IfOk count) →
+      Outcome IfOk
+    by_answer _ _ (pos count) _ _ answered is if_ok = inl (count, is, if_ok count answered)
+    by_answer _ call (negsuc error) is_next ok answered is _ =
+      inr (_, is, (io, call, is_next, (ok, error, answered)))
+
+    was_read : (size : ℕ) (buffer : List ℕ) → Reading io →
+      (it : Reads 0 size io after) × StartsWith buffer it.call ×
+      (result ≡ decode Ok as_error it.call.result) →
+      Outcome λ count.
+        Reading after ×
+        (bytes_in 0 after ≡ bytes_in 0 io ++ take count buffer) ×
+        (count ≡ 0 → EndsWithEof after × (bytes_in 0 after ≡ bytes_in 0 io))
+    was_read _ buffer before (it, starts, is) =
+      by_answer _ it.call it.call.result it.is_next (is_a_read it) refl is λ count answered.
+        let rd : Reading after =
+              (still_reading it.call it.is_next (is_a_read it) ∙ before.0,
+               still_succeeding it.call it.is_next answered ∙ before.1) in
+        let chunk_eq : bytes_read it.call ≡ take count buffer =
+              sym starts ∙ ap (λ n. take n buffer) (count_is it.call count answered) in
+        let in_eq : bytes_in 0 after ≡ bytes_in 0 io ++ take count buffer =
+              read_adds_input it ∙ ap (bytes_in 0 io ++◌) chunk_eq in
+        (rd, in_eq, λ is_zero.
+          ((io, it.call, it.is_next, (is_a_read it, answered ∙ ap pos is_zero)),
+           in_eq ∙ ap (λ n. bytes_in 0 io ++ take n buffer) is_zero ∙ append_nothing (bytes_in 0 io)))
+
+pub drain_chunk {𝓁} : drain_chunk-needs {𝓁}
+drain_chunk = record {
+  drain-init = λ known. steps_nil (2 ^ usize_bits - 1) known.args.parser.old;
+  drain-preserved = λ known.
+    pull_steps_snoc known.drain.invariant (rw known.in-Event.is at known.next_event.ensures.value);
+  returns-in-NeedMore = λ known.
+    (known.drain.parser, known.drain.invariant,
+     inl (rw (← known.end-parser, known.in-NeedMore.is) at known.next_event.ensures.value));
+  returns-in-Eof = λ known.
+    (known.drain.parser, known.drain.invariant,
+     inr (rw (← known.end-parser, known.in-Eof.is) at known.next_event.ensures.value));
+  returns-in-Error = λ known.
+    (known.drain.parser, known.drain.invariant, known.in-Error.field-0,
+     rw (← known.end-parser, known.in-Error.is) at known.next_event.ensures.value);
+}
+
+pub drain_eof {𝓁} : drain_eof-needs {𝓁}
+drain_eof = record {
+  finish-init = λ known. steps_nil (2 ^ usize_bits - 1) known.args.parser.old;
+  finish-preserved = λ known.
+    pull_steps_snoc known.finish.invariant (rw known.in-Event.is at known.next_event.ensures.value);
+  returns-in-Eof = λ known.
+    (known.finish.parser, known.finish.invariant,
+     rw (← known.end-parser, known.in-Eof.is) at known.next_event.ensures.value);
+  returns-in-Error = λ known.
+    (known.finish.parser, known.finish.invariant,
+     inl (known.in-Error.field-0, rw (← known.end-parser, known.in-Error.is) at known.next_event.ensures.value));
+  returns-in-NeedMore = λ known.
+    (known.finish.parser, known.finish.invariant,
+     inr (rw (← known.end-parser, known.in-NeedMore.is) at known.next_event.ensures.value));
+}
+
+pub validate {𝓁} : validate-needs {𝓁}
+validate = record {
+  read-init = λ known.
+    (known.requires.io.0, length-replicate 8192 0,
+     subst (λ bs. StreamTrace (2 ^ usize_bits - 1) bs known.new-parser.result)
+       (sym known.requires.io.1)
+       (subst (λ st. StreamTrace (2 ^ usize_bits - 1) [] st)
+         (sym known.new-parser.ensures.value) (trace_init (2 ^ usize_bits - 1))));
+  read-count-requires = λ known. record { plain = tt; io = omega known.read.invariant.1 };
+  read-count-always = λ known. own_steps λ _. read_only _ _ _ (known.read.invariant.0, known.read.invariant.1);
+  returns-in_err-count = λ known. elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.read.invariant.0 known.read-count.ensures.io) [
+    | inl (_, is, _) ↦ absurd cc
+    | inr (_, _, failed) ↦ record { plain = tt; io = failed }
+  ];
+  returns-then-count-eq0 = λ known. elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.read.invariant.0 known.read-count.ensures.io) [
+    | inl (count, is, (rd, _, on_zero)) ↦
+        let (eof_ev, same_in) = on_zero cc in
+        let tr : StreamTrace (2 ^ usize_bits - 1) (bytes_in 0 known.read-count.io) known.read.parser =
+              subst (λ bs. StreamTrace (2 ^ usize_bits - 1) bs known.read.parser)
+                (sym same_in) known.read.invariant.2 in
+        let de = rw known.finish.ensures.value at known.drain_eof.ensures.value in
+        let cases : (known.drain_eof.result ≡ true) ⊎ (known.drain_eof.result ≡ false) = grind in
+        elim cases [
+          | inl ok ↦
+              let (mid, steps, ended) = rw ok at de in
+              record { plain = tt; io = rw ok (eof_ev, rd, known.read.parser, mid, known.borrow-drain_eof.new, tr, steps, ended) }
+          | inr bad ↦
+              let (mid, steps, err_or_need) = rw bad at de in
+              record { plain = tt; io = rw bad (rd, inr (eof_ev, known.read.parser, mid, known.borrow-drain_eof.new, tr, steps, err_or_need)) }
+        ]
+    | inr (_, is, _) ↦ absurd cc
+  ];
+  split_at-requires = λ known. grind;
+  returns-then-not-drain_chunk = λ known. elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.read.invariant.0 known.read-count.ensures.io) [
+    | inl (count, is, (rd, in_eq, _)) ↦
+        let chunk_eq : take count known.borrow-read.new ≡ known.split_at.result.0.now = grind in
+        let fed_tr : StreamTrace (2 ^ usize_bits - 1) (bytes_in 0 known.read-count.io) known.borrow-feed.new =
+              subst (λ st. StreamTrace (2 ^ usize_bits - 1) (bytes_in 0 known.read-count.io) st)
+                (sym known.feed.ensures.value)
+                (subst (λ bs. StreamTrace (2 ^ usize_bits - 1) bs (stream_feed known.read.parser known.split_at.result.0.now))
+                  (sym (in_eq ∙ ap (bytes_in 0 known.read.io ++◌) chunk_eq))
+                  (trace_feed (2 ^ usize_bits - 1) (bytes_in 0 known.read.io) known.split_at.result.0.now known.read.parser known.read.invariant.2)) in
+        let (mid, steps, off, err_pull) = rw known.if-not-drain_chunk.is at known.drain_chunk.ensures.value in
+        record { plain = tt; io = (rd, inl (mid, known.borrow-drain_chunk.new, trace_steps fed_tr steps, off, err_pull)) }
+    | inr (_, is, _) ↦ absurd cc
+  ];
+  read-preserved = λ known. elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.read.invariant.0 known.read-count.ensures.io) [
+    | inl (count, is, (rd, in_eq, _)) ↦
+        let chunk_eq : take count known.borrow-read.new ≡ known.split_at.result.0.now = grind in
+        let fed_tr : StreamTrace (2 ^ usize_bits - 1) (bytes_in 0 known.read-count.io) known.borrow-feed.new =
+              subst (λ st. StreamTrace (2 ^ usize_bits - 1) (bytes_in 0 known.read-count.io) st)
+                (sym known.feed.ensures.value)
+                (subst (λ bs. StreamTrace (2 ^ usize_bits - 1) bs (stream_feed known.read.parser known.split_at.result.0.now))
+                  (sym (in_eq ∙ ap (bytes_in 0 known.read.io ++◌) chunk_eq))
+                  (trace_feed (2 ^ usize_bits - 1) (bytes_in 0 known.read.io) known.split_at.result.0.now known.read.parser known.read.invariant.2)) in
+        let (mid, steps, tail_pull) = rw known.if-not-drain_chunk.is at known.drain_chunk.ensures.value in
+        let next_tr : StreamTrace (2 ^ usize_bits - 1) (bytes_in 0 known.read-count.io) known.borrow-drain_chunk.new =
+              elim tail_pull [
+                | inl p ↦ trace_pull _ _ _ _ _ (trace_steps fed_tr steps) p
+                | inr p ↦ trace_pull _ _ _ _ _ (trace_steps fed_tr steps) p
+              ] in
+        (rd, known.read-count.ensures.plain.same_length ∙ known.read.invariant.1, next_tr)
+    | inr (_, is, _) ↦ absurd cc
+  ];
+}
+
+pub main {𝓁} : main-needs {𝓁}
+main = record {
+  validate-requires = λ _. record { plain = tt; io = ((refl, refl), refl) };
+  validate-always = λ _ _ rd. rd;
+  returns = λ known _ ends. rw (only_own ends) (elim known.match-validate.branch [
+    | inl way ↦
+        elim way.if-validate.branch [
+          | inl ok_w ↦
+              let io_res = rw (way.in-Ok.is, ok_w.if-validate.is) at known.validate.ensures.io in
+              record { plain = tt; io = inl (way.value-is ∙ ok_w.value-is, io_res) }
+          | inr bad_w ↦
+              let io_res = rw (way.in-Ok.is, bad_w.if-validate.is) at known.validate.ensures.io in
+              record { plain = tt; io = inr (inl (way.value-is ∙ bad_w.value-is, io_res)) }
+        ]
+    | inr way ↦
+        let io_res = rw way.in-Err.is at known.validate.ensures.io in
+        record { plain = tt; io = inr (inr (way.value-is, io_res)) }
+  ]);
+}

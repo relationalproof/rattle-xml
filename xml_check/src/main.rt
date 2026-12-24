@@ -1,0 +1,73 @@
+//! Validates UTF-8 XML 1.0 from stdin in streaming chunks using `xml::StreamParser`.
+//! Exit 0: valid XML 1.0 document; Exit 1: invalid XML 1.0; Exit 2: read(2) I/O error.
+
+#![never_panics]
+
+use std::io::{self, Errno};
+
+const INPUT: u32 = 0;
+
+fn drain_chunk(parser: &mut xml::StreamParser) -> bool
+    ensures { specs.DrainChunk (2 ^ usize_bits - 1) parser.old parser.new result }
+{
+    'drain: loop {
+        match parser.next_event() {
+            xml::PullResult::Event(_) => {}
+            xml::PullResult::NeedMore => return true,
+            xml::PullResult::Eof => return true,
+            xml::PullResult::Error(_) => return false,
+        }
+    }
+}
+
+fn drain_eof(parser: &mut xml::StreamParser) -> bool
+    ensures { specs.DrainEof (2 ^ usize_bits - 1) parser.old parser.new result }
+{
+    'finish: loop {
+        match parser.next_event() {
+            xml::PullResult::Event(_) => {}
+            xml::PullResult::Eof => return true,
+            xml::PullResult::Error(_) => return false,
+            xml::PullResult::NeedMore => return false,
+        }
+    }
+}
+
+fn validate() -> Result<bool, Errno>
+    requires io { specs.Reading io.old × (specs.bytes_in 0 io.old ≡ []) }
+    always io { specs.Own specs.OnlyReads io.log }
+    ensures io {
+        elim result [
+            Ok ok ↦ cond ok
+                (specs.ValidInput (2 ^ usize_bits - 1) io.new)
+                (specs.InvalidInput (2 ^ usize_bits - 1) io.new)
+          | Err _ ↦ specs.ReadFailed io.new
+        ]
+    }
+{
+    let mut parser = xml::StreamParser::new();
+    let mut buffer = [0; 8192];
+    'read: loop {
+        let count = io::read(INPUT, &mut buffer)?;
+        if count == 0 {
+            parser.finish();
+            return Ok(drain_eof(&mut parser));
+        }
+        parser.feed(buffer.split_at(count).0);
+        if !drain_chunk(&mut parser) {
+            return Ok(false);
+        }
+    }
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.OnlyReads io.log }
+    ensures io { specs.Exits (2 ^ usize_bits - 1) result (specs.all_calls io.log) }
+{
+    match validate() {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}

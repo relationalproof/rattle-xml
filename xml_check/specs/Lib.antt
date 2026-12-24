@@ -1,0 +1,91 @@
+-- What `xml_check` claims of its Linux syscalls and streaming XML validation.
+
+from Rattle.xml.specs use StreamPull, StreamState, stream_feed, stream_finish, stream_init
+from Rattle.xml.types use Eof, Error, Event, NeedMore, PullResult, XmlEvent
+from Prim.Native.Nat use ℕ
+pub from Rattle.std.specs.System.Io use Own, all_calls, bytes_in
+from Rattle.std.specs.System.Io use Exchange, is_transfer
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use all
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub is_reading : Exchange → Bool
+is_reading call = is_transfer "read" 0 call
+
+-- Every syscall made by `xml_check` is a read from fd 0 (stdin).
+abbrev pub OnlyReads : List Exchange → Type 0
+OnlyReads calls = all is_reading calls ≡ true
+
+abbrev pub has_succeeded : Exchange → Bool
+has_succeeded call = elim call.result [ pos _ ↦ true | negsuc _ ↦ false ]
+
+abbrev pub Reading : List Exchange → Type 0
+Reading calls = OnlyReads calls × (all has_succeeded calls ≡ true)
+
+abbrev pub EndsWith : List Exchange → (Exchange → Type 0) → Type 0
+EndsWith calls Holds =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Holds last
+
+abbrev pub EndsWithEof : List Exchange → Type 0
+EndsWithEof calls = EndsWith calls λ last. (is_reading last ≡ true) × (last.result ≡ pos 0)
+
+abbrev pub ReadFailed : List Exchange → Type 0
+ReadFailed calls =
+    EndsWith calls λ last. (is_reading last ≡ true) × (error : ℕ) × (last.result ≡ negsuc error)
+
+-- Zero or more verified XML event pulls.
+pub data PullSteps : ℕ → StreamState → StreamState → Type 0 where
+  steps_nil : (cap : ℕ) (st : StreamState) → PullSteps cap st st
+  steps_cons : (cap : ℕ) (st mid out : StreamState) (ev : XmlEvent) →
+    StreamPull cap st mid (Event ev) → PullSteps cap mid out → PullSteps cap st out
+
+abbrev pub DrainChunk : ℕ → StreamState → StreamState → Bool → Type 0
+DrainChunk cap old new ok =
+  cond ok
+    ((mid : StreamState) × PullSteps cap old mid ×
+      (StreamPull cap mid new NeedMore ⊎ StreamPull cap mid new Eof))
+    ((mid : StreamState) × PullSteps cap old mid × (off : ℕ) × StreamPull cap mid new (Error off))
+
+abbrev pub DrainEof : ℕ → StreamState → StreamState → Bool → Type 0
+DrainEof cap old new ok =
+  cond ok
+    ((mid : StreamState) × PullSteps cap old mid × StreamPull cap mid new Eof)
+    ((mid : StreamState) × PullSteps cap old mid ×
+      (((off : ℕ) × StreamPull cap mid new (Error off)) ⊎ StreamPull cap mid new NeedMore))
+
+-- Verified sequence of feeds and pulls covering the exact byte stream read from stdin.
+pub data StreamTrace : ℕ → List ℕ → StreamState → Type 0 where
+  trace_init : (cap : ℕ) → StreamTrace cap [] stream_init
+  trace_feed : (cap : ℕ) (fed chunk : List ℕ) (st : StreamState) →
+    StreamTrace cap fed st → StreamTrace cap (fed ++ chunk) (stream_feed st chunk)
+  trace_pull : (cap : ℕ) (fed : List ℕ) (st mid : StreamState) (r : PullResult) →
+    StreamTrace cap fed st → StreamPull cap st mid r → StreamTrace cap fed mid
+
+-- Stdin reached EOF and `StreamParser` accepted the full streamed input.
+abbrev pub ValidInput : ℕ → List Exchange → Type 0
+ValidInput cap calls =
+  EndsWithEof calls × Reading calls ×
+  (st mid out : StreamState) ×
+  StreamTrace cap (bytes_in 0 calls) st ×
+  PullSteps cap (stream_finish st) mid ×
+  StreamPull cap mid out Eof
+
+-- All reads succeeded, and `StreamParser` rejected the streamed bytes either mid-stream or at EOF.
+abbrev pub InvalidInput : ℕ → List Exchange → Type 0
+InvalidInput cap calls =
+  Reading calls ×
+  (((st out : StreamState) × StreamTrace cap (bytes_in 0 calls) st ×
+    (off : ℕ) × StreamPull cap st out (Error off))
+  ⊎ (EndsWithEof calls × (st mid out : StreamState) ×
+    StreamTrace cap (bytes_in 0 calls) st ×
+    PullSteps cap (stream_finish st) mid ×
+    (((off : ℕ) × StreamPull cap mid out (Error off)) ⊎ StreamPull cap mid out NeedMore)))
+
+abbrev pub Exits : ℕ → (status : ℕ) → List Exchange → Type 0
+Exits cap status calls =
+  ((status ≡ 0) × ValidInput cap calls)
+  ⊎ ((status ≡ 1) × InvalidInput cap calls)
+  ⊎ ((status ≡ 2) × ReadFailed calls)
