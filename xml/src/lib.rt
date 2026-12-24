@@ -1716,5 +1716,300 @@ pub fn select_ns(rows: &[NsNodeRow], context: Option<usize>, steps: &[NsQuerySte
     positions(&prev)
 }
 
+#[total]
+fn css_ident_byte(b: u8) -> bool
+    ensures { result ≡ specs.css_ident_byte b }
+{
+    (b'0' <= b && b <= b'9')
+        || (b'A' <= b && b <= b'Z')
+        || (b'a' <= b && b <= b'z')
+        || b == b'_' || b == b'-' || b >= 128
+}
+
+#[total]
+fn css_ident_len(input: &[u8]) -> usize
+    ensures { result ≡ specs.css_ident_len input.now }
+    ensures bound { result ≤ length input.now }
+{
+    let mut rest = input;
+    let mut i = 0;
+    while rest.len() > 0 {
+        if !css_ident_byte(rest[0]) {
+            return i;
+        }
+        rest = rest.split_at(1).1;
+        i += 1;
+    }
+    i
+}
+
+#[total]
+fn digits_len(input: &[u8]) -> usize
+    ensures { result ≡ specs.digits_len input.now }
+    ensures bound { result ≤ length input.now }
+{
+    let mut rest = input;
+    let mut i = 0;
+    while rest.len() > 0 {
+        let b = rest[0];
+        if b < b'0' || b > b'9' {
+            return i;
+        }
+        rest = rest.split_at(1).1;
+        i += 1;
+    }
+    i
+}
+
+#[total]
+fn has_css_forbidden(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.has_css_forbidden bytes.now }
+{
+    for &b in bytes {
+        if b == b'\\' || b == b'\n' || b == b'\r' {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn query_name(input: &[u8], css: bool) -> Option<(&[u8], &[u8])>
+    ensures {
+        specs.QueryName css input.now
+            (elim result [ None ↦ None | Some t ↦ Some (t.0.now, t.1.now) ])
+    }
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+{
+    let candidate = if css { input.split_at(css_ident_len(input)).0 } else { input };
+    let (key, _) = split_name(candidate);
+    if key.len() == 0 || delimiter(key, b':').is_some() {
+        return None;
+    }
+    Some(input.split_at(key.len()))
+}
+
+#[total]
+fn query_css_value(input: &[u8]) -> Option<(&[u8], &[u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+{
+    let (&first, _) = input.split_first()?;
+    if b'0' <= first && first <= b'9' {
+        let n = digits_len(input);
+        if n == 0 {
+            return None;
+        }
+        return Some(input.split_at(n));
+    }
+    query_name(input, true)
+}
+
+#[total]
+fn query_literal(input: &[u8], css: bool) -> Option<(&[u8], &[u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+{
+    let (&quote, body) = input.split_first()?;
+    if quote != b'\'' && quote != b'"' {
+        return if css { query_css_value(input) } else { None };
+    }
+    let n = delimiter(body, quote)?;
+    let (value, rest) = body.split_at(n);
+    if css && has_css_forbidden(value) {
+        return None;
+    }
+    Some((value, rest.split_at(1).1))
+}
+
+#[total]
+fn query_predicate(input: &[u8], css: bool) -> Option<((Vec<u8>, AttrOp, Vec<u8>), &[u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidFilter t.0 ] }
+{
+    let mut rest = skip_space(input);
+    if !css {
+        let (&at, after_at) = rest.split_first()?;
+        if at != b'@' {
+            return None;
+        }
+        rest = after_at;
+    }
+    let (key, after_key) = query_name(rest, css)?;
+    let after_key_sp = skip_space(after_key);
+    let (&delim, tail) = after_key_sp.split_first()?;
+    if delim == b']' {
+        return Some(((clone_bytes(key), AttrOp::Present, Vec::new()), tail));
+    }
+    if delim != b'=' {
+        return None;
+    }
+    let (value, after_val) = query_literal(skip_space(tail), css)?;
+    let (&close, end) = skip_space(after_val).split_first()?;
+    if close != b']' {
+        return None;
+    }
+    Some(((clone_bytes(key), AttrOp::Equal, clone_bytes(value)), end))
+}
+
+#[total]
+fn query_step(input: &[u8], css: bool, deep: bool) -> Option<(QueryStep, &[u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidQueryStep t.0 ] }
+{
+    let (&first, after_first) = input.split_first()?;
+    let implicit = css && (first == b'.' || first == b'#' || first == b'[');
+    let mut name = Vec::new();
+    let mut rest = input;
+    if implicit {
+        rest = input;
+    } else if first == b'*' {
+        rest = after_first;
+    } else {
+        let (n, tail) = query_name(input, css)?;
+        name = clone_bytes(n);
+        rest = tail;
+    }
+    let mut filters = Vec::new();
+    'filters: loop {
+        if !css {
+            rest = skip_space(rest);
+        }
+        let Some((&ch, tail)) = rest.split_first() else { break };
+        if ch == b'[' {
+            let (pred, after) = query_predicate(tail, css)?;
+            filters.push(pred);
+            rest = after;
+        } else if css && ch == b'#' {
+            let (val, after) = query_css_value(tail)?;
+            filters.push((clone_bytes(b"id"), AttrOp::Equal, clone_bytes(val)));
+            rest = after;
+        } else if css && ch == b'.' {
+            let (cls, after) = query_name(tail, true)?;
+            filters.push((clone_bytes(b"class"), AttrOp::Word, clone_bytes(cls)));
+            rest = after;
+        } else {
+            break;
+        }
+    }
+    if rest.len() >= input.len() {
+        return None;
+    }
+    Some(((deep, name, filters), rest))
+}
+
+#[total]
+fn compile_query(input: &[u8], css: bool) -> Option<(bool, Vec<QueryStep>)>
+    ensures { specs.CompiledQuery css result }
+{
+    if invalid_offset(input).is_some() {
+        return None;
+    }
+    let mut rest = skip_space(input);
+    let mut absolute = false;
+    let mut deep = css;
+    if !css {
+        let mut relative = false;
+        if let Some((&b, tail)) = rest.split_first() {
+            if b == b'.' {
+                relative = true;
+                rest = tail;
+            }
+        }
+        if let Some((&b, tail)) = rest.split_first() {
+            if b == b'/' {
+                absolute = !relative;
+                rest = tail;
+                if let Some((&b2, tail2)) = rest.split_first() {
+                    if b2 == b'/' {
+                        deep = true;
+                        rest = tail2;
+                    }
+                }
+                rest = skip_space(rest);
+            } else if relative {
+                return None;
+            }
+        } else if relative {
+            return None;
+        }
+    }
+    let mut steps = Vec::new();
+    'steps: loop {
+        let (step, after_step) = query_step(rest, css, deep)?;
+        steps.push(step);
+        let trimmed = skip_space(after_step);
+        let gap = trimmed.len() < after_step.len();
+        rest = trimmed;
+        if css && gap && rest.len() == 0 {
+            return None;
+        }
+        if rest.len() == 0 {
+            return Some((absolute, steps));
+        }
+        if css {
+            let (&ch, tail) = rest.split_first()?;
+            if ch == b'>' {
+                deep = false;
+                rest = tail;
+            } else if gap {
+                deep = true;
+            } else {
+                return None;
+            }
+        } else {
+            let (&ch, tail) = rest.split_first()?;
+            if ch != b'/' {
+                return None;
+            }
+            rest = tail;
+            deep = false;
+            if let Some((&ch2, tail2)) = rest.split_first() {
+                if ch2 == b'/' {
+                    deep = true;
+                    rest = tail2;
+                }
+            }
+        }
+        rest = skip_space(rest);
+    }
+}
+
+/// Compile a supported CSS selector string into QuerySteps.
+/// Returns None on invalid or unsupported selector syntax without executing partial paths.
+#[total]
+pub fn compile_css(selector: &[u8]) -> Option<Vec<QueryStep>>
+    ensures { specs.CompiledCss result }
+{
+    let (_, steps) = compile_query(selector, true)?;
+    Some(steps)
+}
+
+/// Compile a supported XPath expression into (absolute, QuerySteps).
+/// Returns None on invalid or unsupported XPath syntax without executing partial paths.
+#[total]
+pub fn compile_xpath(path: &[u8]) -> Option<(bool, Vec<QueryStep>)>
+    ensures { specs.CompiledQuery false result }
+{
+    compile_query(path, false)
+}
+
+/// Compile and evaluate a CSS selector string against a DOM arena in document order.
+#[total]
+pub fn query_css(rows: &[NodeRow], context: Option<usize>, selector: &[u8]) -> Option<Vec<usize>>
+    ensures { specs.QueryCssResult rows.now context result }
+{
+    let steps = compile_css(selector)?;
+    Some(select(rows, context, &steps))
+}
+
+/// Compile and evaluate an XPath expression against a DOM arena in document order.
+#[total]
+pub fn query_xpath(rows: &[NodeRow], context: Option<usize>, path: &[u8]) -> Option<Vec<usize>>
+    ensures { specs.QueryXPathResult rows.now context result }
+{
+    let (absolute, steps) = compile_xpath(path)?;
+    let origin = if absolute { None } else { context };
+    Some(select(rows, origin, &steps))
+}
+
 #[cfg(test)]
 mod tests;

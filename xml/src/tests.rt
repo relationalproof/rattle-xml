@@ -929,3 +929,52 @@ fn select_ns_queries() {
     let h4 = select_ns(&rows, None, &xml_lang);
     assert!(h4.len() == 1 && h4[0] == 1);
 }
+
+#[test]
+fn compile_and_query_css_and_xpath() {
+    let input = concat!(
+        "<?go now?><r id='root'><a id='one' class='red blue' data-x='a &amp; b'>",
+        "A<a id='two' class='red'><b id='42' class='blue&#9;red'>B</b></a>",
+        "<b id='three' class='redder'>C</b></a>",
+        "<a id='four' class='infrared' data-x=''/><b id='five'/>",
+        "<茶 id='六' 產地='台灣'>茶</茶><a.b id='dot'/></r>"
+    ).as_bytes();
+    let Some(rows) = super::parse_dom(input) else { panic!() };
+
+    let Some(h1) = super::query_css(&rows, None, b"r > a.red b.blue") else { panic!() };
+    assert!(h1.len() == 1 && h1[0] == 5);
+    let Some(h2) = super::query_css(&rows, None, b"#42") else { panic!() };
+    assert!(h2.len() == 1 && h2[0] == 5);
+    let Some(h3) = super::query_css(&rows, None, b"[data-x = \"a & b\"]") else { panic!() };
+    assert!(h3.len() == 1 && h3[0] == 2);
+    let Some(h4) = super::query_css(&rows, None, "茶[產地='台灣']".as_bytes()) else { panic!() };
+    assert!(h4.len() == 1 && h4[0] == 11);
+
+    // XPath absolute vs relative context.
+    let Some(x1) = super::query_xpath(&rows, Some(2), b"/r/b") else { panic!() };
+    assert!(x1.len() == 1 && x1[0] == 10);
+    let Some(x2) = super::query_xpath(&rows, Some(2), b"./b") else { panic!() };
+    assert!(x2.len() == 1 && x2[0] == 7);
+    let Some(x3) = super::query_xpath(&rows, Some(2), b".//b") else { panic!() };
+    assert!(x3.len() == 2 && x3[0] == 5 && x3[1] == 7);
+    let Some(x4) = super::query_xpath(&rows, None, b"//a.b") else { panic!() };
+    assert!(x4.len() == 1 && x4[0] == 13);
+}
+
+#[test]
+fn compile_query_rejects_invalid_syntax() {
+    let bad_css: [&[u8]; 13] = [
+        b"", b"n ", b"n >", b"n[", b"n[foo='bar]", b"n#", b"n.",
+        b"n, b", b":root", b"n:first-child", b"n + n", b"n|q", b"n\x00",
+    ];
+    for s in bad_css {
+        assert!(super::compile_css(s).is_none());
+    }
+    let bad_xpath: [&[u8]; 13] = [
+        b"", b"/", b"//", b"n/", b"n///b", b"//n[1]", b"//n[text()]",
+        b"n|b", b"@id", b"//n[@a=v]", b"//n[@a='v'", b"//x:y", b"n\x00",
+    ];
+    for s in bad_xpath {
+        assert!(super::compile_xpath(s).is_none());
+    }
+}

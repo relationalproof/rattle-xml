@@ -8,6 +8,7 @@ from Rattle.xml.crate.given use walk-given, select-given
 from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
 from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, walk_ns-given, select_ns-given
+from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_forbidden-given, query_step-given, compile_query-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 from std.List use reverse
 use Rattle.xml.specs as specs
@@ -240,4 +241,37 @@ abbrev pub select_ns {𝓁} : select_ns-given {𝓁, _}
 select_ns = record {
   loop-step = λ now. specs.evaluate_ns now.rows.now now.context now.first now.prev now.step-iterator ≡
     specs.evaluate_ns now.rows.now now.context true [] now.steps.now;
+}
+
+abbrev pub css_ident_len {𝓁} : css_ident_len-given {𝓁, _}
+css_ident_len = record {
+  loop-rest = λ now. (now.i + length now.rest.now ≡ length now.input.now) ×
+    (now.i + specs.css_ident_len now.rest.now ≡ specs.css_ident_len now.input.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub digits_len {𝓁} : digits_len-given {𝓁, _}
+digits_len = record {
+  loop-rest = λ now. (now.i + length now.rest.now ≡ length now.input.now) ×
+    (now.i + specs.digits_len now.rest.now ≡ specs.digits_len now.input.now);
+  loop-rest-measure = λ now. length now.rest;
+}
+
+abbrev pub has_css_forbidden {𝓁} : has_css_forbidden-given {𝓁, _}
+has_css_forbidden = record {
+  loop-b = λ now. specs.has_css_forbidden now.b-iterator ≡ specs.has_css_forbidden now.bytes.now;
+}
+
+abbrev pub query_step {𝓁} : query_step-given {𝓁, _}
+query_step = record {
+  filters = λ now. (length now.rest.now ≤ length now.input.now) ×
+    specs.ValidFilters now.filters;
+  filters-measure = λ now. length now.rest;
+}
+
+abbrev pub compile_query {𝓁} : compile_query-given {𝓁, _}
+compile_query = record {
+  steps = λ now. (now.css ≡ true → now.absolute ≡ false) ×
+    specs.ValidQuerySteps now.steps;
+  steps-measure = λ now. length now.rest;
 }

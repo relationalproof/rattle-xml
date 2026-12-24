@@ -1051,3 +1051,63 @@ evaluate_ns rows context first prev (step ∷ rest) =
 
 abbrev pub select_ns : NsNodes → Option ℕ → List NsQueryStep → List ℕ
 select_ns rows context steps = positions 0 (evaluate_ns rows context true [] steps)
+
+-- CSS and XPath subset query compiler specifications.
+abbrev pub css_ident_byte : ℕ → Bool
+css_ident_byte b =
+  (leb 48 b && leb b 57) || (leb 65 b && leb b 90) || (leb 97 b && leb b 122) ||
+  eqb b 95 || eqb b 45 || leb 128 b
+
+abbrev pub css_ident_len : List ℕ → ℕ
+css_ident_len [] = 0
+css_ident_len (b ∷ bs) = cond (css_ident_byte b) (1 + css_ident_len bs) 0
+
+abbrev pub digits_len : List ℕ → ℕ
+digits_len [] = 0
+digits_len (b ∷ bs) = cond (leb 48 b && leb b 57) (1 + digits_len bs) 0
+
+abbrev pub has_css_forbidden : List ℕ → Bool
+has_css_forbidden [] = false
+has_css_forbidden (b ∷ bs) = eqb b 92 || eqb b 10 || eqb b 13 || has_css_forbidden bs
+
+abbrev pub ValidFilter : (List ℕ × AttrOp × List ℕ) → Type 0
+ValidFilter f = ValidNCName f.0 × elim f.1 [ Present ↦ ⊤ | Equal ↦ ⊤ | Word ↦ ValidNCName f.2 ]
+
+abbrev pub ValidFilters : Filters → Type 0
+ValidFilters [] = ⊤
+ValidFilters (f ∷ fs) = ValidFilter f × ValidFilters fs
+
+abbrev pub ValidQueryStep : QueryStep → Type 0
+ValidQueryStep step = (step.1 ≡ [] ⊎ ValidNCName step.1) × ValidFilters step.2
+
+abbrev pub ValidQuerySteps : List QueryStep → Type 0
+ValidQuerySteps [] = ⊤
+ValidQuerySteps (s ∷ ss) = ValidQueryStep s × ValidQuerySteps ss
+
+abbrev pub QueryNameResult : Type 0
+QueryNameResult = Option (List ℕ × List ℕ)
+
+abbrev pub QueryName : Bool → List ℕ → QueryNameResult → Type 0
+QueryName _ _ None = ⊤
+QueryName _ input (Some t) = ValidNCName t.0 × (input ≡ t.0 ++ t.1) × (length t.1 < length input)
+
+abbrev pub CompiledQuery : Bool → Option (Bool × List QueryStep) → Type 0
+CompiledQuery _ None = ⊤
+CompiledQuery css (Some pair) =
+  (css ≡ true → pair.0 ≡ false) × (0 < length pair.1) × ValidQuerySteps pair.1
+
+abbrev pub CompiledCss : Option (List QueryStep) → Type 0
+CompiledCss None = ⊤
+CompiledCss (Some steps) = (0 < length steps) × ValidQuerySteps steps
+
+abbrev pub QueryCssResult : Nodes → Option ℕ → Option (List ℕ) → Type 0
+QueryCssResult _ _ None = ⊤
+QueryCssResult rows context (Some hits) =
+  (steps : List QueryStep) × (0 < length steps) × ValidQuerySteps steps ×
+  (hits ≡ select rows context steps)
+
+abbrev pub QueryXPathResult : Nodes → Option ℕ → Option (List ℕ) → Type 0
+QueryXPathResult _ _ None = ⊤
+QueryXPathResult rows context (Some hits) =
+  (absolute : Bool) × (steps : List QueryStep) × (0 < length steps) × ValidQuerySteps steps ×
+  (hits ≡ select rows (cond absolute None context) steps)
