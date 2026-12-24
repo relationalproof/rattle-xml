@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ./check.sh --nocache_test_results
 cmp bazel-bin/cli/escape_text.verdict bazel-bin/cli/escape_text
-echo "PASS tested executable matches the Rattle verdict"
+cmp bazel-bin/xml_check/xml_check.verdict bazel-bin/xml_check/xml_check
+echo "PASS tested executables match the Rattle verdicts"
 "${RUBY:-ruby}" tests/nokogiri.rb
 "${RUBY:-ruby}" tests/tags.rb
 python3 tests/mutations.py

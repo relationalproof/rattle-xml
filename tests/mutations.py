@@ -10,8 +10,8 @@ LOCAL = ROOT.parent / "rattle/rattle/build/bazel"
 BAZEL = os.environ.get("BAZEL") or (str(LOCAL) if LOCAL.is_file() else "bazel")
 
 
-def build(pkg):
-    return subprocess.run([BAZEL, "build", f"//{pkg}/cli:escape_text"], cwd=ROOT,
+def build(pkg, target="cli:escape_text"):
+    return subprocess.run([BAZEL, "build", f"//{pkg}/{target}"], cwd=ROOT,
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
@@ -20,14 +20,20 @@ def main():
     # library proofs. Keep the crate names unchanged for AnTT module imports.
     with tempfile.TemporaryDirectory(dir=ROOT, prefix="mutant_") as folder:
         dest = Path(folder)
-        for crate in ("xml", "cli"):
+        for crate in ("xml", "cli", "xml_check"):
             shutil.copytree(ROOT / crate, dest / crate)
-        rules = dest / "cli/BUILD.bazel"
-        rules.write_text(rules.read_text().replace('"//xml"', f'"//{dest.name}/xml"'))
+        for bin_dir in ("cli", "xml_check"):
+            rules = dest / bin_dir / "BUILD.bazel"
+            rules.write_text(rules.read_text().replace('"//xml"', f'"//{dest.name}/xml"'))
         baseline = build(dest.name)
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
+        baseline_check = build(dest.name, "xml_check:xml_check")
+        if baseline_check.returncode:
+            raise SystemExit(baseline_check.stdout)
         cases = [
+            ("xml_check/src/main.rt", "Ok(false) => 1,", "Ok(false) => 0,",
+             "xml_check/proofs/Lib.antt", "ok_w.value-is"),
             ("xml/src/lib.rt",
              'if entry.0.as_slice() == prefix {\n            if entry.1.len() == 0 {',
              'if entry.0.as_slice() != prefix {\n            if entry.1.len() == 0 {',
@@ -157,7 +163,8 @@ def main():
             if original.count(correct) != 1:
                 raise SystemExit(f"Expected exactly one match in {file} for {correct!r}")
             path.write_text(original.replace(correct, wrong))
-            result = build(dest.name)
+            target = "xml_check:xml_check" if file.startswith("xml_check/") else "cli:escape_text"
+            result = build(dest.name, target)
             path.write_text(original)
             if (result.returncode != 1 or "error: " not in result.stdout or
                     f"--> {dest.name}/{location}:" not in result.stdout or goal not in result.stdout):
