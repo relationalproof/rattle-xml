@@ -28,6 +28,15 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", "else if b == b'>' || b == b'<' {", "else if b == b'>' {",
+             "xml/src/lib.rt", "tag_ready"),
+            ("xml/src/lib.rt", "return n + 2 < body.len();", "return n + 1 < body.len();",
+             "xml/src/lib.rt", "token_ready"),
+            ("xml/src/lib.rt", "return Some((ev, input.len() - tail.len(), true));",
+             "return Some((ev, input.len() - tail.len(), seen));",
+             "xml/proofs/Stream.antt", "known.args.seen"),
+            ("xml/src/lib.rt", "self.pos += n;", "self.pos = n;",
+             "xml/proofs/Stream.antt", "if-pos-len"),
             ("xml/src/lib.rt", "if !css_ident_byte(rest[0]) {", "if css_ident_byte(rest[0]) {",
              "xml/src/lib.rt", "css_ident_len"),
             ("xml/src/lib.rt", "if b == b'\\\\' || b == b'\\n' || b == b'\\r' {",
@@ -80,7 +89,8 @@ def main():
             ("xml/src/lib.rt", 'version != b"1.0"', 'version != b"1.1"', "xml/src/lib.rt", "declaration"),
             ("xml/src/lib.rt", 'label == b"UTF-8"', 'label == b"UTF-7"', "xml/src/lib.rt", "utf8_label"),
             ("xml/src/lib.rt", 'value != b"yes"', 'value != b"YES"', "xml/src/lib.rt", "standalone"),
-            ("xml/src/lib.rt", r'b"\xef\xbb\xbf"', r'b"\xef\xbb\xbe"', "xml/src/lib.rt", "document_body"),
+            ("xml/src/lib.rt", r'if input.starts_with(b"\xef\xbb\xbf") {',
+             r'if input.starts_with(b"\xef\xbb\xbe") {', "xml/src/lib.rt", "document_body"),
             ("xml/src/lib.rt", 'name == b"XmL"', 'name == b"xmL"', "xml/src/lib.rt", "reserved_target"),
             ("xml/src/lib.rt", 'let n = marker(data, b"?>")?;', 'let n = marker(data, b"?>!")?;',
              "xml/src/lib.rt", "instruction_data"),

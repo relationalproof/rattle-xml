@@ -335,6 +335,55 @@ query_total = 0
   RT
 end
 
+# Compare streaming 1-byte chunked pull parser against Nokogiri Reader events across samples.
+stream_checks = samples.each_with_index.map do |xml_doc, idx|
+  expected = events(xml_doc)
+  asserts = expected.each_with_index.map do |(kind, tag, fields), eidx|
+    variant = case kind
+              when "Start" then "StartElement(ref nm, ref attrs)"
+              when "Empty" then "EmptyElement(ref nm, ref attrs)"
+              when "End" then "EndElement(ref nm)"
+              end
+    attr_checks = kind == "End" ? "" : fields.each_with_index.map do |(k, v), aidx|
+      "assert!(attrs[#{aidx}].0.as_slice() == #{bytes(k)} && attrs[#{aidx}].1.as_slice() == #{bytes(v)});"
+    end.join(" ")
+    len_check = kind == "End" ? "" : "assert!(attrs.len() == #{fields.length});"
+    "let xml::XmlEvent::#{variant} = evs[#{eidx}] else { panic!() }; assert!(nm.as_slice() == #{bytes(tag)}); #{len_check} #{attr_checks}"
+  end.join("\n        ")
+  <<~RT
+    #[test]
+    fn stream_sample_#{idx}() {
+        let raw: &[u8] = #{bytes(xml_doc)};
+        let mut p = xml::StreamParser::new();
+        let mut evs = Vec::new();
+        let mut rest = raw;
+        while rest.len() > 0 {
+            let (ch, next) = rest.split_at(1);
+            p.feed(ch);
+            rest = next;
+            loop {
+                match p.next_event() {
+                    xml::PullResult::Event(ev) => evs.push(ev),
+                    xml::PullResult::NeedMore => break,
+                    _ => panic!(),
+                }
+            }
+        }
+        p.finish();
+        loop {
+            match p.next_event() {
+                xml::PullResult::Event(ev) => evs.push(ev),
+                xml::PullResult::Eof => break,
+                _ => panic!(),
+            }
+        }
+        assert!(evs.len() == #{expected.length});
+        #{asserts}
+    }
+  RT
+end
+tests.concat(stream_checks)
+
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
   Dir.mkdir(File.join(dir, "proofs"))
@@ -355,4 +404,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
 puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted, all serialized and round-tripped)"
-puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, and #{ns_cases.length} XML Namespaces 1.0 cases"
+puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_cases.length} XML Namespaces 1.0 cases, and #{samples.length} 1-byte streaming docs"
