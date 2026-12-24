@@ -1007,6 +1007,9 @@ pub enum AttrOp {
     Present,
     Equal,
     Word,
+    Prefix,
+    Suffix,
+    Substring,
 }
 
 /// Attribute name, comparison, operand. Present ignores the operand.
@@ -1059,6 +1062,16 @@ fn contains_word(input: &[u8], word: &[u8]) -> bool
 }
 
 #[total]
+fn ends_with_bytes(actual: &[u8], expected: &[u8]) -> bool
+    ensures { result ≡ specs.ends_with_bytes actual.now expected.now }
+{
+    if actual.len() < expected.len() {
+        return false;
+    }
+    actual.split_at(actual.len() - expected.len()).1 == expected
+}
+
+#[total]
 fn compare_value(actual: &[u8], op: AttrOp, expected: &[u8]) -> bool
     ensures { result ≡ specs.compare_value actual.now op expected.now }
 {
@@ -1066,6 +1079,9 @@ fn compare_value(actual: &[u8], op: AttrOp, expected: &[u8]) -> bool
         AttrOp::Present => true,
         AttrOp::Equal => actual == expected,
         AttrOp::Word => contains_word(actual, expected),
+        AttrOp::Prefix => expected.len() > 0 && actual.starts_with(expected),
+        AttrOp::Suffix => expected.len() > 0 && ends_with_bytes(actual, expected),
+        AttrOp::Substring => expected.len() > 0 && marker(actual, expected).is_some(),
     }
 }
 
@@ -1165,6 +1181,64 @@ pub fn select(rows: &[NodeRow], context: Option<usize>, steps: &[QueryStep]) -> 
         first = false;
     }
     positions(&prev)
+}
+
+#[total]
+fn merge_masks(a: &[bool], b: &[bool]) -> Vec<bool>
+    ensures { result ≡ specs.or_masks a.now b.now }
+{
+    let mut out = Vec::new();
+    let mut ra = a;
+    let mut rb = b;
+    'merge: loop {
+        match (ra.split_first(), rb.split_first()) {
+            (Some((&x, ta)), Some((&y, tb))) => {
+                out.push(x || y);
+                ra = ta;
+                rb = tb;
+            }
+            (Some((&x, ta)), None) => {
+                out.push(x);
+                ra = ta;
+            }
+            (None, Some((&y, tb))) => {
+                out.push(y);
+                rb = tb;
+            }
+            (None, None) => return out,
+        }
+    }
+}
+
+#[total]
+fn eval_steps(rows: &[NodeRow], context: Option<usize>, steps: &[QueryStep]) -> Vec<bool>
+    ensures { result ≡ specs.evaluate rows.now context true [] steps.now }
+{
+    let mut prev = Vec::new();
+    let mut first = true;
+    for step in steps {
+        prev = walk(rows, context, first, &prev, step);
+        first = false;
+    }
+    prev
+}
+
+/// Evaluate a union of compiled paths and return deduplicated element indices in document order.
+#[total]
+pub fn select_union(
+    rows: &[NodeRow],
+    context: Option<usize>,
+    branches: &[(bool, Vec<QueryStep>)],
+) -> Vec<usize>
+    ensures { result ≡ specs.select_union rows.now context branches.now }
+{
+    let mut combined = Vec::new();
+    for branch in branches {
+        let origin = if branch.0 { None } else { context };
+        let mask = eval_steps(rows, origin, &branch.1);
+        combined = merge_masks(&combined, &mask);
+    }
+    positions(&combined)
 }
 
 /// Check whether the entire byte slice is a single nonempty XML 1.0 Name.
@@ -1717,6 +1791,37 @@ pub fn select_ns(rows: &[NsNodeRow], context: Option<usize>, steps: &[NsQuerySte
 }
 
 #[total]
+fn eval_ns_steps(rows: &[NsNodeRow], context: Option<usize>, steps: &[NsQueryStep]) -> Vec<bool>
+    ensures { result ≡ specs.evaluate_ns rows.now context true [] steps.now }
+{
+    let mut prev = Vec::new();
+    let mut first = true;
+    for step in steps {
+        prev = walk_ns(rows, context, first, &prev, step);
+        first = false;
+    }
+    prev
+}
+
+/// Evaluate a union of namespace-aware compiled paths in document order.
+#[total]
+pub fn select_ns_union(
+    rows: &[NsNodeRow],
+    context: Option<usize>,
+    branches: &[(bool, Vec<NsQueryStep>)],
+) -> Vec<usize>
+    ensures { result ≡ specs.select_ns_union rows.now context branches.now }
+{
+    let mut combined = Vec::new();
+    for branch in branches {
+        let origin = if branch.0 { None } else { context };
+        let mask = eval_ns_steps(rows, origin, &branch.1);
+        combined = merge_masks(&combined, &mask);
+    }
+    positions(&combined)
+}
+
+#[total]
 fn css_ident_byte(b: u8) -> bool
     ensures { result ≡ specs.css_ident_byte b }
 {
@@ -1839,15 +1944,32 @@ fn query_predicate(input: &[u8], css: bool) -> Option<((Vec<u8>, AttrOp, Vec<u8>
     if delim == b']' {
         return Some(((clone_bytes(key), AttrOp::Present, Vec::new()), tail));
     }
-    if delim != b'=' {
+    let (op, after_op) = if delim == b'=' {
+        (AttrOp::Equal, tail)
+    } else if css && (delim == b'^' || delim == b'$' || delim == b'*' || delim == b'~') {
+        let (&eq, rest_eq) = tail.split_first()?;
+        if eq != b'=' {
+            return None;
+        }
+        let op = if delim == b'^' {
+            AttrOp::Prefix
+        } else if delim == b'$' {
+            AttrOp::Suffix
+        } else if delim == b'*' {
+            AttrOp::Substring
+        } else {
+            AttrOp::Word
+        };
+        (op, rest_eq)
+    } else {
         return None;
-    }
-    let (value, after_val) = query_literal(skip_space(tail), css)?;
+    };
+    let (value, after_val) = query_literal(skip_space(after_op), css)?;
     let (&close, end) = skip_space(after_val).split_first()?;
     if close != b']' {
         return None;
     }
-    Some(((clone_bytes(key), AttrOp::Equal, clone_bytes(value)), end))
+    Some(((clone_bytes(key), op, clone_bytes(value)), end))
 }
 
 #[total]
@@ -1992,23 +2114,115 @@ pub fn compile_xpath(path: &[u8]) -> Option<(bool, Vec<QueryStep>)>
     compile_query(path, false)
 }
 
-/// Compile and evaluate a CSS selector string against a DOM arena in document order.
+#[total]
+fn find_top_level(input: &[u8], sep: u8) -> Option<usize>
+    ensures bound { elim result [ None ↦ ⊤ | Some i ↦ i < length input.now ] }
+{
+    let mut rest = input;
+    let mut i = 0;
+    let mut quote: u8 = 0;
+    let mut bracket = false;
+    'top: while rest.len() > 0 {
+        let b = rest[0];
+        if quote != 0 {
+            if b == quote {
+                quote = 0;
+            }
+        } else if b == b'\'' || b == b'"' {
+            quote = b;
+        } else if bracket {
+            if b == b']' {
+                bracket = false;
+            }
+        } else if b == b'[' {
+            bracket = true;
+        } else if b == sep {
+            return Some(i);
+        }
+        rest = rest.split_at(1).1;
+        i += 1;
+    }
+    None
+}
+
+#[total]
+fn trim_end_space(mut input: &[u8]) -> &[u8]
+    ensures bound { length result.now ≤ length input.now }
+{
+    'trim: while input.len() > 0 {
+        let b = input[input.len() - 1];
+        if !query_space(b) {
+            return input;
+        }
+        input = input.split_at(input.len() - 1).0;
+    }
+    input
+}
+
+/// Compile a comma-separated CSS selector list (`a, b > c, #one`) into verified branches.
+#[total]
+pub fn compile_css_list(selector: &[u8]) -> Option<Vec<(bool, Vec<QueryStep>)>>
+    ensures { specs.CompiledCssList result }
+{
+    let mut branches = Vec::new();
+    let mut rest = selector;
+    'css_list: loop {
+        match find_top_level(rest, b',') {
+            Some(i) => {
+                let (part, after) = rest.split_at(i);
+                let steps = compile_css(trim_end_space(part))?;
+                branches.push((false, steps));
+                rest = after.split_at(1).1;
+            }
+            None => {
+                let steps = compile_css(rest)?;
+                branches.push((false, steps));
+                return Some(branches);
+            }
+        }
+    }
+}
+
+/// Compile a `|`-separated XPath union expression (`//a | /r/b`) into verified branches.
+#[total]
+pub fn compile_xpath_union(path: &[u8]) -> Option<Vec<(bool, Vec<QueryStep>)>>
+    ensures { specs.CompiledXPathUnion result }
+{
+    let mut branches = Vec::new();
+    let mut rest = path;
+    'xp_union: loop {
+        match find_top_level(rest, b'|') {
+            Some(i) => {
+                let (part, after) = rest.split_at(i);
+                let branch = compile_xpath(part)?;
+                branches.push(branch);
+                rest = after.split_at(1).1;
+            }
+            None => {
+                let branch = compile_xpath(rest)?;
+                branches.push(branch);
+                return Some(branches);
+            }
+        }
+    }
+}
+
+/// Compile and evaluate a CSS selector (or comma-separated selector list) in document order.
 #[total]
 pub fn query_css(rows: &[NodeRow], context: Option<usize>, selector: &[u8]) -> Option<Vec<usize>>
     ensures { specs.QueryCssResult rows.now context result }
 {
-    let steps = compile_css(selector)?;
-    Some(select(rows, context, &steps))
+    let branches = compile_css_list(selector)?;
+    Some(select_union(rows, context, &branches))
 }
 
-/// Compile and evaluate an XPath expression against a DOM arena in document order.
+/// Compile and evaluate an XPath expression (or `|` union) in document order.
 #[total]
 pub fn query_xpath(rows: &[NodeRow], context: Option<usize>, path: &[u8]) -> Option<Vec<usize>>
     ensures { specs.QueryXPathResult rows.now context result }
 {
-    let (absolute, steps) = compile_xpath(path)?;
-    let origin = if absolute { None } else { context };
-    Some(select(rows, origin, &steps))
+    let branches = compile_xpath_union(path)?;
+    Some(select_union(rows, context, &branches))
 }
 
 #[total]
@@ -2204,7 +2418,34 @@ pub fn compile_xpath_ns(
     }
 }
 
-/// Compile and evaluate a namespace-aware XPath 1.0 expression against a resolved `NsNodes` arena.
+/// Compile a `|`-separated namespace-aware XPath 1.0 union expression into verified branches.
+#[total]
+pub fn compile_xpath_ns_union(
+    path: &[u8],
+    bindings: &[(Vec<u8>, Vec<u8>)],
+) -> Option<Vec<(bool, Vec<NsQueryStep>)>>
+    ensures { specs.CompiledNsXPathUnion bindings.now result }
+{
+    let mut branches = Vec::new();
+    let mut rest = path;
+    'xp_ns_union: loop {
+        match find_top_level(rest, b'|') {
+            Some(i) => {
+                let (part, after) = rest.split_at(i);
+                let branch = compile_xpath_ns(part, bindings)?;
+                branches.push(branch);
+                rest = after.split_at(1).1;
+            }
+            None => {
+                let branch = compile_xpath_ns(rest, bindings)?;
+                branches.push(branch);
+                return Some(branches);
+            }
+        }
+    }
+}
+
+/// Compile and evaluate a namespace-aware XPath 1.0 expression (or `|` union) against `NsNodes`.
 #[total]
 pub fn query_xpath_ns(
     rows: &[NsNodeRow],
@@ -2214,9 +2455,8 @@ pub fn query_xpath_ns(
 ) -> Option<Vec<usize>>
     ensures { specs.QueryNsXPathResult rows.now context bindings.now result }
 {
-    let (absolute, steps) = compile_xpath_ns(path, bindings)?;
-    let origin = if absolute { None } else { context };
-    Some(select_ns(rows, origin, &steps))
+    let branches = compile_xpath_ns_union(path, bindings)?;
+    Some(select_ns_union(rows, context, &branches))
 }
 
 /// One XML event yielded by the streaming pull parser.

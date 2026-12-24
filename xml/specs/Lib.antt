@@ -1,6 +1,6 @@
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
-from Rattle.xml.types use AttrOp, Present, Equal, Word
+from Rattle.xml.types use AttrOp, Present, Equal, Word, Prefix, Suffix, Substring
 from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
 from Rattle.xml.types use XmlEvent, StartElement, EndElement, EmptyElement, Characters, CDataSection, CommentEvent, PiEvent
 from Rattle.xml.types use PullResult, Event, NeedMore, Eof, Error
@@ -677,10 +677,19 @@ find_word word boundary (b ∷ rest) =
 abbrev pub contains_word : List ℕ → List ℕ → Bool
 contains_word word xs = not (eqb (length word) 0) && no_space word && find_word word true xs
 
+abbrev pub ends_with_bytes : List ℕ → List ℕ → Bool
+ends_with_bytes actual expected =
+  leb (length expected) (length actual) &&
+  list_eq eqb (drop (length actual - length expected) actual) expected
+
 abbrev pub compare_value : List ℕ → AttrOp → List ℕ → Bool
 compare_value _ Present _ = true
 compare_value actual Equal expected = list_eq eqb actual expected
 compare_value actual Word expected = contains_word expected actual
+compare_value actual Prefix expected = not (eqb (length expected) 0) && starts_with eqb actual expected
+compare_value actual Suffix expected = not (eqb (length expected) 0) && ends_with_bytes actual expected
+compare_value actual Substring expected =
+  not (eqb (length expected) 0) && elim (marker expected 0 actual) [ None ↦ false | Some _ ↦ true ]
 
 abbrev pub matches_field : List ℕ → AttrOp → List ℕ → Fields → Bool
 matches_field _ _ _ [] = false
@@ -741,6 +750,20 @@ evaluate rows context first prev (step ∷ rest) =
 
 abbrev pub select : Nodes → Option ℕ → List QueryStep → List ℕ
 select rows context steps = positions 0 (evaluate rows context true [] steps)
+
+abbrev pub or_masks : List Bool → List Bool → List Bool
+or_masks [] ys = ys
+or_masks (x ∷ xs) [] = x ∷ xs
+or_masks (x ∷ xs) (y ∷ ys) = (x || y) ∷ or_masks xs ys
+
+abbrev pub evaluate_union : Nodes → Option ℕ → List Bool → List (Bool × List QueryStep) → List Bool
+evaluate_union _ _ acc [] = acc
+evaluate_union rows context acc (branch ∷ rest) =
+  let origin = cond branch.0 None context in
+  evaluate_union rows context (or_masks acc (evaluate rows origin true [] branch.1)) rest
+
+abbrev pub select_union : Nodes → Option ℕ → List (Bool × List QueryStep) → List ℕ
+select_union rows context branches = positions 0 (evaluate_union rows context [] branches)
 
 -- XML 1.0 serialization: validate names, attributes, content delimiters and
 -- preorder tree nesting while emitting well-formed UTF-8 bytes.
@@ -1054,6 +1077,15 @@ evaluate_ns rows context first prev (step ∷ rest) =
 abbrev pub select_ns : NsNodes → Option ℕ → List NsQueryStep → List ℕ
 select_ns rows context steps = positions 0 (evaluate_ns rows context true [] steps)
 
+abbrev pub evaluate_ns_union : NsNodes → Option ℕ → List Bool → List (Bool × List NsQueryStep) → List Bool
+evaluate_ns_union _ _ acc [] = acc
+evaluate_ns_union rows context acc (branch ∷ rest) =
+  let origin = cond branch.0 None context in
+  evaluate_ns_union rows context (or_masks acc (evaluate_ns rows origin true [] branch.1)) rest
+
+abbrev pub select_ns_union : NsNodes → Option ℕ → List (Bool × List NsQueryStep) → List ℕ
+select_ns_union rows context branches = positions 0 (evaluate_ns_union rows context [] branches)
+
 -- CSS and XPath subset query compiler specifications.
 abbrev pub css_ident_byte : ℕ → Bool
 css_ident_byte b =
@@ -1073,7 +1105,7 @@ has_css_forbidden [] = false
 has_css_forbidden (b ∷ bs) = eqb b 92 || eqb b 10 || eqb b 13 || has_css_forbidden bs
 
 abbrev pub ValidFilter : (List ℕ × AttrOp × List ℕ) → Type 0
-ValidFilter f = ValidNCName f.0 × elim f.1 [ Present ↦ ⊤ | Equal ↦ ⊤ | Word ↦ ValidNCName f.2 ]
+ValidFilter f = ValidNCName f.0
 
 abbrev pub ValidFilters : Filters → Type 0
 ValidFilters [] = ⊤
@@ -1102,17 +1134,33 @@ abbrev pub CompiledCss : Option (List QueryStep) → Type 0
 CompiledCss None = ⊤
 CompiledCss (Some steps) = (0 < length steps) × ValidQuerySteps steps
 
+abbrev pub ValidCssBranches : List (Bool × List QueryStep) → Type 0
+ValidCssBranches [] = ⊤
+ValidCssBranches (b ∷ bs) = (b.0 ≡ false) × (0 < length b.1) × ValidQuerySteps b.1 × ValidCssBranches bs
+
+abbrev pub ValidXPathBranches : List (Bool × List QueryStep) → Type 0
+ValidXPathBranches [] = ⊤
+ValidXPathBranches (b ∷ bs) = (0 < length b.1) × ValidQuerySteps b.1 × ValidXPathBranches bs
+
+abbrev pub CompiledCssList : Option (List (Bool × List QueryStep)) → Type 0
+CompiledCssList None = ⊤
+CompiledCssList (Some branches) = (0 < length branches) × ValidCssBranches branches
+
+abbrev pub CompiledXPathUnion : Option (List (Bool × List QueryStep)) → Type 0
+CompiledXPathUnion None = ⊤
+CompiledXPathUnion (Some branches) = (0 < length branches) × ValidXPathBranches branches
+
 abbrev pub QueryCssResult : Nodes → Option ℕ → Option (List ℕ) → Type 0
 QueryCssResult _ _ None = ⊤
 QueryCssResult rows context (Some hits) =
-  (steps : List QueryStep) × (0 < length steps) × ValidQuerySteps steps ×
-  (hits ≡ select rows context steps)
+  (branches : List (Bool × List QueryStep)) × (0 < length branches) × ValidCssBranches branches ×
+  (hits ≡ select_union rows context branches)
 
 abbrev pub QueryXPathResult : Nodes → Option ℕ → Option (List ℕ) → Type 0
 QueryXPathResult _ _ None = ⊤
 QueryXPathResult rows context (Some hits) =
-  (absolute : Bool) × (steps : List QueryStep) × (0 < length steps) × ValidQuerySteps steps ×
-  (hits ≡ select rows (cond absolute None context) steps)
+  (branches : List (Bool × List QueryStep)) × (0 < length branches) × ValidXPathBranches branches ×
+  (hits ≡ select_union rows context branches)
 
 -- Namespace-aware XPath 1.0 query compiler specifications.
 abbrev pub lookup_ns_list : List (List ℕ × List ℕ) → List ℕ → Option (List ℕ)
@@ -1136,8 +1184,7 @@ ValidNsMatch bindings _ (Uri uri) =
 
 abbrev pub ValidNsFilter : List (List ℕ × List ℕ) → (NsMatch × List ℕ × AttrOp × List ℕ) → Type 0
 ValidNsFilter bindings f =
-  ValidNsMatch bindings false f.0 × ValidNCName f.1 ×
-  elim f.2 [ Present ↦ ⊤ | Equal ↦ ⊤ | Word ↦ ValidNCName f.3 ]
+  ValidNsMatch bindings false f.0 × ValidNCName f.1
 
 abbrev pub ValidNsFilters : List (List ℕ × List ℕ) → NsFilters → Type 0
 ValidNsFilters _ [] = ⊤
@@ -1160,12 +1207,22 @@ CompiledNsXPath _ None = ⊤
 CompiledNsXPath bindings (Some pair) =
   (0 < length pair.1) × ValidNsQuerySteps bindings pair.1
 
+abbrev pub ValidNsXPathBranches : List (List ℕ × List ℕ) → List (Bool × List NsQueryStep) → Type 0
+ValidNsXPathBranches _ [] = ⊤
+ValidNsXPathBranches bindings (b ∷ bs) =
+  (0 < length b.1) × ValidNsQuerySteps bindings b.1 × ValidNsXPathBranches bindings bs
+
+abbrev pub CompiledNsXPathUnion : List (List ℕ × List ℕ) → Option (List (Bool × List NsQueryStep)) → Type 0
+CompiledNsXPathUnion _ None = ⊤
+CompiledNsXPathUnion bindings (Some branches) =
+  (0 < length branches) × ValidNsXPathBranches bindings branches
+
 abbrev pub QueryNsXPathResult : NsNodes → Option ℕ → List (List ℕ × List ℕ) → Option (List ℕ) → Type 0
 QueryNsXPathResult _ _ _ None = ⊤
 QueryNsXPathResult rows context bindings (Some hits) =
-  (absolute : Bool) × (steps : List NsQueryStep) ×
-  (0 < length steps) × ValidNsQuerySteps bindings steps ×
-  (hits ≡ select_ns rows (cond absolute None context) steps)
+  (branches : List (Bool × List NsQueryStep)) ×
+  (0 < length branches) × ValidNsXPathBranches bindings branches ×
+  (hits ≡ select_ns_union rows context branches)
 
 -- Streaming pull / event parser specifications.
 abbrev pub utf8_bom : List ℕ

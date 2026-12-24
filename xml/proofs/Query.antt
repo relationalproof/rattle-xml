@@ -3,11 +3,11 @@ mod Query ⦃this_target : ThisTarget⦄ where
 
 use Rattle.xml.crate.needs as needs
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
-from RattleGenerated.Prelude use Bool, List, Option, inl, inr, Some, [], false, true, length, refl, ℕ, ⊤, ◌+◌, ◌∷◌,
+from RattleGenerated.Prelude use Bool, List, None, Option, inl, inr, Some, [], cond, false, true, length, refl, ℕ, ⊤, ◌+◌, ◌∷◌,
   ◌++◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌↔◌
 from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, get_elem?-eq-none
-from Rattle.xml.specs use Nodes, Row, QueryStep, element_kind, matches_row, reachable, evaluate, positions, select, walk
+from Rattle.xml.specs use Nodes, Row, QueryStep, element_kind, matches_row, reachable, evaluate, evaluate_union, or_masks, positions, select, select_union, walk
 
 -- The next returned index is at least one greater than the last one.
 abbrev pub Ordered : ℕ → List ℕ → Type 0
@@ -109,3 +109,65 @@ pub select_elements : (rows : Nodes) (context : Option ℕ) (steps : List QueryS
   (row : Row) × (get_elem? rows i ≡ Some row) × (element_kind row.0 ≡ true)
 select_elements rows context steps i found =
   elements rows context true [] steps (λ _ hit. absurd (cc)) i ((select_exact rows context steps i).0 found)
+
+-- Union mask properties: bounds, element preservation, exact membership, and ordering.
+or_masks_len : (xs ys : List Bool) (n : ℕ) → length xs ≤ n → length ys ≤ n → length (or_masks xs ys) ≤ n
+or_masks_len [] _ _ _ ok = ok
+or_masks_len (_ ∷ _) [] _ ok _ = ok
+or_masks_len (_ ∷ xs) (_ ∷ ys) zero lx _ = absurd (omega only lx)
+or_masks_len (_ ∷ xs) (_ ∷ ys) (suc n) lx ly = omega only (or_masks_len xs ys n (omega only lx) (omega only ly))
+
+or_masks_exact : (xs ys : List Bool) (i : ℕ) →
+  (get_elem? (or_masks xs ys) i ≡ Some true) ↔
+    ((get_elem? xs i ≡ Some true) ⊎ (get_elem? ys i ≡ Some true))
+or_masks_exact [] _ _ = (λ h. inr h, elim [ inl h ↦ absurd cc | inr h ↦ h ])
+or_masks_exact (_ ∷ _) [] _ = (λ h. inl h, elim [ inl h ↦ h | inr h ↦ absurd cc ])
+or_masks_exact (true ∷ _) (_ ∷ _) zero = (λ _. inl refl, λ _. refl)
+or_masks_exact (false ∷ _) (y ∷ _) zero =
+  (λ h. inr h, elim [ inl h ↦ absurd cc | inr h ↦ h ])
+or_masks_exact (_ ∷ xs) (_ ∷ ys) (suc i) = or_masks_exact xs ys i
+
+or_masks_elements : (rows : Nodes) (xs ys : List Bool) →
+  Elements rows xs → Elements rows ys → Elements rows (or_masks xs ys)
+or_masks_elements rows xs ys ex ey i hit =
+  elim ((or_masks_exact xs ys i).0 hit) [ inl h ↦ ex i h | inr h ↦ ey i h ]
+
+union_bounded : (rows : Nodes) (context : Option ℕ) (acc : List Bool)
+  (branches : List (Bool × List QueryStep)) →
+  length acc ≤ length rows → length (evaluate_union rows context acc branches) ≤ length rows
+union_bounded _ _ _ [] ok = ok
+union_bounded rows context acc (b ∷ bs) ok =
+  union_bounded rows context (or_masks acc (evaluate rows (cond b.0 None context) true [] b.1)) bs
+    (or_masks_len acc _ (length rows) ok (bounded rows (cond b.0 None context) true [] b.1 omega))
+
+union_elements : (rows : Nodes) (context : Option ℕ) (acc : List Bool)
+  (branches : List (Bool × List QueryStep)) →
+  Elements rows acc → Elements rows (evaluate_union rows context acc branches)
+union_elements _ _ _ [] ok = ok
+union_elements rows context acc (b ∷ bs) ok =
+  union_elements rows context (or_masks acc (evaluate rows (cond b.0 None context) true [] b.1)) bs
+    (or_masks_elements rows acc _ ok
+      (elements rows (cond b.0 None context) true [] b.1 (λ _ h. absurd cc)))
+
+pub select_union_ordered : (rows : Nodes) (context : Option ℕ)
+  (branches : List (Bool × List QueryStep)) → Ordered 0 (select_union rows context branches)
+select_union_ordered rows context branches = ordered 0 (evaluate_union rows context [] branches)
+
+pub select_union_in_bounds : (rows : Nodes) (context : Option ℕ)
+  (branches : List (Bool × List QueryStep)) (i : ℕ) →
+  Contains i (select_union rows context branches) → i < length rows
+select_union_in_bounds rows context branches i found =
+  let mask = evaluate_union rows context [] branches in
+  let zero_add : 0 + i ≡ i = omega in
+  let hit = (exact 0 i mask).0 (rw zero_add found) in
+  omega (at_bound mask i hit, union_bounded rows context [] branches omega)
+
+pub select_union_elements : (rows : Nodes) (context : Option ℕ)
+  (branches : List (Bool × List QueryStep)) (i : ℕ) →
+  Contains i (select_union rows context branches) →
+  (row : Row) × (get_elem? rows i ≡ Some row) × (element_kind row.0 ≡ true)
+select_union_elements rows context branches i found =
+  let mask = evaluate_union rows context [] branches in
+  let zero_add : 0 + i ≡ i = omega in
+  let hit = (exact 0 i mask).0 (rw zero_add found) in
+  union_elements rows context [] branches (λ _ h. absurd cc) i hit

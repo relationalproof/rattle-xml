@@ -6,12 +6,13 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
-from Rattle.xml.crate.given use walk-given, select-given
+from Rattle.xml.crate.given use walk-given, select-given, merge_masks-given, eval_steps-given, select_union-given
 from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
-from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, walk_ns-given, select_ns-given
+from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, walk_ns-given, select_ns-given, eval_ns_steps-given, select_ns_union-given
 from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_forbidden-given, query_step-given, compile_query-given
-from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given
+from Rattle.xml.crate.given use find_top_level-given, trim_end_space-given, compile_css_list-given, compile_xpath_union-given
+from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given, compile_xpath_ns_union-given
 from Rattle.xml.crate.given use tag_ready-given, impl-StreamParser-next_event-given, parse_events-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 from std.List use reverse
@@ -158,6 +159,25 @@ select = record {
     specs.evaluate now.rows.now now.context true [] now.steps.now;
 }
 
+abbrev pub merge_masks {𝓁} : merge_masks-given {𝓁, _}
+merge_masks = record {
+  merge = λ now. now.out ++ specs.or_masks now.ra.now now.rb.now ≡
+    specs.or_masks now.a.now now.b.now;
+  merge-measure = λ now. length now.ra + length now.rb;
+}
+
+abbrev pub eval_steps {𝓁} : eval_steps-given {𝓁, _}
+eval_steps = record {
+  loop-step = λ now. specs.evaluate now.rows.now now.context now.first now.prev now.step-iterator ≡
+    specs.evaluate now.rows.now now.context true [] now.steps.now;
+}
+
+abbrev pub select_union {𝓁} : select_union-given {𝓁, _}
+select_union = record {
+  loop-branch = λ now. specs.evaluate_union now.rows.now now.context now.combined now.branch-iterator ≡
+    specs.evaluate_union now.rows.now now.context [] now.branches.now;
+}
+
 abbrev pub append_attributes {𝓁} : append_attributes-given {𝓁, _}
 append_attributes = record {
   loop-i = λ now. (now.i ≤ length now.fields.now) ×
@@ -247,6 +267,18 @@ select_ns = record {
     specs.evaluate_ns now.rows.now now.context true [] now.steps.now;
 }
 
+abbrev pub eval_ns_steps {𝓁} : eval_ns_steps-given {𝓁, _}
+eval_ns_steps = record {
+  loop-step = λ now. specs.evaluate_ns now.rows.now now.context now.first now.prev now.step-iterator ≡
+    specs.evaluate_ns now.rows.now now.context true [] now.steps.now;
+}
+
+abbrev pub select_ns_union {𝓁} : select_ns_union-given {𝓁, _}
+select_ns_union = record {
+  loop-branch = λ now. specs.evaluate_ns_union now.rows.now now.context now.combined now.branch-iterator ≡
+    specs.evaluate_ns_union now.rows.now now.context [] now.branches.now;
+}
+
 abbrev pub css_ident_len {𝓁} : css_ident_len-given {𝓁, _}
 css_ident_len = record {
   loop-rest = λ now. (now.i + length now.rest.now ≡ length now.input.now) ×
@@ -297,6 +329,36 @@ abbrev pub compile_xpath_ns {𝓁} : compile_xpath_ns-given {𝓁, _}
 compile_xpath_ns = record {
   ns_steps = λ now. specs.ValidNsQuerySteps now.bindings.now now.steps;
   ns_steps-measure = λ now. length now.rest;
+}
+
+abbrev pub find_top_level {𝓁} : find_top_level-given {𝓁, _}
+find_top_level = record {
+  top = λ now. now.i + length now.rest.now ≡ length now.input.now;
+  top-measure = λ now. length now.rest;
+}
+
+abbrev pub trim_end_space {𝓁} : trim_end_space-given {𝓁, _}
+trim_end_space = record {
+  trim = λ now. length now.input.now ≤ length now.args.input.now;
+  trim-measure = λ now. length now.input;
+}
+
+abbrev pub compile_css_list {𝓁} : compile_css_list-given {𝓁, _}
+compile_css_list = record {
+  css_list = λ now. specs.ValidCssBranches now.branches;
+  css_list-measure = λ now. length now.rest;
+}
+
+abbrev pub compile_xpath_union {𝓁} : compile_xpath_union-given {𝓁, _}
+compile_xpath_union = record {
+  xp_union = λ now. specs.ValidXPathBranches now.branches;
+  xp_union-measure = λ now. length now.rest;
+}
+
+abbrev pub compile_xpath_ns_union {𝓁} : compile_xpath_ns_union-given {𝓁, _}
+compile_xpath_ns_union = record {
+  xp_ns_union = λ now. specs.ValidNsXPathBranches now.bindings.now now.branches;
+  xp_ns_union-measure = λ now. length now.rest;
 }
 
 abbrev pub tag_ready {𝓁} : tag_ready-given {𝓁, _}

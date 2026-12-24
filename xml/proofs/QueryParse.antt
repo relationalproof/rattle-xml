@@ -9,6 +9,7 @@ from Rattle.core.specs.Text.Utf8 use encode_all
 from Rattle.xml.specs use
     Filters, QueryStep, ValidFilter, ValidFilters, ValidNCName,
     ValidQueryStep, ValidQuerySteps, delimiter,
+    ValidCssBranches, ValidXPathBranches, ValidNsXPathBranches,
     NsFilters, NsQueryStep, ValidNsFilter, ValidNsFilters, ValidNsQueryStep, ValidNsQuerySteps
 from Rattle.xml.types use AttrOp, Equal, Present, Word, NsMatch
 from native.List use length-append
@@ -115,18 +116,16 @@ query_step-filters-preserved known =
               let prog = rw id_w.in_ok-val.is at id_w.query_css_value-val.ensures.progress in
               let item : List ℕ × AttrOp × List ℕ =
                   (id_w.clone_bytes.result, Equal, id_w.clone_bytes-then-ch-eq35.result) in
-              let vf : ValidFilter item = (subst ValidNCName (sym id_w.clone_bytes.ensures.value) id_nc, tt) in
+              let vf : ValidFilter item = subst ValidNCName (sym id_w.clone_bytes.ensures.value) id_nc in
               (omega only (ap (λ r. length r.now) (other_w.rest-is ∙ id_w.rest-is), prog, tail_lt, rest_le),
                subst ValidFilters (sym (other_w.filters-is ∙ id_w.filters-is ∙ id_w.push-then-ch-eq35.ensures.value))
                  (valid_filters_snoc known.filters.filters item known.filters.invariant.1 vf))
           | inr cls_w ↦
               let prog = rw cls_w.in_ok-cls.is at cls_w.query_name-cls.ensures.progress in
-              let qn = rw cls_w.in_ok-cls.is at cls_w.query_name-cls.ensures.value in
               let item : List ℕ × AttrOp × List ℕ =
                   (cls_w.clone_bytes-then-ch-eq46.result, Word, cls_w.clone_bytes-then-ch-eq46-2.result) in
               let vf : ValidFilter item =
-                  (subst ValidNCName (sym cls_w.clone_bytes-then-ch-eq46.ensures.value) class_nc,
-                   subst ValidNCName (sym cls_w.clone_bytes-then-ch-eq46-2.ensures.value) qn.0) in
+                  subst ValidNCName (sym cls_w.clone_bytes-then-ch-eq46.ensures.value) class_nc in
               (omega only (ap (λ r. length r.now) (other_w.rest-is ∙ cls_w.rest-is), prog, tail_lt, rest_le),
                subst ValidFilters (sym (other_w.filters-is ∙ cls_w.filters-is ∙ cls_w.push-then-ch-eq46.ensures.value))
                  (valid_filters_snoc known.filters.filters item known.filters.invariant.1 vf))
@@ -198,3 +197,80 @@ compile_xpath_ns-ns_steps-preserved known =
   subst (ValidNsQuerySteps known.args.bindings.now) (sym known.push.ensures.value)
     (valid_ns_steps_snoc known.args.bindings.now known.ns_steps.steps
       known.in_ok-step.field-0.0 known.ns_steps.invariant vs)
+
+-- 5. CSS selector lists and XPath / namespaced XPath unions
+valid_css_branches_snoc : (bs : List (Bool × List QueryStep)) (b : Bool × List QueryStep) →
+  ValidCssBranches bs → (b.0 ≡ false) × (0 < length b.1) × ValidQuerySteps b.1 →
+  ValidCssBranches (bs ++ [ b ])
+valid_css_branches_snoc [] _ _ ok = (ok.0, ok.1, ok.2, tt)
+valid_css_branches_snoc (hd ∷ tl) b good ok =
+  (good.0, good.1, good.2, valid_css_branches_snoc tl b good.3 ok)
+
+valid_xp_branches_snoc : (bs : List (Bool × List QueryStep)) (b : Bool × List QueryStep) →
+  ValidXPathBranches bs → (0 < length b.1) × ValidQuerySteps b.1 →
+  ValidXPathBranches (bs ++ [ b ])
+valid_xp_branches_snoc [] _ _ ok = (ok.0, ok.1, tt)
+valid_xp_branches_snoc (hd ∷ tl) b good ok =
+  (good.0, good.1, valid_xp_branches_snoc tl b good.2 ok)
+
+valid_ns_xp_branches_snoc : (binds : List (List ℕ × List ℕ))
+  (bs : List (Bool × List NsQueryStep)) (b : Bool × List NsQueryStep) →
+  ValidNsXPathBranches binds bs → (0 < length b.1) × ValidNsQuerySteps binds b.1 →
+  ValidNsXPathBranches binds (bs ++ [ b ])
+valid_ns_xp_branches_snoc _ [] _ _ ok = (ok.0, ok.1, tt)
+valid_ns_xp_branches_snoc binds (hd ∷ tl) b good ok =
+  (good.0, good.1, valid_ns_xp_branches_snoc binds tl b good.2 ok)
+
+pub compile_css_list-returns-in-None {𝓁} : needs.compile_css_list-returns-in-None-goal {𝓁}
+compile_css_list-returns-in-None known =
+  let ok = rw known.in_ok-steps-2.is at known.compile_css-steps-in-None.ensures.value in
+  let pos : 0 < length known.borrow-push-in-None.new =
+      omega only (ap length known.push-in-None.ensures.value,
+        length-append known.css_list.branches [ (false, known.in_ok-steps-2.field-0) ]) in
+  (pos,
+   subst ValidCssBranches (sym known.push-in-None.ensures.value)
+     (valid_css_branches_snoc known.css_list.branches (false, known.in_ok-steps-2.field-0)
+       known.css_list.invariant (refl, ok.0, ok.1)))
+
+pub compile_css_list-css_list-preserved {𝓁} : needs.compile_css_list-css_list-preserved-goal {𝓁}
+compile_css_list-css_list-preserved known =
+  let ok = rw known.in_ok-steps.is at known.compile_css-steps.ensures.value in
+  subst ValidCssBranches (sym known.push.ensures.value)
+    (valid_css_branches_snoc known.css_list.branches (false, known.in_ok-steps.field-0)
+      known.css_list.invariant (refl, ok.0, ok.1))
+
+pub compile_xpath_union-returns-in-None {𝓁} : needs.compile_xpath_union-returns-in-None-goal {𝓁}
+compile_xpath_union-returns-in-None known =
+  let ok = rw known.in_ok-branch-2.is at known.compile_xpath-branch-in-None.ensures.value in
+  let pos : 0 < length known.borrow-push-in-None.new =
+      omega only (ap length known.push-in-None.ensures.value,
+        length-append known.xp_union.branches [ known.in_ok-branch-2.field-0 ]) in
+  (pos,
+   subst ValidXPathBranches (sym known.push-in-None.ensures.value)
+     (valid_xp_branches_snoc known.xp_union.branches known.in_ok-branch-2.field-0
+       known.xp_union.invariant (ok.1, ok.2)))
+
+pub compile_xpath_union-xp_union-preserved {𝓁} : needs.compile_xpath_union-xp_union-preserved-goal {𝓁}
+compile_xpath_union-xp_union-preserved known =
+  let ok = rw known.in_ok-branch.is at known.compile_xpath-branch.ensures.value in
+  subst ValidXPathBranches (sym known.push.ensures.value)
+    (valid_xp_branches_snoc known.xp_union.branches known.in_ok-branch.field-0
+      known.xp_union.invariant (ok.1, ok.2))
+
+pub compile_xpath_ns_union-returns-in-None {𝓁} : needs.compile_xpath_ns_union-returns-in-None-goal {𝓁}
+compile_xpath_ns_union-returns-in-None known =
+  let ok = rw known.in_ok-branch-2.is at known.compile_xpath_ns-branch-in-None.ensures.value in
+  let pos : 0 < length known.borrow-push-in-None.new =
+      omega only (ap length known.push-in-None.ensures.value,
+        length-append known.xp_ns_union.branches [ known.in_ok-branch-2.field-0 ]) in
+  (pos,
+   subst (ValidNsXPathBranches known.args.bindings.now) (sym known.push-in-None.ensures.value)
+     (valid_ns_xp_branches_snoc known.args.bindings.now known.xp_ns_union.branches
+       known.in_ok-branch-2.field-0 known.xp_ns_union.invariant (ok.0, ok.1)))
+
+pub compile_xpath_ns_union-xp_ns_union-preserved {𝓁} : needs.compile_xpath_ns_union-xp_ns_union-preserved-goal {𝓁}
+compile_xpath_ns_union-xp_ns_union-preserved known =
+  let ok = rw known.in_ok-branch.is at known.compile_xpath_ns-branch.ensures.value in
+  subst (ValidNsXPathBranches known.args.bindings.now) (sym known.push.ensures.value)
+    (valid_ns_xp_branches_snoc known.args.bindings.now known.xp_ns_union.branches
+      known.in_ok-branch.field-0 known.xp_ns_union.invariant (ok.0, ok.1))
