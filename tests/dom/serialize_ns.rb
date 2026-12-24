@@ -66,6 +66,21 @@ h_branch = sub.select_ns([[false, "urn:c", "item", [["urn:c", "tag", :equal, "sh
 raise "select branch" unless h_branch.length == 1 && h_branch[0].equal?(sub.element_children[1])
 raise "select_ns result frozen" unless h_b.frozen?
 
+# Verified namespaced XPath string queries (matching XPath 1.0 / Nokogiri).
+ns_map = { "a" => "urn:a", "b" => "urn:b", "c" => "urn:c" }
+raise "xpath_ns no-ns" unless ns_doc.xpath("//item", ns_map).map { |n| n.attr(nil, "id") } == ["3"]
+raise "xpath_ns a:item" unless ns_doc.xpath("//a:item", ns_map).map { |n| n.attr(nil, "id") } == ["1"]
+raise "xpath_ns b:*" unless ns_doc.xpath("//b:*", ns_map).map { |n| n.attr(nil, "id") } == ["2", "5"]
+raise "xpath_ns xml:lang" unless ns_doc.at_xpath("//*[@xml:lang='en']").equal?(ns_doc.root)
+raise "xpath_ns branch" unless sub.at_xpath("./c:item[@c:tag='shadow']", ns_map).equal?(sub.element_children[1])
+raise "xpath_ns abs from branch" unless sub.xpath("/a:r/b:item[@id]", ns_map).map { |n| n.attr(nil, "id") } == ["2", "5"]
+begin
+  ns_doc.xpath("//missing:item", ns_map)
+  raise "accepted unbound XPath prefix"
+rescue Nokogiri::XML::XPath::SyntaxError
+  # expected
+end
+
 # Rejected XML Namespaces 1.0 documents.
 bad_ns = [
   "<p:r/>",

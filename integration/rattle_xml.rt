@@ -257,6 +257,29 @@ pub fn query_ns<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value
     Ok(heap.array(result))
 }
 
+pub fn xpath_ns<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a>> {
+    let [Value::Array(rows), origin, expression, Value::Array(bindings_id)] = *args else {
+        return Err("invalid XML ns xpath arguments");
+    };
+    let raw = heap.raw(expression)?;
+    let mut bindings = Vec::new();
+    for &entry in heap.array_items(bindings_id) {
+        let Value::Array(pair) = entry else { return Err("invalid XML ns binding"); };
+        let [prefix, uri] = *heap.array_items(pair) else { return Err("invalid XML ns binding pair"); };
+        bindings.push((heap.raw(prefix)?.to_vec(), heap.raw(uri)?.to_vec()));
+    }
+    let Some((absolute, steps)) = xml::compile_xpath_ns(raw, &bindings) else {
+        return Ok(Value::Nil);
+    };
+    let context = if absolute { None } else { index(origin)? };
+    let nodes = project_ns(heap, rows)?;
+    let mut result = Vec::new();
+    for i in xml::select_ns(&nodes, context, &steps) {
+        result.push(Value::Int(i64::try_from(i).map_err(|_| "XML index too large")?));
+    }
+    Ok(heap.array(result))
+}
+
 fn push_attrs<'a>(heap: &mut Heap<'a>, attrs: xml::Attributes) -> RubyResult<Value<'a>> {
     let mut fields = Vec::new();
     for (name, value) in attrs {

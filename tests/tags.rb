@@ -384,6 +384,56 @@ stream_checks = samples.each_with_index.map do |xml_doc, idx|
 end
 tests.concat(stream_checks)
 
+# Compare namespace-aware XPath string queries against Nokogiri 1.19.7.
+ns_query_doc = "<r xmlns='urn:a' xmlns:b='urn:b' plain='1' b:tag='root' xml:lang='en'>" \
+               "<item id='1'/><b:item id='2' b:tag='hot'/>" \
+               "<sub xmlns=''><item id='3'/><b:item id='4' xmlns:b='urn:c' b:tag='shadow'/></sub>" \
+               "<b:item id='5'/></r>"
+ns_qdom = Nokogiri::XML(ns_query_doc) { |cfg| cfg.strict.nonet }
+ns_sub = ns_qdom.root.element_children[2]
+ns_map = { "a" => "urn:a", "b" => "urn:b", "c" => "urn:c" }
+ns_xpath_cases = [
+  [ns_qdom, "None", "//item", ns_map],
+  [ns_qdom, "None", "//a:item", ns_map],
+  [ns_qdom, "None", "//b:item", ns_map],
+  [ns_qdom, "None", "//c:item", ns_map],
+  [ns_qdom, "None", "//b:*", ns_map],
+  [ns_qdom, "None", "//*", ns_map],
+  [ns_qdom, "None", "//b:item[@b:tag=\"hot\"]", ns_map],
+  [ns_qdom, "None", "//*[@xml:lang=\"en\"]", {}],
+  [ns_qdom, "None", "//a:r[@plain=\"1\"]/b:item[@id]", ns_map],
+  [ns_qdom, "None", "//sub/item", ns_map],
+  [ns_qdom, "None", "//sub/c:*[@c:tag]", ns_map],
+  [ns_sub, "Some(3)", "./item", ns_map],
+  [ns_sub, "Some(3)", ".//c:item[@c:tag='shadow']", ns_map],
+  [ns_sub, "Some(3)", "/a:r/b:item", ns_map],
+  [ns_sub, "Some(3)", "c:*[@c:tag]", ns_map],
+]
+ns_xpath_checks = ns_xpath_cases.map do |ctx, ctx_rt, expr, map|
+  expected_locals = ctx.xpath(expr, map).map { |el| [el.name, el["id"] || ""] }
+  binds = map.map { |k, v| "bs.push((Vec::from(#{bytes(k)}), Vec::from(#{bytes(v)})));" }.join(" ")
+  asserts = expected_locals.each_with_index.map do |(local, id_val), idx|
+    id_part = id_val.empty? ? "" : " && rows[h#{idx}].4.len() > 0 && rows[h#{idx}].4[0].2.as_slice() == #{bytes(id_val)}"
+    "let h#{idx} = hits[#{idx}]; assert!(h#{idx} < rows.len() && rows[h#{idx}].3.as_slice() == #{bytes(local)}#{id_part});"
+  end.join(" ")
+  <<~CHECK
+    {
+        let mut bs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        #{binds}
+        let Some(hits) = xml::query_xpath_ns(&rows, #{ctx_rt}, #{bytes(expr)}, &bs) else { panic!() };
+        assert!(hits.len() == #{expected_locals.length});
+        #{asserts}
+    }
+  CHECK
+end
+tests << <<~RT
+  #[test]
+  fn compiled_xpath_ns_matches_nokogiri() {
+      let Some(rows) = xml::parse_dom_ns(#{bytes(ns_query_doc)}) else { panic!() };
+      #{ns_xpath_checks.join("\n")}
+  }
+RT
+
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
   Dir.mkdir(File.join(dir, "proofs"))
@@ -404,4 +454,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
 puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted, all serialized and round-tripped)"
-puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_cases.length} XML Namespaces 1.0 cases, and #{samples.length} 1-byte streaming docs"
+puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_xpath_cases.length} namespaced XPaths, #{ns_cases.length} XML Namespaces 1.0 cases, and #{samples.length} 1-byte streaming docs"

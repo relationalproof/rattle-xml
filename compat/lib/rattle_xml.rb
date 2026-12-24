@@ -433,6 +433,36 @@ module RattleXML
       nodes = @arena[1]
       indices.map { |i| nodes[i] }.freeze
     end
+
+    def xpath(*args)
+      run_xpath_ns(args, false, block_given?)
+    end
+
+    def at_xpath(*args)
+      run_xpath_ns(args, true, block_given?)
+    end
+
+    private
+
+    def run_xpath_ns(args, first, has_block)
+      raise ArgumentError, "expected XPath and optional namespace bindings" unless (args.length == 1 || args.length == 2) && !has_block
+      expr = args[0]
+      raise TypeError, "expected XPath string" unless expr.is_a?(String)
+      pairs = []
+      if args.length == 2
+        map = args[1]
+        raise TypeError, "expected Hash of prefix => uri bindings" unless map.is_a?(Hash)
+        map.each do |k, v|
+          raise TypeError, "expected string prefix and URI" unless k.is_a?(String) && v.is_a?(String)
+          pairs << [k, v]
+        end
+      end
+      indices = __rattle_xml_xpath_ns__(@arena[0], @index, expr, pairs)
+      raise Nokogiri::XML::XPath::SyntaxError, "invalid or unbound namespaced XPath" if indices.nil?
+      nodes = @arena[1]
+      return indices.empty? ? nil : nodes[indices.first] if first
+      indices.map { |i| nodes[i] }.freeze
+    end
   end
 
   class NsDocument < NsNode
