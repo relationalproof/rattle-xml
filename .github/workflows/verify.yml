@@ -94,8 +94,16 @@ jobs:
           BAZEL: bazel
         run: ./verify.sh
 
-      - name: Confirm the tested CLI matches the Rattle verdict
+      - name: Confirm the tested CLIs match the Rattle verdicts
         run: |
           test -f bazel-bin/cli/escape_text.verdict
           cmp bazel-bin/cli/escape_text.verdict bazel-bin/cli/escape_text
           printf '%s' 'café & milk <3' | ./bazel-bin/cli/escape_text | cmp - <(printf '%s' 'café &amp; milk &lt;3')
+          test -f bazel-bin/xml_check/xml_check.verdict
+          cmp bazel-bin/xml_check/xml_check.verdict bazel-bin/xml_check/xml_check
+          printf '%s' '<menu><tea id="1">green</tea></menu>' | ./bazel-bin/xml_check/xml_check
+          set +e
+          printf '%s' '<a></b>' | ./bazel-bin/xml_check/xml_check
+          status=$?
+          set -e
+          test "$status" -eq 1
