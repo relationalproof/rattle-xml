@@ -80,17 +80,17 @@ pub fn query<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a
         return Err("invalid XML query arguments");
     };
     let raw = heap.raw(expression)?;
-    let (absolute, steps) = if css {
-        let Some(steps) = xml::compile_css(raw) else { return Ok(Value::Nil); };
-        (false, steps)
+    let branches = if css {
+        let Some(branches) = xml::compile_css_list(raw) else { return Ok(Value::Nil); };
+        branches
     } else {
-        let Some(compiled) = xml::compile_xpath(raw) else { return Ok(Value::Nil); };
-        compiled
+        let Some(branches) = xml::compile_xpath_union(raw) else { return Ok(Value::Nil); };
+        branches
     };
-    let context = if absolute { None } else { index(origin)? };
+    let context = index(origin)?;
     let nodes = project(heap, rows)?;
     let mut result = Vec::new();
-    for i in xml::select(&nodes, context, &steps) {
+    for i in xml::select_union(&nodes, context, &branches) {
         result.push(Value::Int(i64::try_from(i).map_err(|_| "XML index too large")?));
     }
     Ok(heap.array(result))
@@ -217,6 +217,9 @@ fn attr_op(value: Value) -> RubyResult<xml::AttrOp> {
         Value::Symbol("present") => Ok(xml::AttrOp::Present),
         Value::Symbol("equal") => Ok(xml::AttrOp::Equal),
         Value::Symbol("word") => Ok(xml::AttrOp::Word),
+        Value::Symbol("prefix") => Ok(xml::AttrOp::Prefix),
+        Value::Symbol("suffix") => Ok(xml::AttrOp::Suffix),
+        Value::Symbol("substring") => Ok(xml::AttrOp::Substring),
         _ => Err("invalid XML attribute operator"),
     }
 }
@@ -268,13 +271,13 @@ pub fn xpath_ns<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value
         let [prefix, uri] = *heap.array_items(pair) else { return Err("invalid XML ns binding pair"); };
         bindings.push((heap.raw(prefix)?.to_vec(), heap.raw(uri)?.to_vec()));
     }
-    let Some((absolute, steps)) = xml::compile_xpath_ns(raw, &bindings) else {
+    let Some(branches) = xml::compile_xpath_ns_union(raw, &bindings) else {
         return Ok(Value::Nil);
     };
-    let context = if absolute { None } else { index(origin)? };
+    let context = index(origin)?;
     let nodes = project_ns(heap, rows)?;
     let mut result = Vec::new();
-    for i in xml::select_ns(&nodes, context, &steps) {
+    for i in xml::select_ns_union(&nodes, context, &branches) {
         result.push(Value::Int(i64::try_from(i).map_err(|_| "XML index too large")?));
     }
     Ok(heap.array(result))

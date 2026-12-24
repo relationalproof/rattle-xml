@@ -74,9 +74,9 @@ rescue Nokogiri::XML::XPath::SyntaxError
   puts "xpath"
 end
 
-["", "n ", "n >", "n[", "n[foo='bar]", "n#", "n.", "n, b", ":root", "n:first-child",
+["", "n ", "n >", "n[", "n[foo='bar]", "n#", "n.", "n, ", ":root", "n:first-child",
  "n + n", "n|q", "n\x00"].each { |s| reject_css(doc, s) }
-["", "/", "//", "n/", "n///b", "//n[1]", "//n[text()]", "n|b", "@id", "//n[@a=v]",
+["", "/", "//", "n/", "n///b", "//n[1]", "//n[text()]", "n||b", "@id", "//n[@a=v]",
  "//n[@a='v'", "//x:y", "n\x00"].each { |s| reject_xpath(doc, s) }
 
 begin

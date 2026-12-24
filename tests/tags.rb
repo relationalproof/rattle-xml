@@ -297,10 +297,13 @@ qbranch = qroot.element_children.first
 css_root_queries = ["*", "r", "r > *", "r a", "a > b", "a b", "a a > b", "a > a > b",
   "a.red", ".blue.red", "#one", "#42", "a#one.red[data-x]", "[id=42]", "[class]",
   "a[data-x='']", "[data-x = \"a & b\"]", "a[class='red blue']", "r>a.red b.blue",
-  "a  >  b", "a.missing", "茶[產地='台灣']", "missing *", "a[id=one]"]
+  "a  >  b", "a.missing", "茶[產地='台灣']", "missing *", "a[id=one]",
+  "a[class^='red']", "a[class$='red']", "a[class*='red']", "a[class~='red']",
+  "#five, #one, #42", "a.red, b.blue, #five", "b, a > b"]
 xpath_root_queries = ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", "./r/a",
   "//a[@id]", "//a[@id = 'one'][@class]", "//*[@data-x='']", "//*[@data-x=\"a & b\"]",
-  "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing"]
+  "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing",
+  "//b | //a[@id='one']", "/r/b | /r/a/a/b | /r/a/b", "//a[@id='four'] | //a[@id='four']"]
 css_branch_queries = ["a", "*", "#one", "#five", "a b", "a > b", "b"]
 xpath_branch_queries = ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b"]
 
@@ -408,6 +411,8 @@ ns_xpath_cases = [
   [ns_sub, "Some(3)", ".//c:item[@c:tag='shadow']", ns_map],
   [ns_sub, "Some(3)", "/a:r/b:item", ns_map],
   [ns_sub, "Some(3)", "c:*[@c:tag]", ns_map],
+  [ns_qdom, "None", "//a:item | //b:item", ns_map],
+  [ns_qdom, "None", "//sub/item | //sub/c:item", ns_map],
 ]
 ns_xpath_checks = ns_xpath_cases.map do |ctx, ctx_rt, expr, map|
   expected_locals = ctx.xpath(expr, map).map { |el| [el.name, el["id"] || ""] }

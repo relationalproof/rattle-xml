@@ -74,6 +74,7 @@ raise "xpath_ns b:*" unless ns_doc.xpath("//b:*", ns_map).map { |n| n.attr(nil, 
 raise "xpath_ns xml:lang" unless ns_doc.at_xpath("//*[@xml:lang='en']").equal?(ns_doc.root)
 raise "xpath_ns branch" unless sub.at_xpath("./c:item[@c:tag='shadow']", ns_map).equal?(sub.element_children[1])
 raise "xpath_ns abs from branch" unless sub.xpath("/a:r/b:item[@id]", ns_map).map { |n| n.attr(nil, "id") } == ["2", "5"]
+raise "xpath_ns union" unless ns_doc.xpath("//b:item | //a:item | //sub/item", ns_map).map { |n| n.attr(nil, "id") } == ["1", "2", "3", "5"]
 begin
   ns_doc.xpath("//missing:item", ns_map)
   raise "accepted unbound XPath prefix"

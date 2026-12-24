@@ -27,10 +27,13 @@ doc = Nokogiri.XML("<?go now?><r id='root'><a id='one' class='red blue' data-x='
 compare(doc, true, ["*", "r", "r > *", "r a", "a > b", "a b", "a a > b", "a > a > b",
   "a.red", ".blue.red", "#one", "#42", "a#one.red[data-x]", "[id=42]", "[class]",
   "a[data-x='']", "[data-x = \"a & b\"]", "a[class='red blue']", "r>a.red b.blue",
-  "a  >  b", "a.missing", "茶[產地='台灣']", "missing *", "a[id=one]"])
+  "a  >  b", "a.missing", "茶[產地='台灣']", "missing *", "a[id=one]",
+  "a[class^='red']", "a[class$='red']", "a[class*='red']", "a[class~='red']",
+  "#five, #one, #42", "a.red, b.blue, #five", "b, a > b"])
 compare(doc, false, ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", "./r/a",
   "//a[@id]", "//a[@id = 'one'][@class]", "//*[@data-x='']", "//*[@data-x=\"a & b\"]",
-  "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing"])
+  "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing",
+  "//b | //a[@id='one']", "/r/b | /r/a/a/b | /r/a/b", "//a[@id='four'] | //a[@id='four']"])
 branch = doc.root.element_children.first
 compare(branch, true, ["a", "*", "#one", "#five", "a b", "a > b", "b"])
 compare(branch, false, ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b"])
