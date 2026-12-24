@@ -28,6 +28,15 @@ def main():
         if baseline.returncode:
             raise SystemExit(baseline.stdout)
         cases = [
+            ("xml/src/lib.rt", "if !css_ident_byte(rest[0]) {", "if css_ident_byte(rest[0]) {",
+             "xml/src/lib.rt", "css_ident_len"),
+            ("xml/src/lib.rt", "if b == b'\\\\' || b == b'\\n' || b == b'\\r' {",
+             "if b == b'/' || b == b'\\n' || b == b'\\r' {",
+             "xml/src/lib.rt", "has_css_forbidden"),
+            ("xml/src/lib.rt", "if rest.len() >= input.len() {", "if rest.len() > input.len() {",
+             "xml/src/lib.rt", "query_step"),
+            ("xml/src/lib.rt", "steps.push(step);", "let _ = step;",
+             "xml/proofs/QueryParse.antt", "compile_query"),
             ("xml/src/lib.rt", "is_valid_name(input) && delimiter(input, b':').is_none()",
              "is_valid_name(input)", "xml/src/lib.rt", "is_ncname"),
             ("xml/src/lib.rt", "if !is_valid_name(prefix) || !is_ncname(local) {",

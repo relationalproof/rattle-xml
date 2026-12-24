@@ -285,6 +285,56 @@ tests << <<~RT
   }
 RT
 
+# Differential CSS and XPath string compilation checks against Nokogiri 1.19.7.
+query_doc = "<?go now?><r id='root'><a id='one' class='red blue' data-x='a &amp; b'>" +
+  "A<a id='two' class='red'><b id='42' class='blue&#9;red'>B</b></a>" +
+  "<b id='three' class='redder'>C</b><!--b--><![CDATA[D]]></a>" +
+  "<a id='four' class='infrared' data-x=''/><b id='five'/>" +
+  "<茶 id='六' 產地='台灣'>茶</茶><a.b id='dot'/></r>"
+qdom = Nokogiri::XML(query_doc) { |cfg| cfg.strict.nonet }
+qroot = qdom.root
+qbranch = qroot.element_children.first
+css_root_queries = ["*", "r", "r > *", "r a", "a > b", "a b", "a a > b", "a > a > b",
+  "a.red", ".blue.red", "#one", "#42", "a#one.red[data-x]", "[id=42]", "[class]",
+  "a[data-x='']", "[data-x = \"a & b\"]", "a[class='red blue']", "r>a.red b.blue",
+  "a  >  b", "a.missing", "茶[產地='台灣']", "missing *", "a[id=one]"]
+xpath_root_queries = ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", "./r/a",
+  "//a[@id]", "//a[@id = 'one'][@class]", "//*[@data-x='']", "//*[@data-x=\"a & b\"]",
+  "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing"]
+css_branch_queries = ["a", "*", "#one", "#five", "a b", "a > b", "b"]
+xpath_branch_queries = ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b"]
+
+query_total = 0
+[
+  ["css_root", qdom, "None", true, css_root_queries],
+  ["xpath_root", qdom, "None", false, xpath_root_queries],
+  ["css_branch", qbranch, "Some(2)", true, css_branch_queries],
+  ["xpath_branch", qbranch, "Some(2)", false, xpath_branch_queries],
+].each do |label, ctx, ctx_rt, is_css, list|
+  checks = list.map do |expr|
+    query_total += 1
+    expected_ids = (is_css ? ctx.css(expr) : ctx.xpath(expr)).map { |el| el["id"] }
+    fn_name = is_css ? "query_css" : "query_xpath"
+    id_asserts = expected_ids.each_with_index.map do |id, idx|
+      "let h#{idx} = hits[#{idx}]; assert!(h#{idx} < rows.len() && rows[h#{idx}].3.len() > 0 && rows[h#{idx}].3[0].1.as_slice() == #{bytes(id)});"
+    end.join(" ")
+    <<~CHECK
+      {
+          let Some(hits) = xml::#{fn_name}(&rows, #{ctx_rt}, #{bytes(expr)}) else { panic!() };
+          assert!(hits.len() == #{expected_ids.length});
+          #{id_asserts}
+      }
+    CHECK
+  end
+  tests << <<~RT
+    #[test]
+    fn compiled_queries_#{label}() {
+        let Some(rows) = xml::parse_dom(#{bytes(query_doc)}) else { panic!() };
+        #{checks.join("\n")}
+    }
+  RT
+end
+
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
   Dir.mkdir(File.join(dir, "proofs"))
@@ -305,4 +355,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
 puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted, all serialized and round-tripped)"
-puts "PASS matched #{plans.length} compiled two-step paths against Nokogiri XPath and #{ns_cases.length} XML Namespaces 1.0 cases"
+puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, and #{ns_cases.length} XML Namespaces 1.0 cases"

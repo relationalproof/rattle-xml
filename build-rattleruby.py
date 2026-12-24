@@ -21,9 +21,16 @@ def insert_before(path, anchor, addition):
 
 
 def prepare(pkg):
-    for part in ("stackcheck", "pathcheck", "src", "proofs", "specs"):
+    parts = ["stackcheck", "pathcheck", "src", "proofs", "specs"]
+    subpkgs = ["stackcheck", "pathcheck"]
+    deps = ['"@rattle//library/std"', '"//xml"', f'"//{pkg.name}/stackcheck"', f'"//{pkg.name}/pathcheck"']
+    if (RR / "xml" / "BUILD.bazel").is_file():
+        parts.append("xml")
+        subpkgs.append("xml")
+        deps.append(f'"//{pkg.name}/xml:nokogiri_builtin"')
+    for part in parts:
         shutil.copytree(RR / part, pkg / part)
-    for part in ("stackcheck", "pathcheck"):
+    for part in subpkgs:
         rules = pkg / part / "BUILD.bazel"
         rules.write_text(rules.read_text()
                          .replace('"//bazel:', '"@rattle//bazel:')
@@ -33,7 +40,7 @@ def prepare(pkg):
 rattle_binary(
     name = "rattleruby",
     fallback = False,
-    deps = ["@rattle//library/std", "//xml", "//{pkg.name}/stackcheck", "//{pkg.name}/pathcheck"],
+    deps = [{", ".join(deps)}],
 )
 ''')
     shutil.copyfile(ROOT / "integration/rattle_xml.rt", pkg / "src/rattle_xml.rt")
