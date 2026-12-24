@@ -218,9 +218,11 @@ tests << <<~RT
       let names: [&[u8]; 3] = [b"", b"a", b"b"];
       let expected = #{bytes(answers.pack("C*"))};
       for i in 0usize..#{plans.length} {
+          let a0 = if i / 18 % 2 == 1 { xml::QueryAxis::Descendant } else { xml::QueryAxis::Child };
+          let a1 = if i / 3 % 2 == 1 { xml::QueryAxis::Descendant } else { xml::QueryAxis::Child };
           let steps = [
-              (i / 18 % 2 == 1, Vec::from(names[i / 6 % 3]), Vec::new()),
-              (i / 3 % 2 == 1, Vec::from(names[i % 3]), Vec::new()),
+              (a0, Vec::from(names[i / 6 % 3]), Vec::new()),
+              (a1, Vec::from(names[i % 3]), Vec::new()),
           ];
           let hits = xml::select(&rows, origins[i / 36], &steps);
           assert!(hits.len() == expected[10 * i] as usize);
@@ -299,12 +301,13 @@ css_root_queries = ["*", "r", "r > *", "r a", "a > b", "a b", "a a > b", "a > a 
   "a[data-x='']", "[data-x = \"a & b\"]", "a[class='red blue']", "r>a.red b.blue",
   "a  >  b", "a.missing", "茶[產地='台灣']", "missing *", "a[id=one]",
   "a[class^='red']", "a[class$='red']", "a[class*='red']", "a[class~='red']",
-  "#five, #one, #42", "a.red, b.blue, #five", "b, a > b"]
+  "#five, #one, #42", "a.red, b.blue, #five", "b, a > b",
+  "a + b", "a ~ b", "a + a", "a + a + b", "a ~ 茶", "a+b, b+茶", "r > a + a ~ b", "a.red + b"]
 xpath_root_queries = ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", "./r/a",
   "//a[@id]", "//a[@id = 'one'][@class]", "//*[@data-x='']", "//*[@data-x=\"a & b\"]",
   "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing",
   "//b | //a[@id='one']", "/r/b | /r/a/a/b | /r/a/b", "//a[@id='four'] | //a[@id='four']"]
-css_branch_queries = ["a", "*", "#one", "#five", "a b", "a > b", "b"]
+css_branch_queries = ["a", "*", "#one", "#five", "a b", "a > b", "b", "a + b", "a ~ b"]
 xpath_branch_queries = ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b"]
 
 query_total = 0

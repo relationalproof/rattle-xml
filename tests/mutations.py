@@ -32,6 +32,12 @@ def main():
         if baseline_check.returncode:
             raise SystemExit(baseline_check.stdout)
         cases = [
+            ("xml/src/lib.rt", "par_on[p] = if adjacent { active } else { cur || active };",
+             "par_on[p] = if adjacent { cur || active } else { active };",
+             "xml/src/lib.rt", "walk_sibling"),
+            ("xml/src/lib.rt", "QueryAxis::NextSibling => walk_sibling(rows, context, first, prev, step, true),",
+             "QueryAxis::NextSibling => walk_sibling(rows, context, first, prev, step, false),",
+             "xml/src/lib.rt", "walk"),
             ("xml/src/lib.rt", "actual.split_at(actual.len() - expected.len()).1 == expected",
              "actual.split_at(actual.len() - expected.len()).0 == expected",
              "xml/src/lib.rt", "ends_with_bytes"),
@@ -68,8 +74,8 @@ def main():
              "xml/src/lib.rt", "has_css_forbidden"),
             ("xml/src/lib.rt", "if rest.len() >= input.len() {", "if rest.len() > input.len() {",
              "xml/src/lib.rt", "query_step"),
-            ("xml/src/lib.rt", "let (step, after_step) = query_step(rest, css, deep)?;\n        steps.push(step);",
-             "let (step, after_step) = query_step(rest, css, deep)?;\n        let _ = step;",
+            ("xml/src/lib.rt", "let (step, after_step) = query_step(rest, css, axis)?;\n        steps.push(step);",
+             "let (step, after_step) = query_step(rest, css, axis)?;\n        let _ = step;",
              "xml/proofs/QueryParse.antt", "compile_query"),
             ("xml/src/lib.rt", "is_valid_name(input) && delimiter(input, b':').is_none()",
              "is_valid_name(input)", "xml/src/lib.rt", "is_ncname"),

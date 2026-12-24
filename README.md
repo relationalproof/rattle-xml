@@ -192,20 +192,20 @@ assert!(name.as_slice() == b"menu" && parser.depth() == 1);
 
 `xml::select(&nodes, context, &steps)` takes nodes produced by `parse_dom`, a starting context, and a slice of `xml::QueryStep`, returning deduplicated element indices in document order. `None` starts at the document; `Some(i)` starts below node `i`. An empty path selects no nodes.
 
-Each step has the form `(deep, name, filters)`. When `deep` is `true`, it searches all descendants; when `false`, only direct children. An empty name acts as a wildcard. Every filter must hold, where each filter is `(attr_name, AttrOp, value)`. `Present` requires the attribute to exist, `Equal` matches the full value, `Word` looks for a complete match among XML-whitespace-delimited words, and `Prefix` / `Suffix` / `Substring` match non-empty prefixes, suffixes, and substrings. `xml::select_union` and `xml::select_ns_union` evaluate unions of compiled branches and return deduplicated indices in document order.
+Each step has the form `(axis, name, filters)` where `axis` is `QueryAxis::Child`, `QueryAxis::Descendant`, `QueryAxis::NextSibling`, or `QueryAxis::FollowingSibling`. An empty name acts as a wildcard. Every filter must hold, where each filter is `(attr_name, AttrOp, value)`. `Present` requires the attribute to exist, `Equal` matches the full value, `Word` looks for a complete match among XML-whitespace-delimited words, and `Prefix` / `Suffix` / `Substring` match non-empty prefixes, suffixes, and substrings. `xml::select_union` and `xml::select_ns_union` evaluate unions of compiled branches and return deduplicated indices in document order.
 
 ```rattle
 let Some(rows) = xml::parse_dom(b"<r><a class='red hot'/><a class='redder'/></r>") else { panic!() };
 let mut filters = Vec::new();
 filters.push((Vec::from(b"class"), xml::AttrOp::Word, Vec::from(b"red")));
-let steps = [(true, Vec::from(b"a"), filters)];
+let steps = [(xml::QueryAxis::Descendant, Vec::from(b"a"), filters)];
 let hits = xml::select(&rows, None, &steps);
 assert!(hits.len() == 1 && hits[0] == 1);
 ```
 
-Each step scans all nodes once in order, using parent indices to determine scope. Even when multiple ancestors match the previous step, a descendant appears at most once. Scratch space scales linearly with node count. Attribute matching adds cost proportional to the number of filters, attribute count, and string lengths.
+Each step scans all nodes once in order, using parent indices to determine scope or element-sibling state (skipping non-element nodes for `+` and `~`). Even when multiple ancestors match the previous step, a descendant appears at most once. Scratch space scales linearly with node count. Attribute matching adds cost proportional to the number of filters, attribute count, and string lengths.
 
-For string selectors, `xml::compile_css`, `xml::compile_css_list`, `xml::compile_xpath`, and `xml::compile_xpath_union` compile the supported CSS (including `[a^='x']`, `[a$='x']`, `[a*='x']`, `[a~='x']`, and comma selector lists `a, b`) and XPath (including `|` unions) subsets inside the verified core, returning `None` on invalid or unsupported syntax without executing partial paths. `xml::query_css(&rows, context, selector)` and `xml::query_xpath(&rows, context, path)` compile and evaluate in one call:
+For string selectors, `xml::compile_css`, `xml::compile_css_list`, `xml::compile_xpath`, and `xml::compile_xpath_union` compile the supported CSS (including `>`, `+`, `~`, `[a^='x']`, `[a$='x']`, `[a*='x']`, `[a~='x']`, and comma selector lists `a, b`) and XPath (including `|` unions) subsets inside the verified core, returning `None` on invalid or unsupported syntax without executing partial paths. `xml::query_css(&rows, context, selector)` and `xml::query_xpath(&rows, context, path)` compile and evaluate in one call:
 
 ```rattle
 let Some(rows) = xml::parse_dom(b"<menu><tea id='1' class='hot'>black</tea><tea id='2'>green</tea></menu>") else { panic!() };
