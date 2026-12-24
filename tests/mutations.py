@@ -20,9 +20,9 @@ def main():
     # library proofs. Keep the crate names unchanged for AnTT module imports.
     with tempfile.TemporaryDirectory(dir=ROOT, prefix="mutant_") as folder:
         dest = Path(folder)
-        for crate in ("xml", "cli", "xml_check"):
+        for crate in ("xml", "cli", "xml_check", "xml_c14n"):
             shutil.copytree(ROOT / crate, dest / crate)
-        for bin_dir in ("cli", "xml_check"):
+        for bin_dir in ("cli", "xml_check", "xml_c14n"):
             rules = dest / bin_dir / "BUILD.bazel"
             rules.write_text(rules.read_text().replace('"//xml"', f'"//{dest.name}/xml"'))
         baseline = build(dest.name)
@@ -31,7 +31,15 @@ def main():
         baseline_check = build(dest.name, "xml_check:xml_check")
         if baseline_check.returncode:
             raise SystemExit(baseline_check.stdout)
+        baseline_c14n = build(dest.name, "xml_c14n:xml_c14n")
+        if baseline_c14n.returncode:
+            raise SystemExit(baseline_c14n.stdout)
         cases = [
+            ("xml_c14n/src/main.rt", "Ok(false) => 1,", "Ok(false) => 0,",
+             "xml_c14n/proofs/Lib.antt", "ok_w.value-is"),
+            ("xml_c14n/src/main.rt", "write_all(&output)?;\n    Ok(true)",
+             "let _ = output;\n    Ok(true)",
+             "xml_c14n/proofs/Lib.antt", "write_all"),
             ("xml/src/lib.rt", 'append_bytes(out, b"&#xA;");', 'append_bytes(out, b"&#10;");',
              "xml/src/lib.rt", "append_c14n_attr_byte"),
             ("xml/src/lib.rt", "if x < y {\n                    return 0;\n                }\n                if x > y {\n                    return 2;\n                }",
@@ -203,7 +211,12 @@ def main():
             if original.count(correct) != 1:
                 raise SystemExit(f"Expected exactly one match in {file} for {correct!r}")
             path.write_text(original.replace(correct, wrong))
-            target = "xml_check:xml_check" if file.startswith("xml_check/") else "cli:escape_text"
+            if file.startswith("xml_check/"):
+                target = "xml_check:xml_check"
+            elif file.startswith("xml_c14n/"):
+                target = "xml_c14n:xml_c14n"
+            else:
+                target = "cli:escape_text"
             result = build(dest.name, target)
             path.write_text(original)
             if (result.returncode != 1 or "error: " not in result.stdout or

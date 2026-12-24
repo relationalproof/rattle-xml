@@ -107,3 +107,11 @@ jobs:
           status=$?
           set -e
           test "$status" -eq 1
+          test -f bazel-bin/xml_c14n/xml_c14n.verdict
+          cmp bazel-bin/xml_c14n/xml_c14n.verdict bazel-bin/xml_c14n/xml_c14n
+          printf '%s' "<r b='2' a='1'/>" | ./bazel-bin/xml_c14n/xml_c14n | cmp - <(printf '%s' '<r a="1" b="2"></r>')
+          set +e
+          printf '%s' '<a:b/>' | ./bazel-bin/xml_c14n/xml_c14n
+          status=$?
+          set -e
+          test "$status" -eq 1
