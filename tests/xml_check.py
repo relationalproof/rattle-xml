@@ -73,8 +73,34 @@ class XmlCheckTests(unittest.TestCase):
             proc.stdin.write(doc[i : i + 1])
             proc.stdin.flush()
         proc.stdin.close()
+        proc.stdin = None
         out, err = proc.communicate(timeout=5)
         self.assertEqual(proc.returncode, 0)
+        self.assertEqual(out, b"")
+        self.assertEqual(err, b"")
+
+    def test_one_byte_pipe_invalid(self):
+        doc = b"<a><b></a></b>"
+        proc = subprocess.Popen(
+            [BIN],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        assert proc.stdin is not None
+        try:
+            for i in range(len(doc)):
+                proc.stdin.write(doc[i : i + 1])
+                proc.stdin.flush()
+        except BrokenPipeError:
+            pass
+        try:
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        proc.stdin = None
+        out, err = proc.communicate(timeout=5)
+        self.assertEqual(proc.returncode, 1)
         self.assertEqual(out, b"")
         self.assertEqual(err, b"")
 
