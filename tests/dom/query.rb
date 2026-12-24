@@ -34,10 +34,13 @@ compare(doc, true, ["*", "r", "r > *", "r a", "a > b", "a b", "a a > b", "a > a 
 compare(doc, false, ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", "./r/a",
   "//a[@id]", "//a[@id = 'one'][@class]", "//*[@data-x='']", "//*[@data-x=\"a & b\"]",
   "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing",
-  "//b | //a[@id='one']", "/r/b | /r/a/a/b | /r/a/b", "//a[@id='four'] | //a[@id='four']"])
+  "//b | //a[@id='one']", "/r/b | /r/a/a/b | /r/a/b", "//a[@id='four'] | //a[@id='four']",
+  "//a[1]", "//a[2]", "//a[last()]", "//a[ last ( ) ]", "//a[0]", "/r/*[1]", "/r/*[last()]",
+  "//a[@class][1]", "//a[2][@id='four']", "//a[1][@id='four']", "/r/a[1]/b[last()]"])
 branch = doc.root.element_children.first
 compare(branch, true, ["a", "*", "#one", "#five", "a b", "a > b", "b", "a + b", "a ~ b"])
-compare(branch, false, ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b"])
+compare(branch, false, ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b",
+  ".//b[1]", ".//b[last()]", "./*[1]", "./*[last()]"])
 raise "identity" unless branch.equal?(doc.at_css("#one"))
 raise "identity" unless doc.at_xpath("//b").equal?(branch.at_css("b"))
 raise "text context" unless branch.children.first.css("*").empty?

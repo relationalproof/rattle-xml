@@ -32,6 +32,12 @@ def main():
         if baseline_check.returncode:
             raise SystemExit(baseline_check.stdout)
         cases = [
+            ("xml/src/lib.rt", "let next = cur + 1;\n                            par_c[p] = next;\n                            out.push(next == target);",
+             "let next = cur + 1;\n                            par_c[p] = next;\n                            out.push(cur == target);",
+             "xml/src/lib.rt", "apply_pos_pred"),
+            ("xml/src/lib.rt", "Some(p) => {\n                    if p < par_last.len() {\n                        par_last[p] = Some(idx);",
+             "Some(p) => {\n                    if p < par_last.len() {\n                        par_last[p] = None;",
+             "xml/src/lib.rt", "scan_last"),
             ("xml/src/lib.rt", "par_on[p] = if adjacent { active } else { cur || active };",
              "par_on[p] = if adjacent { cur || active } else { active };",
              "xml/src/lib.rt", "walk_sibling"),
@@ -72,7 +78,8 @@ def main():
             ("xml/src/lib.rt", "if b == b'\\\\' || b == b'\\n' || b == b'\\r' {",
              "if b == b'/' || b == b'\\n' || b == b'\\r' {",
              "xml/src/lib.rt", "has_css_forbidden"),
-            ("xml/src/lib.rt", "if rest.len() >= input.len() {", "if rest.len() > input.len() {",
+            ("xml/src/lib.rt", "if rest.len() >= input.len() {\n        return None;\n    }\n    Some(((axis, name, filters), rest))",
+             "if rest.len() > input.len() {\n        return None;\n    }\n    Some(((axis, name, filters), rest))",
              "xml/src/lib.rt", "query_step"),
             ("xml/src/lib.rt", "let (step, after_step) = query_step(rest, css, axis)?;\n        steps.push(step);",
              "let (step, after_step) = query_step(rest, css, axis)?;\n        let _ = step;",

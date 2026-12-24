@@ -306,9 +306,12 @@ css_root_queries = ["*", "r", "r > *", "r a", "a > b", "a b", "a a > b", "a > a 
 xpath_root_queries = ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", "./r/a",
   "//a[@id]", "//a[@id = 'one'][@class]", "//*[@data-x='']", "//*[@data-x=\"a & b\"]",
   "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing",
-  "//b | //a[@id='one']", "/r/b | /r/a/a/b | /r/a/b", "//a[@id='four'] | //a[@id='four']"]
+  "//b | //a[@id='one']", "/r/b | /r/a/a/b | /r/a/b", "//a[@id='four'] | //a[@id='four']",
+  "//a[1]", "//a[2]", "//a[last()]", "//a[ last ( ) ]", "//a[0]", "/r/*[1]", "/r/*[last()]",
+  "//a[@class][1]", "//a[2][@id='four']", "//a[1][@id='four']", "/r/a[1]/b[last()]"]
 css_branch_queries = ["a", "*", "#one", "#five", "a b", "a > b", "b", "a + b", "a ~ b"]
-xpath_branch_queries = ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b"]
+xpath_branch_queries = ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b",
+  ".//b[1]", ".//b[last()]", "./*[1]", "./*[last()]"]
 
 query_total = 0
 [

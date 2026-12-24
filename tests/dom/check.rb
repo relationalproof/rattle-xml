@@ -82,7 +82,7 @@ puts "PASS #{ser_count} serialized round-trips verified in CRuby/Nokogiri, XML N
 
 rejected = run!(*compat, File.join(__dir__, "reject.rb"))
 expected_errors = "invalid\n" * 15 + "unsupported\n" * 4 + "option\n" * 2 + "type\nfrozen\n"
-expected_errors += "css\n" * 17 + "xpath\n" * 13 + "type\noption\noption\n"
+expected_errors += "css\n" * 17 + "xpath\n" * 15 + "type\noption\noption\n"
 expected_errors += "option\noption\ntype\ntype\ntype\n"
 unless rejected == expected_errors
   abort "Unexpected rejection or freeze results\n#{rejected}"
