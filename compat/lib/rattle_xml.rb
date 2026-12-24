@@ -48,6 +48,94 @@ module RattleXML
     document.children.freeze
     document
   end
+
+  def self.serialize(*args)
+    raise ArgumentError, "expected one XML document" unless args.length == 1 && !block_given?
+    doc = args[0]
+    raise TypeError, "expected Nokogiri::XML::Document" unless doc.is_a?(Nokogiri::XML::Document)
+    doc.to_xml
+  end
+
+  def self.events(*args)
+    raise ArgumentError, "expected exactly one XML string" unless args.length == 1
+    input = args[0]
+    raise TypeError, "expected XML string" unless input.is_a?(String)
+    raise ArgumentError, "parser options are not supported" if block_given?
+    evs = __rattle_xml_events__(input)
+    if evs.is_a?(Integer)
+      raise Nokogiri::XML::SyntaxError, "invalid or unsupported XML at byte #{evs}"
+    end
+    evs.each do |ev|
+      ev[1].freeze
+      if ev[0] == :start_element || ev[0] == :empty_element
+        ev[2].each do |pair|
+          pair[0].freeze
+          pair[1].freeze
+          pair.freeze
+        end
+        ev[2].freeze
+      elsif ev[0] == :pi
+        ev[2].freeze
+      end
+      ev.freeze
+    end
+    evs.freeze
+  end
+
+  def self.parse_ns(*args)
+    raise ArgumentError, "expected exactly one XML string" unless args.length == 1
+    input = args[0]
+    raise TypeError, "expected XML string" unless input.is_a?(String)
+    raise ArgumentError, "parser options are not supported" if block_given?
+    rows = __rattle_xml_parse_ns__(input)
+    if rows.is_a?(Integer)
+      raise Nokogiri::XML::SyntaxError, "invalid or unsupported XML at byte #{rows}"
+    end
+    if rows.nil?
+      raise NamespaceError, "invalid XML Namespaces 1.0 document"
+    end
+
+    nodes = []
+    arena = [rows, nodes].freeze
+    document = NsDocument.new(BUILD, nil, :document, nil, "document", nil, [], arena)
+    rows.each do |row|
+      parent = row[1].nil? ? document : nodes[row[1]]
+      kind = row[0]
+      ns_uri = row[2]
+      payload = row[3]
+      fields = row[4]
+      target = row[5]
+      node = case kind
+             when :element
+               NsNode.new(BUILD, parent, :element, ns_uri, payload, nil, fields, arena)
+             when :text
+               NsNode.new(BUILD, parent, :text, nil, "text", payload, [], arena)
+             when :cdata
+               NsNode.new(BUILD, parent, :cdata, nil, "#cdata-section", payload, [], arena)
+             when :pi
+               NsNode.new(BUILD, parent, :pi, nil, target, payload, [], arena)
+             when :comment
+               NsNode.new(BUILD, parent, :comment, nil, "comment", payload, [], arena)
+             else
+               raise "unexpected RattleXML node kind"
+             end
+      parent.children << node
+      nodes << node
+      fields.each do |triple|
+        triple[0].freeze if triple[0]
+        triple[1].freeze
+        triple[2].freeze
+        triple.freeze
+      end
+      fields.freeze
+      row.freeze
+    end
+    nodes.each { |n| n.children.freeze }
+    rows.freeze
+    nodes.freeze
+    document.children.freeze
+    document
+  end
 end
 
 module Nokogiri
@@ -249,6 +337,107 @@ module Nokogiri
       def root
         @children.find { |child| child.element? }
       end
+
+      def to_xml(*args)
+        raise ArgumentError, "serialization options are not supported" unless args.empty? && !block_given?
+        encoded = __rattle_xml_serialize__(@arena[0])
+        raise Nokogiri::XML::SyntaxError, "cannot serialize malformed XML arena" if encoded.nil?
+        encoded
+      end
+    end
+  end
+end
+
+module RattleXML
+  class NamespaceError < Nokogiri::XML::SyntaxError
+  end
+
+  class NsNode
+    attr_reader :kind, :namespace_uri, :local_name, :children, :parent, :document, :attributes
+
+    def initialize(*args)
+      raise ArgumentError, "use RattleXML.parse_ns" unless args.length == 8 && args[0].equal?(RattleXML::BUILD)
+      @parent = args[1]
+      @arena = args[7]
+      @index = @parent ? @arena[1].length : nil
+      @document = @parent ? @parent.document : self
+      @kind = args[2]
+      @namespace_uri = args[3]
+      @namespace_uri.freeze if @namespace_uri
+      @local_name = args[4].freeze
+      @value = args[5]
+      @value.freeze if @value
+      @attributes = args[6].map { |triple| [triple[0] ? triple[0].freeze : nil, triple[1].freeze, triple[2].freeze].freeze }.freeze
+      @children = []
+      freeze
+    end
+
+    def name
+      @local_name
+    end
+
+    def element?
+      @kind == :element
+    end
+
+    def text?
+      @kind == :text
+    end
+
+    def cdata?
+      @kind == :cdata
+    end
+
+    def comment?
+      @kind == :comment
+    end
+
+    def processing_instruction?
+      @kind == :pi
+    end
+
+    def document?
+      @kind == :document
+    end
+
+    def attr(ns_uri, local)
+      found = @attributes.find { |triple| triple[0] == ns_uri && triple[1] == local }
+      found ? found[2] : nil
+    end
+
+    def element_children
+      @children.select { |child| child.element? }
+    end
+
+    def content
+      return @value if @value
+      result = +""
+      pending = @children.reverse
+      until pending.empty?
+        node = pending.pop
+        if node.element?
+          node.children.reverse_each { |child| pending << child }
+        elsif node.text? || node.cdata?
+          result << node.content
+        end
+      end
+      result
+    end
+    alias_method :text, :content
+
+    def select_ns(*args)
+      raise ArgumentError, "expected step array" unless args.length == 1 && !block_given?
+      steps = args[0]
+      raise TypeError, "expected Array of steps" unless steps.is_a?(Array)
+      indices = __rattle_xml_query_ns__(@arena[0], @index, steps)
+      nodes = @arena[1]
+      indices.map { |i| nodes[i] }.freeze
+    end
+  end
+
+  class NsDocument < NsNode
+    def root
+      @children.find { |child| child.element? }
     end
   end
 end

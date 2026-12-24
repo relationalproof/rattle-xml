@@ -51,6 +51,14 @@ rattle_binary(
             f.stack.push(crate::rattle_xml::parse(heap, args[0])?);
         } else if implicit && name == "__rattle_xml_query__" && args.len() == 4 {
             f.stack.push(crate::rattle_xml::query(heap, &args)?);
+        } else if implicit && name == "__rattle_xml_serialize__" && args.len() == 1 {
+            f.stack.push(crate::rattle_xml::serialize(heap, args[0])?);
+        } else if implicit && name == "__rattle_xml_parse_ns__" && args.len() == 1 {
+            f.stack.push(crate::rattle_xml::parse_ns(heap, args[0])?);
+        } else if implicit && name == "__rattle_xml_query_ns__" && args.len() == 3 {
+            f.stack.push(crate::rattle_xml::query_ns(heap, &args)?);
+        } else if implicit && name == "__rattle_xml_events__" && args.len() == 1 {
+            f.stack.push(crate::rattle_xml::events(heap, args[0])?);
 ''')
 
 

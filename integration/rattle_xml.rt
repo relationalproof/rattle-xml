@@ -95,3 +95,219 @@ pub fn query<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a
     }
     Ok(heap.array(result))
 }
+
+fn project_full<'a>(heap: &Heap<'a>, id: usize) -> RubyResult<xml::Nodes> {
+    let mut nodes = Vec::new();
+    for &row in heap.array_items(id) {
+        let Value::Array(r) = row else { return Err("invalid XML row"); };
+        let [kind, owner, payload, Value::Array(fields), target] = *heap.array_items(r) else {
+            return Err("invalid XML node");
+        };
+        let owner = index(owner)?;
+        let node_kind = match kind {
+            Value::Symbol("element") => xml::NodeKind::Element,
+            Value::Symbol("text") => xml::NodeKind::TextNode,
+            Value::Symbol("cdata") => xml::NodeKind::CDataNode,
+            Value::Symbol("comment") => xml::NodeKind::CommentNode,
+            Value::Symbol("pi") => xml::NodeKind::ProcessingInstruction(heap.raw(target)?.to_vec()),
+            _ => return Err("invalid XML node kind"),
+        };
+        let mut attrs = Vec::new();
+        for &attr in heap.array_items(fields) {
+            let Value::Array(pair) = attr else { return Err("invalid XML attribute"); };
+            let [key, value] = *heap.array_items(pair) else { return Err("invalid XML field"); };
+            attrs.push((heap.raw(key)?.to_vec(), heap.raw(value)?.to_vec()));
+        }
+        nodes.push((node_kind, owner, heap.raw(payload)?.to_vec(), attrs));
+    }
+    Ok(nodes)
+}
+
+pub fn serialize<'a>(heap: &mut Heap<'a>, rows_val: Value<'a>) -> RubyResult<Value<'a>> {
+    let Value::Array(rows) = rows_val else { return Err("invalid XML rows"); };
+    let nodes = project_full(heap, rows)?;
+    let Some(encoded) = xml::serialize_dom(&nodes) else { return Ok(Value::Nil); };
+    string(heap, encoded)
+}
+
+pub fn parse_ns<'a>(heap: &mut Heap<'a>, input: Value<'a>) -> RubyResult<Value<'a>> {
+    let nodes = match xml::try_parse_dom(heap.raw(input)?) {
+        Ok(nodes) => nodes,
+        Err(i) => return Ok(Value::Int(i64::try_from(i).map_err(|_| "XML offset too large")?)),
+    };
+    let Some(ns_nodes) = xml::resolve_namespaces(&nodes) else { return Ok(Value::Nil); };
+    let mut rows = Vec::new();
+    for (kind, parent, ns_uri, local, attrs) in ns_nodes {
+        let (tag, target) = match kind {
+            xml::NodeKind::Element => (Value::Symbol("element"), Value::Nil),
+            xml::NodeKind::TextNode => (Value::Symbol("text"), Value::Nil),
+            xml::NodeKind::CDataNode => (Value::Symbol("cdata"), Value::Nil),
+            xml::NodeKind::CommentNode => (Value::Symbol("comment"), Value::Nil),
+            xml::NodeKind::ProcessingInstruction(name) =>
+                (Value::Symbol("pi"), string(heap, name)?),
+        };
+        let owner = match parent {
+            None => Value::Nil,
+            Some(i) => Value::Int(i64::try_from(i).map_err(|_| "XML parent index too large")?),
+        };
+        let ns_val = match ns_uri {
+            None => Value::Nil,
+            Some(uri) => string(heap, uri)?,
+        };
+        let local_val = string(heap, local)?;
+        let mut fields = Vec::new();
+        for (attr_ns, attr_local, attr_val) in attrs {
+            let attr_ns_val = match attr_ns {
+                None => Value::Nil,
+                Some(uri) => string(heap, uri)?,
+            };
+            let attr_local_val = string(heap, attr_local)?;
+            let attr_v = string(heap, attr_val)?;
+            fields.push(heap.array(vec![attr_ns_val, attr_local_val, attr_v]));
+        }
+        let fields = heap.array(fields);
+        rows.push(heap.array(vec![tag, owner, ns_val, local_val, fields, target]));
+    }
+    Ok(heap.array(rows))
+}
+
+fn project_ns<'a>(heap: &Heap<'a>, id: usize) -> RubyResult<xml::NsNodes> {
+    let mut nodes = Vec::new();
+    for &row in heap.array_items(id) {
+        let Value::Array(r) = row else { return Err("invalid XML ns row"); };
+        let [kind, owner, ns_val, local_val, Value::Array(fields), _] = *heap.array_items(r) else {
+            return Err("invalid XML ns node");
+        };
+        let owner = index(owner)?;
+        if !matches!(kind, Value::Symbol("element")) {
+            nodes.push((xml::NodeKind::TextNode, owner, None, Vec::new(), Vec::new()));
+            continue;
+        }
+        let ns_uri = match ns_val {
+            Value::Nil => None,
+            v => Some(heap.raw(v)?.to_vec()),
+        };
+        let mut attrs = Vec::new();
+        for &attr in heap.array_items(fields) {
+            let Value::Array(triple) = attr else { return Err("invalid XML ns attribute"); };
+            let [a_ns, a_local, a_val] = *heap.array_items(triple) else {
+                return Err("invalid XML ns field");
+            };
+            let a_ns_uri = match a_ns {
+                Value::Nil => None,
+                v => Some(heap.raw(v)?.to_vec()),
+            };
+            attrs.push((a_ns_uri, heap.raw(a_local)?.to_vec(), heap.raw(a_val)?.to_vec()));
+        }
+        nodes.push((xml::NodeKind::Element, owner, ns_uri, heap.raw(local_val)?.to_vec(), attrs));
+    }
+    Ok(nodes)
+}
+
+fn ns_match<'a>(heap: &Heap<'a>, value: Value<'a>) -> RubyResult<xml::NsMatch> {
+    match value {
+        Value::Symbol("any") => Ok(xml::NsMatch::AnyNs),
+        Value::Nil => Ok(xml::NsMatch::NoNs),
+        v => Ok(xml::NsMatch::Uri(heap.raw(v)?.to_vec())),
+    }
+}
+
+fn attr_op(value: Value) -> RubyResult<xml::AttrOp> {
+    match value {
+        Value::Symbol("present") => Ok(xml::AttrOp::Present),
+        Value::Symbol("equal") => Ok(xml::AttrOp::Equal),
+        Value::Symbol("word") => Ok(xml::AttrOp::Word),
+        _ => Err("invalid XML attribute operator"),
+    }
+}
+
+pub fn query_ns<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a>> {
+    let [Value::Array(rows), origin, Value::Array(steps_id)] = *args else {
+        return Err("invalid XML ns query arguments");
+    };
+    let context = index(origin)?;
+    let mut steps = Vec::new();
+    for &step_val in heap.array_items(steps_id) {
+        let Value::Array(s) = step_val else { return Err("invalid XML ns step"); };
+        let [Value::Bool(deep), ns_spec, local_val, Value::Array(filters_id)] = *heap.array_items(s) else {
+            return Err("invalid XML ns step fields");
+        };
+        let el_ns = ns_match(heap, ns_spec)?;
+        let el_local = heap.raw(local_val)?.to_vec();
+        let mut filters = Vec::new();
+        for &filter_val in heap.array_items(filters_id) {
+            let Value::Array(f) = filter_val else { return Err("invalid XML ns filter"); };
+            let [f_ns, f_local, f_op, f_val] = *heap.array_items(f) else {
+                return Err("invalid XML ns filter fields");
+            };
+            filters.push((
+                ns_match(heap, f_ns)?,
+                heap.raw(f_local)?.to_vec(),
+                attr_op(f_op)?,
+                heap.raw(f_val)?.to_vec(),
+            ));
+        }
+        steps.push((deep, el_ns, el_local, filters));
+    }
+    let nodes = project_ns(heap, rows)?;
+    let mut result = Vec::new();
+    for i in xml::select_ns(&nodes, context, &steps) {
+        result.push(Value::Int(i64::try_from(i).map_err(|_| "XML index too large")?));
+    }
+    Ok(heap.array(result))
+}
+
+fn push_attrs<'a>(heap: &mut Heap<'a>, attrs: xml::Attributes) -> RubyResult<Value<'a>> {
+    let mut fields = Vec::new();
+    for (name, value) in attrs {
+        let name = string(heap, name)?;
+        let value = string(heap, value)?;
+        fields.push(heap.array(vec![name, value]));
+    }
+    Ok(heap.array(fields))
+}
+
+pub fn events<'a>(heap: &mut Heap<'a>, input: Value<'a>) -> RubyResult<Value<'a>> {
+    let evs = match xml::parse_events(heap.raw(input)?) {
+        Ok(evs) => evs,
+        Err(i) => return Ok(Value::Int(i64::try_from(i).map_err(|_| "XML offset too large")?)),
+    };
+    let mut out = Vec::new();
+    for ev in evs {
+        let item = match ev {
+            xml::XmlEvent::StartElement(name, attrs) => {
+                let n = string(heap, name)?;
+                let f = push_attrs(heap, attrs)?;
+                heap.array(vec![Value::Symbol("start_element"), n, f])
+            }
+            xml::XmlEvent::EndElement(name) => {
+                let n = string(heap, name)?;
+                heap.array(vec![Value::Symbol("end_element"), n])
+            }
+            xml::XmlEvent::EmptyElement(name, attrs) => {
+                let n = string(heap, name)?;
+                let f = push_attrs(heap, attrs)?;
+                heap.array(vec![Value::Symbol("empty_element"), n, f])
+            }
+            xml::XmlEvent::Characters(text) => {
+                let t = string(heap, text)?;
+                heap.array(vec![Value::Symbol("text"), t])
+            }
+            xml::XmlEvent::CDataSection(data) => {
+                let d = string(heap, data)?;
+                heap.array(vec![Value::Symbol("cdata"), d])
+            }
+            xml::XmlEvent::CommentEvent(data) => {
+                let d = string(heap, data)?;
+                heap.array(vec![Value::Symbol("comment"), d])
+            }
+            xml::XmlEvent::PiEvent(target, data) => {
+                let t = string(heap, target)?;
+                let d = string(heap, data)?;
+                heap.array(vec![Value::Symbol("pi"), t, d])
+            }
+        };
+        out.push(item);
+    }
+    Ok(heap.array(out))
+}
