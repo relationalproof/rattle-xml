@@ -445,6 +445,44 @@ tests << <<~RT
   }
 RT
 
+# Differential W3C Canonical XML 1.0 (C14N 1.0) byte-for-byte checks against Nokogiri / libxml2.
+c14n_cases = [
+  "<?xml version='1.0' encoding='UTF-8'?><a/>",
+  "<?pi data?><r><b/>text &amp; &lt;&gt;\"&#xD;&#xA;&#x9;</r><?pi2?>",
+  "<!--c1--><r><!--c2--><a/></r><!--c3-->",
+  "<r b='2' a='1' c='&quot;&#x9;&#xA;&#xD;&lt;&gt;&amp;'/>",
+  "<r><![CDATA[<&>\"'\r\n]]></r>",
+  "<r xmlns:b='urn:b' xmlns:a='urn:a' xmlns='urn:def' b:k='1' a:k='2' z='3' a='4'><child xmlns='urn:def' xmlns:a='urn:a' xmlns:c='urn:c'/></r>",
+  "<r xmlns='urn:def'><a xmlns=''><b xmlns=''/></a></r>",
+  "<r xmlns:p='urn:1' xmlns:q='urn:2'><a p:y='1' q:x='2' p:x='3' z='4'/></r>",
+  "<r xmlns=''><a/></r>",
+  "<r xml:lang='en' b='1' a='2'/>",
+  "<r xmlns:a='urn:2' xmlns:b='urn:1' a:k='1' b:k='2'/>",
+  "<r xmlns:xml='http://www.w3.org/XML/1998/namespace'/>",
+  "<r><?pi?><?pi  a b ?><?pi\tx?></r>",
+  "<r xmlns:b='urn:1' xmlns:a='urn:2' 產='1' 茶='2' a='3'><c xmlns:b='urn:2'><d xmlns:b='urn:1'/></c><e xmlns:p='urn:9' p:x='1'/><f xmlns:p='urn:9'/></r>",
+]
+c14n_checks = c14n_cases.flat_map do |sample|
+  doc = Nokogiri::XML(sample) { |cfg| cfg.strict.nonet }
+  [false, true].map do |wc|
+    expected = doc.canonicalize(Nokogiri::XML::XML_C14N_1_0, nil, wc)
+    <<~CHECK
+      {
+          let Some(got) = xml::canonicalize_xml(#{bytes(sample)}, #{wc}) else { panic!() };
+          assert!(got.as_slice() == #{bytes(expected)});
+          let Some(again) = xml::canonicalize_xml(&got, #{wc}) else { panic!() };
+          assert!(again.as_slice() == got.as_slice());
+      }
+    CHECK
+  end
+end
+tests << <<~RT
+  #[test]
+  fn canonical_xml_matches_nokogiri() {
+      #{c14n_checks.join("\n")}
+  }
+RT
+
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
   Dir.mkdir(File.join(dir, "proofs"))
@@ -465,4 +503,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
 puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted, all serialized and round-tripped)"
-puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_xpath_cases.length} namespaced XPaths, #{ns_cases.length} XML Namespaces 1.0 cases, and #{samples.length} 1-byte streaming docs"
+puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_xpath_cases.length} namespaced XPaths, #{ns_cases.length} XML Namespaces 1.0 cases, #{c14n_checks.length} C14N 1.0 outputs, and #{samples.length} 1-byte streaming docs"

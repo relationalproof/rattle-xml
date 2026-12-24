@@ -229,6 +229,23 @@ assert!(encoded.as_slice() == b"<r a=\"x&#9;y\">hello &amp; <b/></r>");
 - Validates every element name, attribute name (pairwise distinct), attribute value, text, CDATA, comment, and processing instruction target/data before emitting bytes.
 - Rejects arenas with missing or multiple root elements, top-level text or CDATA, dangling or out-of-preorder parent indices, attributes attached to non-elements, `]]>` inside CDATA, `--` or trailing `-` inside comments, reserved `xml` PI targets, or `?>` inside PI data.
 
+### Canonical XML 1.0 (W3C C14N 1.0)
+
+`xml::canonicalize_dom(&nodes, with_comments)` and `xml::canonicalize_xml(input, with_comments)` render deterministic [W3C Canonical XML 1.0](https://www.w3.org/TR/xml-c14n/) UTF-8 bytes (verified against Nokogiri/libxml2 `doc.canonicalize(XML_C14N_1_0)`):
+
+```rattle
+let Some(out) = xml::canonicalize_xml(
+    b"<r xmlns:a='urn:2' xmlns:b='urn:1' a:k='1' b:k='2' z='3' a='4'/>",
+    false,
+) else { panic!() };
+assert!(out.as_slice() == b"<r xmlns:a=\"urn:2\" xmlns:b=\"urn:1\" a=\"4\" z=\"3\" b:k=\"2\" a:k=\"1\"></r>");
+```
+
+- Uses `xml::escape_c14n_text` (`&amp;`, `&lt;`, `&gt;`, `&#xD;`) and `xml::escape_c14n_attribute` (`&amp;`, `&lt;`, `&quot;`, `&#x9;`, `&#xA;`, `&#xD;`).
+- Expands empty elements to start/end tag pairs (`<a></a>`), replaces CDATA with escaped text, strips XML declarations, adds C14N newlines around top-level PIs and comments, and omits or preserves comments according to `with_comments`.
+- Eliminates redundant namespace declarations (`xmlns`, `xmlns:prefix`, and implicit `xmlns:xml`), sorts emitted namespace declarations strictly by prefix (`xmlns` first, then lexicographic UTF-8 byte order), and sorts non-namespace attributes strictly by `(namespace_uri, local_name)`.
+- `xml/proofs/Canonical.antt` proves strict total order laws on UTF-8 byte comparison, sortedness preservation of namespace and attribute insertion, explicit-stack LIFO closing, and rejection of empty arenas.
+
 ### XML Namespaces 1.0 Resolution and Queries
 
 `xml::is_ncname` checks whether a byte slice is a valid nonempty [NCName](https://www.w3.org/TR/xml-names/#NT-NCName) (an XML 1.0 Name with no `:`). `xml::split_qname` splits a [QName](https://www.w3.org/TR/xml-names/#NT-QName) into `(Option<&[u8]>, &[u8])`.
