@@ -1098,7 +1098,7 @@ fn matches_field(fields: &Attributes, key: &[u8], op: AttrOp, expected: &[u8]) -
 }
 
 #[total]
-fn matches_filters(fields: &Attributes, filters: &Filters) -> bool
+pub fn matches_filters(fields: &Attributes, filters: &Filters) -> bool
     ensures { result ≡ specs.matches_filters fields.now filters.now }
 {
     for test in filters.as_slice() {
@@ -1118,8 +1118,18 @@ pub enum QueryAxis {
     FollowingSibling,
 }
 
-/// Axis, element name (empty for *), and a conjunction of attribute tests.
-pub type QueryStep = (QueryAxis, Vec<u8>, Filters);
+/// Predicate applied to a query step's matched elements, evaluated left-to-right.
+#[derive(Drop)]
+pub enum StepPred {
+    Attr(Vec<u8>, AttrOp, Vec<u8>),
+    Position(usize),
+    Last,
+}
+
+pub type Predicates = Vec<StepPred>;
+
+/// Axis, element name (empty for *), and ordered predicates (attribute tests or positions).
+pub type QueryStep = (QueryAxis, Vec<u8>, Predicates);
 
 #[total]
 fn bit_at(mask: &[bool], i: usize) -> bool
@@ -1158,7 +1168,6 @@ fn matches_row(row: &NodeRow, step: &QueryStep) -> bool
 {
     matches!(&row.0, NodeKind::Element)
         && (step.1.len() == 0 || row.2.as_slice() == step.1.as_slice())
-        && matches_filters(&row.3, &step.2)
 }
 
 #[total]
@@ -1243,16 +1252,195 @@ fn walk_sibling(rows: &[NodeRow], context: Option<usize>, first: bool,
 }
 
 #[total]
+fn zero_counts(n: usize) -> Vec<usize>
+    ensures { result ≡ specs.zero_counts n }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    'zcounts: while i < n {
+        out.push(0);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+fn count_at(counts: &[usize], i: usize) -> usize
+    ensures { result ≡ specs.count_at counts.now i }
+{
+    if i < counts.len() { counts[i] } else { 0 }
+}
+
+#[total]
+fn none_indices(n: usize) -> Vec<Option<usize>>
+    ensures { result ≡ specs.none_indices n }
+{
+    let mut out = Vec::new();
+    let mut i = 0;
+    'nones: while i < n {
+        out.push(None);
+        i += 1;
+    }
+    out
+}
+
+#[total]
+fn opt_at(xs: &[Option<usize>], i: usize) -> Option<usize>
+    ensures { result ≡ specs.opt_at xs.now i }
+{
+    if i < xs.len() { xs[i] } else { None }
+}
+
+#[total]
+fn apply_attr_pred(rows: &[NodeRow], mask: &[bool], key: &[u8], op: AttrOp, expected: &[u8]) -> Vec<bool>
+    ensures { result ≡ specs.apply_attr_pred mask.now key.now op expected.now 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let hit = bit_at(mask, idx) && matches_field(&row.3, key, op, expected);
+        out.push(hit);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_pos_pred(rows: &[NodeRow], mask: &[bool], target: usize) -> Vec<bool>
+    ensures {
+        result ≡ specs.apply_pos_pred mask.now target (length rows.now) 0
+            (specs.zero_counts (length rows.now)) 0 rows.now
+    }
+{
+    let limit = rows.len();
+    let mut par_c = zero_counts(limit);
+    let mut root_c: usize = 0;
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        if bit_at(mask, idx) {
+            match row.1 {
+                None => {
+                    if root_c < limit {
+                        root_c += 1;
+                        out.push(root_c == target);
+                    } else {
+                        out.push(false);
+                    }
+                }
+                Some(p) => {
+                    if p < par_c.len() {
+                        let cur = count_at(&par_c, p);
+                        if cur < limit {
+                            let next = cur + 1;
+                            par_c[p] = next;
+                            out.push(next == target);
+                        } else {
+                            out.push(false);
+                        }
+                    } else {
+                        out.push(false);
+                    }
+                }
+            }
+        } else {
+            out.push(false);
+        }
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn scan_last(rows: &[NodeRow], mask: &[bool]) -> (Option<usize>, Vec<Option<usize>>)
+    ensures {
+        result ≡ specs.scan_last mask.now None (specs.none_indices (length rows.now)) 0 rows.now
+    }
+{
+    let mut par_last = none_indices(rows.len());
+    let mut root_last: Option<usize> = None;
+    let mut idx: usize = 0;
+    for row in rows {
+        if bit_at(mask, idx) {
+            match row.1 {
+                None => {
+                    root_last = Some(idx);
+                }
+                Some(p) => {
+                    if p < par_last.len() {
+                        par_last[p] = Some(idx);
+                    }
+                }
+            }
+        }
+        idx += 1;
+    }
+    (root_last, par_last)
+}
+
+#[total]
+fn filter_last(rows: &[NodeRow], mask: &[bool], root_last: Option<usize>, par_last: &[Option<usize>]) -> Vec<bool>
+    ensures { result ≡ specs.filter_last mask.now root_last par_last.now 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let hit = if bit_at(mask, idx) {
+            match row.1 {
+                None => match root_last {
+                    Some(k) => k == idx,
+                    None => false,
+                },
+                Some(p) => match opt_at(par_last, p) {
+                    Some(k) => k == idx,
+                    None => false,
+                },
+            }
+        } else {
+            false
+        };
+        out.push(hit);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_last_pred(rows: &[NodeRow], mask: &[bool]) -> Vec<bool>
+    ensures { result ≡ specs.apply_last_pred rows.now mask.now }
+{
+    let (root_last, par_last) = scan_last(rows, mask);
+    filter_last(rows, mask, root_last, &par_last)
+}
+
+#[total]
+fn apply_predicates(rows: &[NodeRow], mut mask: Vec<bool>, preds: &Predicates) -> Vec<bool>
+    ensures { result ≡ specs.apply_preds rows.now mask preds.now }
+{
+    for pred in preds.as_slice() {
+        mask = match pred {
+            StepPred::Attr(key, op, expected) => {
+                apply_attr_pred(rows, &mask, key.as_slice(), *op, expected.as_slice())
+            }
+            StepPred::Position(target) => apply_pos_pred(rows, &mask, *target),
+            StepPred::Last => apply_last_pred(rows, &mask),
+        };
+    }
+    mask
+}
+
+#[total]
 fn walk(rows: &[NodeRow], context: Option<usize>, first: bool,
         prev: &[bool], step: &QueryStep) -> Vec<bool>
-    ensures { result ≡ specs.walk_axis first context prev.now step.now rows.now }
+    ensures { result ≡ specs.walk_step first context prev.now step.now rows.now }
 {
-    match step.0 {
+    let base = match step.0 {
         QueryAxis::Child => walk_tree(rows, context, first, prev, false, step),
         QueryAxis::Descendant => walk_tree(rows, context, first, prev, true, step),
         QueryAxis::NextSibling => walk_sibling(rows, context, first, prev, step, true),
         QueryAxis::FollowingSibling => walk_sibling(rows, context, first, prev, step, false),
-    }
+    };
+    apply_predicates(rows, base, &step.2)
 }
 
 /// Evaluate a compiled path in document order. None starts at the
@@ -2013,12 +2201,61 @@ fn query_literal(input: &[u8], css: bool) -> Option<(&[u8], &[u8])>
 }
 
 #[total]
-fn query_predicate(input: &[u8], css: bool) -> Option<((Vec<u8>, AttrOp, Vec<u8>), &[u8])>
+fn parse_xpath_pos(input: &[u8]) -> Option<(usize, &[u8])>
     ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
-    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidFilter t.0 ] }
+{
+    let mut rest = input;
+    let mut val: usize = 0;
+    'pos_digits: while rest.len() > 0 {
+        let b = rest[0];
+        if b < b'0' || b > b'9' {
+            break;
+        }
+        if val > 100000000 {
+            return None;
+        }
+        val = val * 10 + (b - b'0') as usize;
+        rest = rest.split_at(1).1;
+    }
+    if rest.len() >= input.len() {
+        return None;
+    }
+    Some((val, rest))
+}
+
+#[total]
+fn query_predicate(input: &[u8], css: bool) -> Option<(StepPred, &[u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidPred t.0 ] }
 {
     let mut rest = skip_space(input);
     if !css {
+        if let Some((&first, _)) = rest.split_first() {
+            if b'0' <= first && first <= b'9' {
+                let (pos, after_pos) = parse_xpath_pos(rest)?;
+                let (&close, end) = skip_space(after_pos).split_first()?;
+                if close != b']' {
+                    return None;
+                }
+                return Some((StepPred::Position(pos), end));
+            }
+            if rest.starts_with(b"last") {
+                let after_last = skip_space(rest.split_at(4).1);
+                let (&lp, after_lp) = after_last.split_first()?;
+                if lp != b'(' {
+                    return None;
+                }
+                let (&rp, after_rp) = skip_space(after_lp).split_first()?;
+                if rp != b')' {
+                    return None;
+                }
+                let (&close, end) = skip_space(after_rp).split_first()?;
+                if close != b']' {
+                    return None;
+                }
+                return Some((StepPred::Last, end));
+            }
+        }
         let (&at, after_at) = rest.split_first()?;
         if at != b'@' {
             return None;
@@ -2029,7 +2266,7 @@ fn query_predicate(input: &[u8], css: bool) -> Option<((Vec<u8>, AttrOp, Vec<u8>
     let after_key_sp = skip_space(after_key);
     let (&delim, tail) = after_key_sp.split_first()?;
     if delim == b']' {
-        return Some(((clone_bytes(key), AttrOp::Present, Vec::new()), tail));
+        return Some((StepPred::Attr(clone_bytes(key), AttrOp::Present, Vec::new()), tail));
     }
     let (op, after_op) = if delim == b'=' {
         (AttrOp::Equal, tail)
@@ -2056,7 +2293,7 @@ fn query_predicate(input: &[u8], css: bool) -> Option<((Vec<u8>, AttrOp, Vec<u8>
     if close != b']' {
         return None;
     }
-    Some(((clone_bytes(key), op, clone_bytes(value)), end))
+    Some((StepPred::Attr(clone_bytes(key), op, clone_bytes(value)), end))
 }
 
 #[total]
@@ -2089,11 +2326,11 @@ fn query_step(input: &[u8], css: bool, axis: QueryAxis) -> Option<(QueryStep, &[
             rest = after;
         } else if css && ch == b'#' {
             let (val, after) = query_css_value(tail)?;
-            filters.push((clone_bytes(b"id"), AttrOp::Equal, clone_bytes(val)));
+            filters.push(StepPred::Attr(clone_bytes(b"id"), AttrOp::Equal, clone_bytes(val)));
             rest = after;
         } else if css && ch == b'.' {
             let (cls, after) = query_name(tail, true)?;
-            filters.push((clone_bytes(b"class"), AttrOp::Word, clone_bytes(cls)));
+            filters.push(StepPred::Attr(clone_bytes(b"class"), AttrOp::Word, clone_bytes(cls)));
             rest = after;
         } else {
             break;

@@ -7,11 +7,11 @@ from RattleGenerated.Prelude use
     ◌&&◌, ◌+◌, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
 from Rattle.core.specs.Text.Utf8 use encode_all
 from Rattle.xml.specs use
-    Filters, QueryStep, ValidFilter, ValidFilters, ValidNCName,
+    Predicates, QueryStep, ValidPred, ValidPreds, ValidNCName,
     ValidQueryStep, ValidQuerySteps, delimiter,
     ValidCssBranches, ValidXPathBranches, ValidNsXPathBranches,
     NsFilters, NsQueryStep, ValidNsFilter, ValidNsFilters, ValidNsQueryStep, ValidNsQuerySteps
-from Rattle.xml.types use AttrOp, Equal, Present, Word, NsMatch
+from Rattle.xml.types use AttrOp, Equal, Present, Word, NsMatch, StepPred, Attr
 from native.List use length-append
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
@@ -82,10 +82,10 @@ query_name-returns known =
   (subst ValidNCName (sym front_eq) key_nc, whole, shrink)
 
 -- 2. query_step
-valid_filters_snoc : (fs : Filters) (f : List ℕ × AttrOp × List ℕ) →
-  ValidFilters fs → ValidFilter f → ValidFilters (fs ++ [ f ])
-valid_filters_snoc [] _ _ ok = (ok, tt)
-valid_filters_snoc (hd ∷ tl) f good ok = (good.0, valid_filters_snoc tl f good.1 ok)
+valid_preds_snoc : (fs : Predicates) (f : StepPred) →
+  ValidPreds fs → ValidPred f → ValidPreds (fs ++ [ f ])
+valid_preds_snoc [] _ _ ok = (ok, tt)
+valid_preds_snoc (hd ∷ tl) f good ok = (good.0, valid_preds_snoc tl f good.1 ok)
 
 id_nc : ValidNCName [ 105, 100 ]
 id_nc = (([ 105, 100 ], (refl, (refl, tt)), omega, refl), refl)
@@ -108,27 +108,27 @@ query_step-filters-preserved known =
         let prog = rw pred_w.in_ok-pred.is at pred_w.query_predicate-pred.ensures.progress in
         let vf = rw pred_w.in_ok-pred.is at pred_w.query_predicate-pred.ensures.valid in
         (omega only (ap (λ r. length r.now) pred_w.rest-is, prog, tail_lt, rest_le),
-         subst ValidFilters (sym (pred_w.filters-is ∙ pred_w.push.ensures.value))
-           (valid_filters_snoc known.filters.filters pred_w.in_ok-pred.field-0.0 known.filters.invariant.1 vf))
+         subst ValidPreds (sym (pred_w.filters-is ∙ pred_w.push.ensures.value))
+           (valid_preds_snoc known.filters.filters pred_w.in_ok-pred.field-0.0 known.filters.invariant.1 vf))
     | inr other_w ↦
         elim other_w.after-if-css-else-ch-eq91.branch [
           | inl id_w ↦
               let prog = rw id_w.in_ok-val.is at id_w.query_css_value-val.ensures.progress in
-              let item : List ℕ × AttrOp × List ℕ =
-                  (id_w.clone_bytes.result, Equal, id_w.clone_bytes-then-ch-eq35.result) in
-              let vf : ValidFilter item = subst ValidNCName (sym id_w.clone_bytes.ensures.value) id_nc in
+              let item : StepPred =
+                  Attr id_w.clone_bytes.result Equal id_w.clone_bytes-then-ch-eq35.result in
+              let vf : ValidPred item = subst ValidNCName (sym id_w.clone_bytes.ensures.value) id_nc in
               (omega only (ap (λ r. length r.now) (other_w.rest-is ∙ id_w.rest-is), prog, tail_lt, rest_le),
-               subst ValidFilters (sym (other_w.filters-is ∙ id_w.filters-is ∙ id_w.push-then-ch-eq35.ensures.value))
-                 (valid_filters_snoc known.filters.filters item known.filters.invariant.1 vf))
+               subst ValidPreds (sym (other_w.filters-is ∙ id_w.filters-is ∙ id_w.push-then-ch-eq35.ensures.value))
+                 (valid_preds_snoc known.filters.filters item known.filters.invariant.1 vf))
           | inr cls_w ↦
               let prog = rw cls_w.in_ok-cls.is at cls_w.query_name-cls.ensures.progress in
-              let item : List ℕ × AttrOp × List ℕ =
-                  (cls_w.clone_bytes-then-ch-eq46.result, Word, cls_w.clone_bytes-then-ch-eq46-2.result) in
-              let vf : ValidFilter item =
+              let item : StepPred =
+                  Attr cls_w.clone_bytes-then-ch-eq46.result Word cls_w.clone_bytes-then-ch-eq46-2.result in
+              let vf : ValidPred item =
                   subst ValidNCName (sym cls_w.clone_bytes-then-ch-eq46.ensures.value) class_nc in
               (omega only (ap (λ r. length r.now) (other_w.rest-is ∙ cls_w.rest-is), prog, tail_lt, rest_le),
-               subst ValidFilters (sym (other_w.filters-is ∙ cls_w.filters-is ∙ cls_w.push-then-ch-eq46.ensures.value))
-                 (valid_filters_snoc known.filters.filters item known.filters.invariant.1 vf))
+               subst ValidPreds (sym (other_w.filters-is ∙ cls_w.filters-is ∙ cls_w.push-then-ch-eq46.ensures.value))
+                 (valid_preds_snoc known.filters.filters item known.filters.invariant.1 vf))
         ]
   ]
 

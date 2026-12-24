@@ -1,12 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], cond, drop, length, take, usize_bits, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌^◌, ◌≡◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, Option, None, Some, eqb, false, true, List, [], cond, drop, length, take, usize_bits, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌^◌, ◌≡◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
-from Rattle.xml.crate.given use false_mask-given, walk_tree-given, walk_sibling-given, select-given, merge_masks-given, eval_steps-given, select_union-given
+from Rattle.xml.crate.given use false_mask-given, zero_counts-given, none_indices-given, walk_tree-given, walk_sibling-given, apply_attr_pred-given, apply_pos_pred-given, scan_last-given, filter_last-given, apply_predicates-given, select-given, merge_masks-given, eval_steps-given, select_union-given
+from Rattle.xml.crate.given use parse_xpath_pos-given
 from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
 from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, walk_ns-given, select_ns-given, eval_ns_steps-given, select_ns_union-given
@@ -150,6 +151,52 @@ abbrev pub false_mask {𝓁} : false_mask-given {𝓁, _}
 false_mask = record {
   zeros = λ now. (now.i ≤ now.n) × (now.out ≡ specs.false_mask now.i);
   zeros-measure = λ now. now.n - now.i;
+}
+
+abbrev pub zero_counts {𝓁} : zero_counts-given {𝓁, _}
+zero_counts = record {
+  zcounts = λ now. (now.i ≤ now.n) × (now.out ≡ specs.zero_counts now.i);
+  zcounts-measure = λ now. now.n - now.i;
+}
+
+abbrev pub none_indices {𝓁} : none_indices-given {𝓁, _}
+none_indices = record {
+  nones = λ now. (now.i ≤ now.n) × (now.out ≡ specs.none_indices now.i);
+  nones-measure = λ now. now.n - now.i;
+}
+
+abbrev pub apply_attr_pred {𝓁} : apply_attr_pred-given {𝓁, _}
+apply_attr_pred = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_attr_pred now.mask.now now.key.now now.op now.expected.now now.idx now.row-iterator ≡
+      specs.apply_attr_pred now.mask.now now.key.now now.op now.expected.now 0 now.rows.now);
+}
+
+abbrev pub apply_pos_pred {𝓁} : apply_pos_pred-given {𝓁, _}
+apply_pos_pred = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_pos_pred now.mask.now now.target now.limit now.root_c now.par_c now.idx now.row-iterator ≡
+      specs.apply_pos_pred now.mask.now now.target now.limit 0 (specs.zero_counts now.limit) 0 now.rows.now);
+}
+
+abbrev pub scan_last {𝓁} : scan_last-given {𝓁, _}
+scan_last = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (specs.scan_last now.mask.now now.root_last now.par_last now.idx now.row-iterator ≡
+      specs.scan_last now.mask.now None (specs.none_indices (length now.rows.now)) 0 now.rows.now);
+}
+
+abbrev pub filter_last {𝓁} : filter_last-given {𝓁, _}
+filter_last = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.filter_last now.mask.now now.root_last now.par_last.now now.idx now.row-iterator ≡
+      specs.filter_last now.mask.now now.root_last now.par_last.now 0 now.rows.now);
+}
+
+abbrev pub apply_predicates {𝓁} : apply_predicates-given {𝓁, _}
+apply_predicates = record {
+  loop-pred = λ now. specs.apply_preds now.rows.now now.mask now.pred-iterator ≡
+    specs.apply_preds now.rows.now now.args.mask now.preds.now;
 }
 
 abbrev pub walk_tree {𝓁} : walk_tree-given {𝓁, _}
@@ -314,10 +361,16 @@ has_css_forbidden = record {
   loop-b = λ now. specs.has_css_forbidden now.b-iterator ≡ specs.has_css_forbidden now.bytes.now;
 }
 
+abbrev pub parse_xpath_pos {𝓁} : parse_xpath_pos-given {𝓁, _}
+parse_xpath_pos = record {
+  pos_digits = λ now. length now.rest.now ≤ length now.input.now;
+  pos_digits-measure = λ now. length now.rest;
+}
+
 abbrev pub query_step {𝓁} : query_step-given {𝓁, _}
 query_step = record {
   filters = λ now. (length now.rest.now ≤ length now.input.now) ×
-    specs.ValidFilters now.filters;
+    specs.ValidPreds now.filters;
   filters-measure = λ now. length now.rest;
 }
 

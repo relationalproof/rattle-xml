@@ -621,11 +621,11 @@ fn query_paths_and_context() {
 
 #[test]
 fn query_compound_filters() {
-    use super::{AttrOp, QueryAxis, select};
+    use super::{AttrOp, QueryAxis, StepPred, select};
     let Some(rows) = super::parse_dom(b"<r><a id='1' class='x y'/><a id='2' class='xy'/><a class='y'/></r>") else { panic!() };
     let mut filters = Vec::new();
-    filters.push((Vec::from(b"class"), AttrOp::Word, Vec::from(b"y")));
-    filters.push((Vec::from(b"id"), AttrOp::Present, Vec::new()));
+    filters.push(StepPred::Attr(Vec::from(b"class"), AttrOp::Word, Vec::from(b"y")));
+    filters.push(StepPred::Attr(Vec::from(b"id"), AttrOp::Present, Vec::new()));
     let path = [
         (QueryAxis::Child, Vec::from(b"r"), Vec::new()),
         (QueryAxis::Child, Vec::from(b"a"), filters),
@@ -977,9 +977,9 @@ fn compile_query_rejects_invalid_syntax() {
     for s in bad_css {
         assert!(super::compile_css(s).is_none());
     }
-    let bad_xpath: [&[u8]; 13] = [
-        b"", b"/", b"//", b"n/", b"n///b", b"//n[1]", b"//n[text()]",
-        b"n|b", b"@id", b"//n[@a=v]", b"//n[@a='v'", b"//x:y", b"n\x00",
+    let bad_xpath: [&[u8]; 16] = [
+        b"", b"/", b"//", b"n/", b"n///b", b"//n[-1]", b"//n[1a]", b"//n[last(1)]",
+        b"//n[text()]", b"n|b", b"@id", b"//n[@a=v]", b"//n[@a='v'", b"//x:y", b"//n[9999999999]", b"n\x00",
     ];
     for s in bad_xpath {
         assert!(super::compile_xpath(s).is_none());
@@ -1311,7 +1311,7 @@ fn union_compilers_reject_invalid() {
     for s in bad_css {
         assert!(super::compile_css_list(s).is_none());
     }
-    let bad_xp: [&[u8]; 5] = [b"|a", b"a|", b"a||b", b"//a | ", b"//a | //b[1]"];
+    let bad_xp: [&[u8]; 5] = [b"|a", b"a|", b"a||b", b"//a | ", b"//a | //b[text()]"];
     for s in bad_xp {
         assert!(super::compile_xpath_union(s).is_none());
     }
@@ -1345,4 +1345,33 @@ fn css_sibling_combinators() {
     assert!(super::compile_css(b"a + + b").is_none());
     assert!(super::compile_css(b"a > + b").is_none());
     assert!(super::compile_css(b"a + > b").is_none());
+}
+
+#[test]
+fn xpath_positional_predicates() {
+    let doc = b"<r><g><a id='1'/><a id='2' class='k'/><a id='3' class='k'/></g><g><a id='4' class='k'/><a id='5'/></g></r>";
+    let Some(rows) = super::parse_dom(doc) else { panic!() };
+    // Per-parent 1-based positions and last().
+    let Some(p1) = super::query_xpath(&rows, None, b"//a[1]") else { panic!() };
+    assert!(p1.len() == 2 && p1[0] == 2 && p1[1] == 6);
+    let Some(p2) = super::query_xpath(&rows, None, b"//a[2]") else { panic!() };
+    assert!(p2.len() == 2 && p2[0] == 3 && p2[1] == 7);
+    let Some(pl) = super::query_xpath(&rows, None, b"//a[last()]") else { panic!() };
+    assert!(pl.len() == 2 && pl[0] == 4 && pl[1] == 7);
+    let Some(pl_sp) = super::query_xpath(&rows, None, b"//a[ last ( ) ]") else { panic!() };
+    assert!(pl_sp.len() == 2 && pl_sp[0] == 4 && pl_sp[1] == 7);
+    // Position 0 matches nothing (XPath 1.0).
+    let Some(p0) = super::query_xpath(&rows, None, b"//a[0]") else { panic!() };
+    assert!(p0.len() == 0);
+    // Predicate ordering matters: [@class='k'][1] vs [1][@class='k'].
+    let Some(ak1) = super::query_xpath(&rows, None, b"//a[@class='k'][1]") else { panic!() };
+    assert!(ak1.len() == 2 && ak1[0] == 3 && ak1[1] == 6);
+    let Some(a1k) = super::query_xpath(&rows, None, b"//a[1][@class='k']") else { panic!() };
+    assert!(a1k.len() == 1 && a1k[0] == 6);
+    // Chained step positions and unions.
+    let Some(g1a2) = super::query_xpath(&rows, None, b"/r/g[1]/a[2] | /r/g[last()]/a[last()]") else { panic!() };
+    assert!(g1a2.len() == 2 && g1a2[0] == 3 && g1a2[1] == 7);
+    // CSS rejects positional predicates.
+    assert!(super::compile_css(b"a[1]").is_none());
+    assert!(super::compile_css(b"a[last()]").is_none());
 }

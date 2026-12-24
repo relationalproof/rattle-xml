@@ -2,6 +2,7 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
 from Rattle.xml.types use AttrOp, Present, Equal, Word, Prefix, Suffix, Substring
 from Rattle.xml.types use QueryAxis, Child, Descendant, NextSibling, FollowingSibling
+from Rattle.xml.types use StepPred, Attr, Position, Last
 from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
 from Rattle.xml.types use XmlEvent, StartElement, EndElement, EmptyElement, Characters, CDataSection, CommentEvent, PiEvent
 from Rattle.xml.types use PullResult, Event, NeedMore, Eof, Error
@@ -720,8 +721,11 @@ abbrev pub reachable : Bool → Option ℕ → List Bool → Bool → List Bool 
 reachable first context prev deep scope owner = direct first context prev owner ||
   (deep && elim owner [ None ↦ false | Some i ↦ bit_at scope i ])
 
+abbrev pub Predicates : Type 0
+Predicates = List StepPred
+
 abbrev pub QueryStep : Type 0
-QueryStep = QueryAxis × List ℕ × Filters
+QueryStep = QueryAxis × List ℕ × Predicates
 
 abbrev pub element_kind : NodeKind → Bool
 element_kind Element = true
@@ -735,7 +739,7 @@ Row = NodeKind × Option ℕ × List ℕ × Fields
 
 abbrev pub matches_row : Row → QueryStep → Bool
 matches_row row step = element_kind row.0 &&
-  (eqb (length step.1) 0 || list_eq eqb row.2 step.1) && matches_filters row.3 step.2
+  (eqb (length step.1) 0 || list_eq eqb row.2 step.1)
 
 abbrev pub false_mask : ℕ → List Bool
 false_mask zero = []
@@ -790,10 +794,92 @@ walk_axis first context prev step rows = elim step.0 [
   | FollowingSibling ↦ walk_sibling false first context prev step false (false_mask (length rows)) 0 rows
   ]
 
+abbrev pub zero_counts : ℕ → List ℕ
+zero_counts zero = []
+zero_counts (suc n) = 0 ∷ zero_counts n
+
+abbrev pub count_at : List ℕ → ℕ → ℕ
+count_at counts i = elim (get_elem? counts i) [ None ↦ 0 | Some v ↦ v ]
+
+abbrev pub none_indices : ℕ → List (Option ℕ)
+none_indices zero = []
+none_indices (suc n) = None ∷ none_indices n
+
+abbrev pub opt_at : List (Option ℕ) → ℕ → Option ℕ
+opt_at xs i = elim (get_elem? xs i) [ None ↦ None | Some v ↦ v ]
+
+abbrev pub apply_attr_pred : List Bool → List ℕ → AttrOp → List ℕ → ℕ → Nodes → List Bool
+apply_attr_pred _ _ _ _ _ [] = []
+apply_attr_pred mask key op expected idx (row ∷ rest) =
+  (bit_at mask idx && matches_field key op expected row.3) ∷
+    apply_attr_pred mask key op expected (idx + 1) rest
+
+abbrev pub apply_pos_pred : List Bool → ℕ → ℕ → ℕ → List ℕ → ℕ → Nodes → List Bool
+apply_pos_pred _ _ _ _ _ _ [] = []
+apply_pos_pred mask target limit root_c par_c idx (row ∷ rest) =
+  cond (bit_at mask idx)
+    (elim row.1 [
+        None ↦ cond (ltb root_c limit)
+          (eqb (root_c + 1) target ∷ apply_pos_pred mask target limit (root_c + 1) par_c (idx + 1) rest)
+          (false ∷ apply_pos_pred mask target limit root_c par_c (idx + 1) rest)
+      | Some p ↦ cond (ltb p (length par_c))
+          (let cur = count_at par_c p in
+           cond (ltb cur limit)
+             (eqb (cur + 1) target ∷ apply_pos_pred mask target limit root_c (set par_c p (cur + 1)) (idx + 1) rest)
+             (false ∷ apply_pos_pred mask target limit root_c par_c (idx + 1) rest))
+          (false ∷ apply_pos_pred mask target limit root_c par_c (idx + 1) rest)
+      ])
+    (false ∷ apply_pos_pred mask target limit root_c par_c (idx + 1) rest)
+
+abbrev pub scan_last : List Bool → Option ℕ → List (Option ℕ) → ℕ → Nodes → Option ℕ × List (Option ℕ)
+scan_last _ root_last par_last _ [] = (root_last, par_last)
+scan_last mask root_last par_last idx (row ∷ rest) =
+  let next_root = cond (bit_at mask idx)
+    (elim row.1 [ None ↦ Some idx | Some _ ↦ root_last ])
+    root_last in
+  let next_par = cond (bit_at mask idx)
+    (elim row.1 [
+        None ↦ par_last
+      | Some p ↦ cond (ltb p (length par_last)) (set par_last p (Some idx)) par_last
+      ])
+    par_last in
+  scan_last mask next_root next_par (idx + 1) rest
+
+abbrev pub filter_last : List Bool → Option ℕ → List (Option ℕ) → ℕ → Nodes → List Bool
+filter_last _ _ _ _ [] = []
+filter_last mask root_last par_last idx (row ∷ rest) =
+  let hit = cond (bit_at mask idx)
+    (elim row.1 [
+        None ↦ elim root_last [ None ↦ false | Some k ↦ eqb k idx ]
+      | Some p ↦ elim (opt_at par_last p) [ None ↦ false | Some k ↦ eqb k idx ]
+      ])
+    false in
+  hit ∷ filter_last mask root_last par_last (idx + 1) rest
+
+abbrev pub apply_last_pred : Nodes → List Bool → List Bool
+apply_last_pred rows mask =
+  let res = scan_last mask None (none_indices (length rows)) 0 rows in
+  filter_last mask res.0 res.1 0 rows
+
+abbrev pub apply_pred : Nodes → List Bool → StepPred → List Bool
+apply_pred rows mask pred = elim pred [
+    Attr key op expected ↦ apply_attr_pred mask key op expected 0 rows
+  | Position target ↦ apply_pos_pred mask target (length rows) 0 (zero_counts (length rows)) 0 rows
+  | Last ↦ apply_last_pred rows mask
+  ]
+
+abbrev pub apply_preds : Nodes → List Bool → Predicates → List Bool
+apply_preds _ mask [] = mask
+apply_preds rows mask (p ∷ ps) = apply_preds rows (apply_pred rows mask p) ps
+
+abbrev pub walk_step : Bool → Option ℕ → List Bool → QueryStep → Nodes → List Bool
+walk_step first context prev step rows =
+  apply_preds rows (walk_axis first context prev step rows) step.2
+
 abbrev pub evaluate : Nodes → Option ℕ → Bool → List Bool → List QueryStep → List Bool
 evaluate _ _ _ prev [] = prev
 evaluate rows context first prev (step ∷ rest) =
-  evaluate rows context false (walk_axis first context prev step rows) rest
+  evaluate rows context false (walk_step first context prev step rows) rest
 
 abbrev pub select : Nodes → Option ℕ → List QueryStep → List ℕ
 select rows context steps = positions 0 (evaluate rows context true [] steps)
@@ -1151,15 +1237,17 @@ abbrev pub has_css_forbidden : List ℕ → Bool
 has_css_forbidden [] = false
 has_css_forbidden (b ∷ bs) = eqb b 92 || eqb b 10 || eqb b 13 || has_css_forbidden bs
 
-abbrev pub ValidFilter : (List ℕ × AttrOp × List ℕ) → Type 0
-ValidFilter f = ValidNCName f.0
+abbrev pub ValidPred : StepPred → Type 0
+ValidPred (Attr key _ _) = ValidNCName key
+ValidPred (Position _) = ⊤
+ValidPred Last = ⊤
 
-abbrev pub ValidFilters : Filters → Type 0
-ValidFilters [] = ⊤
-ValidFilters (f ∷ fs) = ValidFilter f × ValidFilters fs
+abbrev pub ValidPreds : Predicates → Type 0
+ValidPreds [] = ⊤
+ValidPreds (p ∷ ps) = ValidPred p × ValidPreds ps
 
 abbrev pub ValidQueryStep : QueryStep → Type 0
-ValidQueryStep step = (step.1 ≡ [] ⊎ ValidNCName step.1) × ValidFilters step.2
+ValidQueryStep step = (step.1 ≡ [] ⊎ ValidNCName step.1) × ValidPreds step.2
 
 abbrev pub ValidQuerySteps : List QueryStep → Type 0
 ValidQuerySteps [] = ⊤
