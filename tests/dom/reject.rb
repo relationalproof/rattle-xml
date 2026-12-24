@@ -98,3 +98,34 @@ rescue ArgumentError
   puts "option"
 end
 raise "unfrozen query result" unless doc.css("n").frozen?
+
+begin
+  doc.to_xml(indent: 2)
+  raise "ignored to_xml options"
+rescue ArgumentError
+  puts "option"
+end
+begin
+  doc.to_xml { true }
+  raise "ignored to_xml block"
+rescue ArgumentError
+  puts "option"
+end
+begin
+  RattleXML.serialize("<a/>")
+  raise "accepted non-document in serialize"
+rescue TypeError
+  puts "type"
+end
+begin
+  RattleXML.parse_ns(nil)
+  raise "accepted non-string in parse_ns"
+rescue TypeError
+  puts "type"
+end
+begin
+  RattleXML.events(nil)
+  raise "accepted non-string in events"
+rescue TypeError
+  puts "type"
+end

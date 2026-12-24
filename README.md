@@ -333,7 +333,10 @@ The example prints `1` and `waterice`. Enable the [read-only API](compat/lib/rat
 
 - `RattleXML.parse`, `Nokogiri.XML`, `Nokogiri::XML.parse`, and `Nokogiri::XML::Document.parse` each accept a single UTF-8 string. Malformed input or unsupported constructs raise `Nokogiri::XML::SyntaxError` whose message includes the byte error offset described above. Error recovery, extra arguments, and configuration blocks are not supported.
 - Supported accessors include `root`, `parent`, `document`, `children`, `element_children`, `name`, `type`, `keys`, and `node["id"]`. `children` is a frozen Ruby `Array` and does not provide Nokogiri `NodeSet` query methods.
-- `text` and `content` on elements and documents concatenate descendant text and CDATA nodes in order, skipping comments and processing instructions. Processing instruction nodes support `processing_instruction?`, `name`, and `content`. Serialization, fragment parsing, and HTML sanitization are not yet available.
+- `text` and `content` on elements and documents concatenate descendant text and CDATA nodes in order, skipping comments and processing instructions. Processing instruction nodes support `processing_instruction?`, `name`, and `content`.
+- `doc.to_xml` (and `RattleXML.serialize(doc)`) serializes a parsed document back into UTF-8 XML 1.0 bytes via the verified `xml::serialize_dom` core. Serialization options and blocks are rejected with `ArgumentError`. Fragment parsing and HTML sanitization are not supported.
+- `RattleXML.parse_ns(xml)` parses and resolves XML Namespaces 1.0 bindings via verified `xml::resolve_namespaces`, returning a frozen `RattleXML::NsDocument` whose `NsNode` elements expose `namespace_uri`, `local_name`, `attributes`, `attr(ns_uri, local)`, and `select_ns(steps)` (backed by verified `xml::select_ns`). Namespace violations raise `RattleXML::NamespaceError` (`< Nokogiri::XML::SyntaxError`).
+- `RattleXML.events(xml)` returns the frozen list of verified XML events produced by `xml::parse_events` (`:start_element`, `:end_element`, `:empty_element`, `:text`, `:cdata`, `:comment`, `:pi`), raising `Nokogiri::XML::SyntaxError` with the exact byte offset on malformed XML.
 
 #### Using the CSS and XPath Subset
 
@@ -357,7 +360,7 @@ puts doc.at_xpath("//tea[@id='2']").text                     # green tea
 
 Only a single query string is accepted per call. CSS selector groups, escapes, and pseudo-classes, as well as XPath positional predicates, functions, unions, and returning attribute nodes, are not yet supported. Unparseable queries raise `Nokogiri::CSS::SyntaxError` or `Nokogiri::XML::XPath::SyntaxError` without executing any partial path.
 
-The [acceptance script](tests/dom/check.rb) runs the same program on CRuby/Nokogiri and RattleRuby, comparing 35 nodes across 5 documents as well as [58 queries](tests/dom/query.rb), first-match results, and node identity. A 256-level nested element test covers text extraction and overlapping ancestors. RattleRuby also tests 15 error offsets, 26 rejected queries, unsupported operations, and node freezing. This suite is separate from `./verify.sh`. AnTT proofs cover the Rattle XML core including CSS and XPath string compilation; VM bridging and the Ruby layer are verified by tests.
+The [acceptance script](tests/dom/check.rb) runs the same program on CRuby/Nokogiri and RattleRuby, comparing 35 nodes across 5 documents as well as [58 queries](tests/dom/query.rb), first-match results, and node identity. It also runs [serialization, namespace, and event checks](tests/dom/serialize_ns.rb)—verifying 6 `to_xml` round-trips against CRuby/Nokogiri strict mode, XML Namespaces 1.0 scoping/shadowing/queries (`select_ns`) and 7 namespace rejections, and 7 streaming event kinds. A 256-level nested element test covers text extraction and overlapping ancestors. RattleRuby also tests 15 error offsets, 26 rejected queries, unsupported operations, serialization/parse option rejections, and node freezing. This suite is separate from `./verify.sh`. AnTT proofs cover the Rattle XML core including serialization, namespaces, streaming pull parsing, and CSS/XPath string compilation; VM bridging and the Ruby layer are verified by tests.
 
 ### Rails Action View Text Helper Load Shim
 
@@ -392,7 +395,7 @@ ProbeApp currently cannot activate the `sqlite3` gem after initialization finish
 
 ## Roadmap
 
-1. Expose `serialize_dom` (`to_xml`) and XML Namespaces 1.0 through the optional RattleRuby adapter, and reduce data copying across repeated RattleRuby queries.
+1. Reduce arena projection copying across repeated RattleRuby queries (e.g., cached native handles once supported by RattleRuby's heap).
 2. Re-run strict RattleRuby/Rails acceptance checks once SQLite is supported.
 
 ## License

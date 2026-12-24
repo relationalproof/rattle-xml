@@ -1,0 +1,103 @@
+require "rattle_xml"
+
+# 1. Verified DOM serialization round-trips (printed for CRuby/Nokogiri verification).
+docs = [
+  "<!--before--><茶 id='1' 產地='台灣 &amp; 日本'>水<b/>冰<c>子</c><!--註--></茶><!--after-->",
+  "<r><a x='&#x1F331;'/><b>one<![CDATA[<&amp;]]>two</b><a/></r>",
+  "<r><x><x><x a='&#9;&#10;&#13;\"'/></x></x><x>\r\n&amp;&#13;</x></r>",
+  "<root/>",
+  "\uFEFF<?xml version='1.0' encoding='UTF-8'?><?go  x &amp; y ?><r>hi<?empty?></r>",
+  "<n>" * 64 + "ok" + "</n>" * 64,
+]
+
+docs.each_with_index do |src, idx|
+  doc = Nokogiri.XML(src)
+  xml = doc.to_xml
+  raise "serialize helper mismatch" unless xml == RattleXML.serialize(doc)
+  reparsed = Nokogiri.XML(xml)
+  raise "round-trip mismatch #{idx}" unless reparsed.to_xml == xml
+  puts "SERIALIZED #{idx} #{xml.bytesize}"
+  puts xml
+end
+
+# 2. Verified XML Namespaces 1.0 resolution and namespace-aware queries.
+ns_src = "<r xmlns='urn:a' xmlns:b='urn:b' plain='1' b:tag='root' xml:lang='en'>" +
+  "<item id='1'/>" +
+  "<b:item id='2' b:tag='hot cold'/>" +
+  "<sub xmlns=''>" +
+  "<item id='3'/>" +
+  "<b:item id='4' xmlns:b='urn:c' b:tag='shadow'/>" +
+  "</sub>" +
+  "<b:item id='5'/>" +
+  "<?pi data?>" +
+  "</r>"
+ns_doc = RattleXML.parse_ns(ns_src)
+raise "ns_doc not frozen" unless ns_doc.frozen? && ns_doc.root.frozen? && ns_doc.root.attributes.frozen?
+raise "root ns" unless ns_doc.root.namespace_uri == "urn:a" && ns_doc.root.local_name == "r"
+raise "plain attr no ns" unless ns_doc.root.attr(nil, "plain") == "1"
+raise "prefixed attr ns" unless ns_doc.root.attr("urn:b", "tag") == "root"
+raise "xml:lang ns" unless ns_doc.root.attr("http://www.w3.org/XML/1998/namespace", "lang") == "en"
+raise "xmlns stripped" unless ns_doc.root.attributes.length == 3
+
+children = ns_doc.root.element_children
+raise "item1 default ns" unless children[0].namespace_uri == "urn:a" && children[0].local_name == "item"
+raise "item2 prefix ns" unless children[1].namespace_uri == "urn:b" && children[1].local_name == "item"
+sub = children[2]
+raise "sub unbound default" unless sub.namespace_uri.nil? && sub.local_name == "sub"
+raise "item3 unbound default" unless sub.element_children[0].namespace_uri.nil?
+raise "item4 shadowed prefix" unless sub.element_children[1].namespace_uri == "urn:c"
+raise "item4 shadowed attr" unless sub.element_children[1].attr("urn:c", "tag") == "shadow"
+raise "item5 restored prefix" unless children[3].namespace_uri == "urn:b"
+
+# select_ns queries (root + branch contexts).
+h_b = ns_doc.select_ns([[true, "urn:b", "item", []]])
+raise "select urn:b item" unless h_b.map { |n| n.attr(nil, "id") } == ["2", "5"]
+
+h_any = ns_doc.select_ns([[true, :any, "item", []]])
+raise "select any item" unless h_any.map { |n| n.attr(nil, "id") } == ["1", "2", "3", "4", "5"]
+
+h_none = ns_doc.select_ns([[true, nil, "item", []]])
+raise "select no-ns item" unless h_none.map { |n| n.attr(nil, "id") } == ["3"]
+
+h_word = ns_doc.select_ns([[true, "urn:b", "item", [["urn:b", "tag", :word, "hot"]]]])
+raise "select word attr" unless h_word.map { |n| n.attr(nil, "id") } == ["2"]
+
+h_branch = sub.select_ns([[false, "urn:c", "item", [["urn:c", "tag", :equal, "shadow"]]]])
+raise "select branch" unless h_branch.length == 1 && h_branch[0].equal?(sub.element_children[1])
+raise "select_ns result frozen" unless h_b.frozen?
+
+# Rejected XML Namespaces 1.0 documents.
+bad_ns = [
+  "<p:r/>",
+  "<r p:a='1'/>",
+  "<r xmlns:p=''/>",
+  "<r xmlns:xml='urn:wrong'/>",
+  "<r xmlns:xmlns='urn:x'/>",
+  "<r xmlns:a='urn:same' xmlns:b='urn:same' a:k='1' b:k='2'/>",
+  "<r><?a:b data?></r>",
+]
+bad_ns.each_with_index do |src, idx|
+  begin
+    RattleXML.parse_ns(src)
+    raise "accepted bad namespace doc #{idx}"
+  rescue RattleXML::NamespaceError
+    # expected
+  end
+end
+puts "PASS_NS #{bad_ns.length}"
+
+# 3. Verified streaming events API.
+evs = RattleXML.events("\uFEFF<?xml version='1.0'?><!--c--><r a='1'>hi<![CDATA[x]]><b/><?p d?></r>")
+raise "events not frozen" unless evs.frozen? && evs[0].frozen?
+kinds = evs.map { |e| e[0] }
+raise "event kinds" unless kinds == [:comment, :start_element, :text, :cdata, :empty_element, :pi, :end_element]
+raise "start attrs" unless evs[1][1] == "r" && evs[1][2] == [["a", "1"]]
+raise "pi fields" unless evs[5][1] == "p" && evs[5][2] == "d"
+
+begin
+  RattleXML.events("<a></b>")
+  raise "accepted malformed events"
+rescue Nokogiri::XML::SyntaxError => e
+  raise "wrong event offset: #{e.message}" unless e.message == "invalid or unsupported XML at byte 3"
+end
+puts "PASS_EVENTS #{evs.length}"
