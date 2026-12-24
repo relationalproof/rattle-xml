@@ -1,0 +1,74 @@
+-- What `xml_c14n` claims of its Linux syscalls and W3C Canonical XML 1.0 output.
+
+from Rattle.xml.specs use CanonicalXml
+from Prim.Native.Nat use ℕ
+pub from Rattle.std.specs.System.Io use Own, all_calls, bytes_in, bytes_out
+from Rattle.std.specs.System.Io use Exchange, is_transfer
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use all
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from RattleGenerated.Prelude use Some
+from std.Path use ◌≡◌
+
+abbrev pub is_io : Exchange → Bool
+is_io call = is_transfer "read" 0 call || is_transfer "write" 1 call
+
+-- Every syscall made by `xml_c14n` is a read from fd 0 (stdin) or a write to fd 1 (stdout).
+abbrev pub OnlyIo : List Exchange → Type 0
+OnlyIo calls = all is_io calls ≡ true
+
+abbrev pub has_succeeded : Exchange → Bool
+has_succeeded call = elim call.result [ pos _ ↦ true | negsuc _ ↦ false ]
+
+abbrev pub OkIo : List Exchange → Type 0
+OkIo calls = OnlyIo calls × (all has_succeeded calls ≡ true)
+
+abbrev pub EndsWith : List Exchange → (Exchange → Type 0) → Type 0
+EndsWith calls Holds =
+    (earlier : List Exchange) × (last : Exchange) × (earlier ++ [ last ] ≡ calls) × Holds last
+
+abbrev pub EndsWithEof : List Exchange → Type 0
+EndsWithEof calls = EndsWith calls λ last. (is_transfer "read" 0 last ≡ true) × (last.result ≡ pos 0)
+
+abbrev pub HasFailed : List Exchange → Type 0
+HasFailed calls =
+    EndsWith calls λ last. (is_io last ≡ true) × (error : ℕ) × (last.result ≡ negsuc error)
+
+abbrev pub WroteZero : List Exchange → Type 0
+WroteZero calls =
+    EndsWith calls λ last. (is_transfer "write" 1 last ≡ true) × (last.result ≡ pos 0)
+
+-- Execution stopped after a failed read/write or after a zero-byte write.
+abbrev pub Stopped : List Exchange → Type 0
+Stopped calls = HasFailed calls ⊎ WroteZero calls
+
+-- Stdin reached EOF cleanly with no output written yet, capturing all read bytes in `input`.
+abbrev pub ReadAll : List ℕ → List Exchange → Type 0
+ReadAll input calls =
+    EndsWithEof calls × OkIo calls × (input ≡ bytes_in 0 calls) × (bytes_out 1 calls ≡ [])
+
+-- `write_all` appended `payload` to fd 1 without touching fd 0 or failing.
+abbrev pub WroteAll : List Exchange → List ℕ → List Exchange → Type 0
+WroteAll before payload after =
+    OkIo after ×
+    (bytes_in 0 after ≡ bytes_in 0 before) ×
+    (bytes_out 1 after ≡ bytes_out 1 before ++ payload)
+
+-- Exit 0: stdin reached EOF, and the exact bytes written to stdout are the
+-- formally verified W3C Canonical XML 1.0 form of the exact bytes read from stdin.
+abbrev pub CanonicalOk : List Exchange → Type 0
+CanonicalOk calls =
+    OkIo calls × CanonicalXml (bytes_in 0 calls) false (Some (bytes_out 1 calls))
+
+-- Exit 1: stdin reached EOF cleanly, nothing was written to stdout.
+abbrev pub InvalidXml : List Exchange → Type 0
+InvalidXml calls =
+    EndsWithEof calls × OkIo calls × (bytes_out 1 calls ≡ [])
+
+abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
+Exits status calls =
+    ((status ≡ 0) × CanonicalOk calls)
+    ⊎ ((status ≡ 1) × InvalidXml calls)
+    ⊎ ((status ≡ 2) × Stopped calls)

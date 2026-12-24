@@ -1,0 +1,92 @@
+//! Canonicalizes UTF-8 XML 1.0 from stdin to stdout in W3C Canonical XML 1.0 (C14N 1.0).
+//! Exit 0: valid XML canonicalized to stdout; Exit 1: invalid XML or namespace error
+//! (nothing written to stdout); Exit 2: read(2) or write(2) I/O error.
+
+#![never_panics]
+
+use std::io::{self, Errno};
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+
+fn append_chunk(out: &mut Vec<u8>, bytes: &[u8])
+    ensures { out.new ≡ out.old ++ bytes.now }
+{
+    for &byte in bytes {
+        out.push(byte);
+    }
+}
+
+/// Write `bytes` to stdout in bounded chunks. A successful write of 0 bytes is
+/// treated as an I/O failure so the loop cannot spin without making progress.
+fn write_all(mut bytes: &[u8]) -> Result<(), Errno>
+    requires io { specs.OkIo io.old }
+    always io { specs.Own specs.OnlyIo io.log }
+    ensures io {
+        elim result [
+            Ok _ ↦ specs.WroteAll io.old bytes.now io.new
+          | Err _ ↦ specs.Stopped io.new
+        ]
+    }
+{
+    'write: while bytes.len() > 0 {
+        let chunk = if bytes.len() > 8192 { bytes.split_at(8192).0 } else { bytes };
+        let written = io::write(OUTPUT, chunk)?;
+        if written == 0 {
+            return Err(Errno(5));
+        }
+        bytes = bytes.split_at(written).1;
+    }
+    Ok(())
+}
+
+fn read_all() -> Result<Vec<u8>, Errno>
+    requires io { specs.OkIo io.old × (specs.bytes_in 0 io.old ≡ []) × (specs.bytes_out 1 io.old ≡ []) }
+    always io { specs.Own specs.OnlyIo io.log }
+    ensures io {
+        elim result [
+            Ok input ↦ specs.ReadAll input io.new
+          | Err _ ↦ specs.Stopped io.new
+        ]
+    }
+{
+    let mut input = Vec::new();
+    let mut buffer = [0; 8192];
+    'read: loop {
+        let count = io::read(INPUT, &mut buffer)?;
+        if count == 0 {
+            return Ok(input);
+        }
+        append_chunk(&mut input, buffer.split_at(count).0);
+    }
+}
+
+fn canonicalize() -> Result<bool, Errno>
+    requires io { specs.OkIo io.old × (specs.bytes_in 0 io.old ≡ []) × (specs.bytes_out 1 io.old ≡ []) }
+    always io { specs.Own specs.OnlyIo io.log }
+    ensures io {
+        elim result [
+            Ok ok ↦ cond ok (specs.CanonicalOk io.new) (specs.InvalidXml io.new)
+          | Err _ ↦ specs.Stopped io.new
+        ]
+    }
+{
+    let input = read_all()?;
+    let Some(output) = xml::canonicalize_xml(&input, false) else {
+        return Ok(false);
+    };
+    write_all(&output)?;
+    Ok(true)
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own specs.OnlyIo io.log }
+    ensures io { specs.Exits result (specs.all_calls io.log) }
+{
+    match canonicalize() {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}
