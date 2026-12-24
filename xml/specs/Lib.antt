@@ -1114,6 +1114,59 @@ QueryXPathResult rows context (Some hits) =
   (absolute : Bool) × (steps : List QueryStep) × (0 < length steps) × ValidQuerySteps steps ×
   (hits ≡ select rows (cond absolute None context) steps)
 
+-- Namespace-aware XPath 1.0 query compiler specifications.
+abbrev pub lookup_ns_list : List (List ℕ × List ℕ) → List ℕ → Option (List ℕ)
+lookup_ns_list [] _ = None
+lookup_ns_list (entry ∷ rest) prefix =
+  cond (list_eq eqb entry.0 prefix)
+    (cond (eqb (length entry.1) 0) None (Some entry.1))
+    (lookup_ns_list rest prefix)
+
+abbrev pub lookup_ns_binding : List (List ℕ × List ℕ) → List ℕ → Option (List ℕ)
+lookup_ns_binding bindings prefix =
+  cond (list_eq eqb prefix [ 120, 109, 108 ])
+    (Some xml_uri)
+    (lookup_ns_list bindings prefix)
+
+abbrev pub ValidNsMatch : List (List ℕ × List ℕ) → Bool → NsMatch → Type 0
+ValidNsMatch _ allow_star AnyNs = allow_star ≡ true
+ValidNsMatch _ _ NoNs = ⊤
+ValidNsMatch bindings _ (Uri uri) =
+  (p : List ℕ) × ValidNCName p × (lookup_ns_binding bindings p ≡ Some uri)
+
+abbrev pub ValidNsFilter : List (List ℕ × List ℕ) → (NsMatch × List ℕ × AttrOp × List ℕ) → Type 0
+ValidNsFilter bindings f =
+  ValidNsMatch bindings false f.0 × ValidNCName f.1 ×
+  elim f.2 [ Present ↦ ⊤ | Equal ↦ ⊤ | Word ↦ ValidNCName f.3 ]
+
+abbrev pub ValidNsFilters : List (List ℕ × List ℕ) → NsFilters → Type 0
+ValidNsFilters _ [] = ⊤
+ValidNsFilters bindings (f ∷ fs) = ValidNsFilter bindings f × ValidNsFilters bindings fs
+
+abbrev pub ValidNsQueryStep : List (List ℕ × List ℕ) → NsQueryStep → Type 0
+ValidNsQueryStep bindings step =
+  ValidNsMatch bindings true step.1 ×
+  (step.2 ≡ [] ⊎ ValidNCName step.2) ×
+  (step.1 ≡ AnyNs → step.2 ≡ []) ×
+  (step.1 ≡ NoNs → ValidNCName step.2) ×
+  ValidNsFilters bindings step.3
+
+abbrev pub ValidNsQuerySteps : List (List ℕ × List ℕ) → List NsQueryStep → Type 0
+ValidNsQuerySteps _ [] = ⊤
+ValidNsQuerySteps bindings (s ∷ ss) = ValidNsQueryStep bindings s × ValidNsQuerySteps bindings ss
+
+abbrev pub CompiledNsXPath : List (List ℕ × List ℕ) → Option (Bool × List NsQueryStep) → Type 0
+CompiledNsXPath _ None = ⊤
+CompiledNsXPath bindings (Some pair) =
+  (0 < length pair.1) × ValidNsQuerySteps bindings pair.1
+
+abbrev pub QueryNsXPathResult : NsNodes → Option ℕ → List (List ℕ × List ℕ) → Option (List ℕ) → Type 0
+QueryNsXPathResult _ _ _ None = ⊤
+QueryNsXPathResult rows context bindings (Some hits) =
+  (absolute : Bool) × (steps : List NsQueryStep) ×
+  (0 < length steps) × ValidNsQuerySteps bindings steps ×
+  (hits ≡ select_ns rows (cond absolute None context) steps)
+
 -- Streaming pull / event parser specifications.
 abbrev pub utf8_bom : List ℕ
 utf8_bom = [ 239, 187, 191 ]

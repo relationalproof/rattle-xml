@@ -1190,3 +1190,57 @@ fn stream_parser_deep_and_buffer_reuse() {
     assert!(ev_full.len() == 1536);
     assert!(events_equal(&ev_full, &ev_chunk));
 }
+
+#[test]
+fn compile_and_query_xpath_ns() {
+    let doc = concat!(
+        "<r xmlns='urn:a' xmlns:b='urn:b' plain='1' b:tag='root' xml:lang='en'>",
+        "<item id='1'/><b:item id='2' b:tag='hot'/>",
+        "<sub xmlns=''><item id='3'/><b:item id='4' xmlns:b='urn:c' b:tag='shadow'/></sub>",
+        "<b:item id='5'/></r>"
+    ).as_bytes();
+    let Some(rows) = super::parse_dom_ns(doc) else { panic!() };
+    let mut ns = Vec::new();
+    ns.push((Vec::from(b"a"), Vec::from(b"urn:a")));
+    ns.push((Vec::from(b"b"), Vec::from(b"urn:b")));
+    ns.push((Vec::from(b"c"), Vec::from(b"urn:c")));
+
+    // Unprefixed element name matches NoNs only (XPath 1.0 rule).
+    let Some(h1) = super::query_xpath_ns(&rows, None, b"//item", &ns) else { panic!() };
+    assert!(h1.len() == 1 && h1[0] == 4);
+
+    // Prefixed element names and prefix wildcard.
+    let Some(h2) = super::query_xpath_ns(&rows, None, b"//a:item", &ns) else { panic!() };
+    assert!(h2.len() == 1 && h2[0] == 1);
+    let Some(h3) = super::query_xpath_ns(&rows, None, b"//b:*", &ns) else { panic!() };
+    assert!(h3.len() == 2 && h3[0] == 2 && h3[1] == 6);
+    let Some(h4) = super::query_xpath_ns(&rows, None, b"//b:item[@b:tag='hot']", &ns) else { panic!() };
+    assert!(h4.len() == 1 && h4[0] == 2);
+
+    // Implicit xml: prefix works with empty bindings.
+    let empty: [(Vec<u8>, Vec<u8>); 0] = [];
+    let Some(h5) = super::query_xpath_ns(&rows, None, b"//*[@xml:lang='en']", &empty) else { panic!() };
+    assert!(h5.len() == 1 && h5[0] == 0);
+
+    // Branch context vs absolute root.
+    let Some(h6) = super::query_xpath_ns(&rows, Some(3), b"./c:item[@c:tag='shadow']", &ns) else { panic!() };
+    assert!(h6.len() == 1 && h6[0] == 5);
+    let Some(h7) = super::query_xpath_ns(&rows, Some(3), b"/a:r/b:item[@id]", &ns) else { panic!() };
+    assert!(h7.len() == 2 && h7[0] == 2 && h7[1] == 6);
+}
+
+#[test]
+fn compile_xpath_ns_rejects_invalid() {
+    let mut ns = Vec::new();
+    ns.push((Vec::from(b"a"), Vec::from(b"urn:a")));
+    ns.push((Vec::from(b"empty"), Vec::new()));
+
+    let bad: [&[u8]; 15] = [
+        b"", b"/", b"//", b"//unbound:item", b"//empty:item",
+        b"//a:", b"//:item", b"//a:b:c", b"//a:*extra", b"//*:item",
+        b"//*[@unbound:x]", b"//*[@a:*]", b"//a:item[1]", b"//a:item|//b:item", b"//a:item\x00",
+    ];
+    for p in bad {
+        assert!(super::compile_xpath_ns(p, &ns).is_none());
+    }
+}

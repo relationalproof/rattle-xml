@@ -2011,6 +2011,214 @@ pub fn query_xpath(rows: &[NodeRow], context: Option<usize>, path: &[u8]) -> Opt
     Some(select(rows, origin, &steps))
 }
 
+#[total]
+fn lookup_ns_binding(bindings: &[(Vec<u8>, Vec<u8>)], prefix: &[u8]) -> Option<Vec<u8>>
+    ensures { result ≡ specs.lookup_ns_binding bindings.now prefix.now }
+{
+    if prefix == b"xml" {
+        return Some(clone_bytes(b"http://www.w3.org/XML/1998/namespace"));
+    }
+    for entry in bindings {
+        if entry.0.as_slice() == prefix {
+            if entry.1.len() == 0 {
+                return None;
+            }
+            return Some(clone_bytes(&entry.1));
+        }
+    }
+    None
+}
+
+#[total]
+fn xpath_ns_qname<'a>(
+    input: &'a [u8],
+    bindings: &[(Vec<u8>, Vec<u8>)],
+    allow_star: bool,
+) -> Option<(NsMatch, Vec<u8>, &'a [u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.2.now < length input.now ] }
+    ensures valid {
+        elim result [
+            None ↦ ⊤
+          | Some t ↦
+              specs.ValidNsMatch bindings.now allow_star t.0 ×
+              (t.1 ≡ [] ⊎ specs.ValidNCName t.1) ×
+              (t.0 ≡ types.AnyNs → t.1 ≡ []) ×
+              (t.0 ≡ types.NoNs → specs.ValidNCName t.1) ×
+              (allow_star ≡ false → specs.ValidNCName t.1)
+        ]
+    }
+{
+    if allow_star {
+        if let Some((&b, tail)) = input.split_first() {
+            if b == b'*' {
+                return Some((NsMatch::AnyNs, Vec::new(), tail));
+            }
+        }
+    }
+    let (raw, rest) = split_name(input);
+    if raw.len() == 0 {
+        return None;
+    }
+    let Some(colon) = delimiter(raw, b':') else {
+        return Some((NsMatch::NoNs, clone_bytes(raw), rest));
+    };
+    let prefix = raw.split_at(colon).0;
+    let after = raw.split_at(colon + 1).1;
+    if !is_ncname(prefix) {
+        return None;
+    }
+    if after.len() == 0 {
+        if !allow_star {
+            return None;
+        }
+        let (&star, tail) = rest.split_first()?;
+        if star != b'*' {
+            return None;
+        }
+        let uri = lookup_ns_binding(bindings, prefix)?;
+        return Some((NsMatch::Uri(uri), Vec::new(), tail));
+    }
+    if !is_ncname(after) {
+        return None;
+    }
+    let uri = lookup_ns_binding(bindings, prefix)?;
+    Some((NsMatch::Uri(uri), clone_bytes(after), rest))
+}
+
+#[total]
+fn xpath_ns_predicate<'a>(
+    input: &'a [u8],
+    bindings: &[(Vec<u8>, Vec<u8>)],
+) -> Option<((NsMatch, Vec<u8>, AttrOp, Vec<u8>), &'a [u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidNsFilter bindings.now t.0 ] }
+{
+    let rest = skip_space(input);
+    let (&at, after_at) = rest.split_first()?;
+    if at != b'@' {
+        return None;
+    }
+    let (ns, local, after_key) = xpath_ns_qname(after_at, bindings, false)?;
+    let after_key_sp = skip_space(after_key);
+    let (&delim, tail) = after_key_sp.split_first()?;
+    if delim == b']' {
+        return Some(((ns, local, AttrOp::Present, Vec::new()), tail));
+    }
+    if delim != b'=' {
+        return None;
+    }
+    let (value, after_val) = query_literal(skip_space(tail), false)?;
+    let (&close, end) = skip_space(after_val).split_first()?;
+    if close != b']' {
+        return None;
+    }
+    Some(((ns, local, AttrOp::Equal, clone_bytes(value)), end))
+}
+
+#[total]
+fn xpath_ns_step<'a>(
+    input: &'a [u8],
+    bindings: &[(Vec<u8>, Vec<u8>)],
+    deep: bool,
+) -> Option<(NsQueryStep, &'a [u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidNsQueryStep bindings.now t.0 ] }
+{
+    let (ns, local, mut rest) = xpath_ns_qname(input, bindings, true)?;
+    let mut filters = Vec::new();
+    'ns_filters: loop {
+        rest = skip_space(rest);
+        let Some((&ch, tail)) = rest.split_first() else { break };
+        if ch != b'[' {
+            break;
+        }
+        let (pred, after) = xpath_ns_predicate(tail, bindings)?;
+        filters.push(pred);
+        rest = after;
+    }
+    Some(((deep, ns, local, filters), rest))
+}
+
+/// Compile a supported XPath 1.0 expression with XML Namespaces 1.0 prefix bindings.
+/// Supports `/`, `//`, `./`, `.//`, `*`, `prefix:*`, `prefix:local`, unprefixed `local`
+/// (matching no namespace per XPath 1.0), and `[@attr]` / `[@prefix:attr='val']` predicates.
+/// The `xml` prefix is implicitly bound to `http://www.w3.org/XML/1998/namespace`.
+#[total]
+pub fn compile_xpath_ns(
+    path: &[u8],
+    bindings: &[(Vec<u8>, Vec<u8>)],
+) -> Option<(bool, Vec<NsQueryStep>)>
+    ensures { specs.CompiledNsXPath bindings.now result }
+{
+    if invalid_offset(path).is_some() {
+        return None;
+    }
+    let mut rest = skip_space(path);
+    let mut absolute = false;
+    let mut deep = false;
+    let mut relative = false;
+    if let Some((&b, tail)) = rest.split_first() {
+        if b == b'.' {
+            relative = true;
+            rest = tail;
+        }
+    }
+    if let Some((&b, tail)) = rest.split_first() {
+        if b == b'/' {
+            absolute = !relative;
+            rest = tail;
+            if let Some((&b2, tail2)) = rest.split_first() {
+                if b2 == b'/' {
+                    deep = true;
+                    rest = tail2;
+                }
+            }
+            rest = skip_space(rest);
+        } else if relative {
+            return None;
+        }
+    } else if relative {
+        return None;
+    }
+    let mut steps = Vec::new();
+    'ns_steps: loop {
+        let (step, after_step) = xpath_ns_step(rest, bindings, deep)?;
+        steps.push(step);
+        rest = skip_space(after_step);
+        if rest.len() == 0 {
+            return Some((absolute, steps));
+        }
+        let (&ch, tail) = rest.split_first()?;
+        if ch != b'/' {
+            return None;
+        }
+        rest = tail;
+        deep = false;
+        if let Some((&ch2, tail2)) = rest.split_first() {
+            if ch2 == b'/' {
+                deep = true;
+                rest = tail2;
+            }
+        }
+        rest = skip_space(rest);
+    }
+}
+
+/// Compile and evaluate a namespace-aware XPath 1.0 expression against a resolved `NsNodes` arena.
+#[total]
+pub fn query_xpath_ns(
+    rows: &[NsNodeRow],
+    context: Option<usize>,
+    path: &[u8],
+    bindings: &[(Vec<u8>, Vec<u8>)],
+) -> Option<Vec<usize>>
+    ensures { specs.QueryNsXPathResult rows.now context bindings.now result }
+{
+    let (absolute, steps) = compile_xpath_ns(path, bindings)?;
+    let origin = if absolute { None } else { context };
+    Some(select_ns(rows, origin, &steps))
+}
+
 /// One XML event yielded by the streaming pull parser.
 #[derive(Drop)]
 pub enum XmlEvent {

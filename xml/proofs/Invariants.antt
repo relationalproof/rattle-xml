@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], cond, drop, length, take, usize_bits, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌^◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], cond, drop, length, take, usize_bits, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌^◌, ◌≡◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
@@ -11,6 +11,7 @@ from Rattle.xml.crate.given use append_attributes-given, close_until-given, seri
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
 from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, walk_ns-given, select_ns-given
 from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_forbidden-given, query_step-given, compile_query-given
+from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given
 from Rattle.xml.crate.given use tag_ready-given, impl-StreamParser-next_event-given, parse_events-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 from std.List use reverse
@@ -277,6 +278,25 @@ compile_query = record {
   steps = λ now. (now.css ≡ true → now.absolute ≡ false) ×
     specs.ValidQuerySteps now.steps;
   steps-measure = λ now. length now.rest;
+}
+
+abbrev pub lookup_ns_binding {𝓁} : lookup_ns_binding-given {𝓁, _}
+lookup_ns_binding = record {
+  loop-entry = λ now. specs.lookup_ns_list now.entry-iterator now.prefix.now ≡
+    specs.lookup_ns_list now.bindings.now now.prefix.now;
+}
+
+abbrev pub xpath_ns_step {𝓁} : xpath_ns_step-given {𝓁, _}
+xpath_ns_step = record {
+  ns_filters = λ now. (length now.rest.now < length now.input.now) ×
+    specs.ValidNsFilters now.bindings.now now.filters;
+  ns_filters-measure = λ now. length now.rest;
+}
+
+abbrev pub compile_xpath_ns {𝓁} : compile_xpath_ns-given {𝓁, _}
+compile_xpath_ns = record {
+  ns_steps = λ now. specs.ValidNsQuerySteps now.bindings.now now.steps;
+  ns_steps-measure = λ now. length now.rest;
 }
 
 abbrev pub tag_ready {𝓁} : tag_ready-given {𝓁, _}
