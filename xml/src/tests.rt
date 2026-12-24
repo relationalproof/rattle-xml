@@ -978,3 +978,215 @@ fn compile_query_rejects_invalid_syntax() {
         assert!(super::compile_xpath(s).is_none());
     }
 }
+
+fn attrs_equal(a: &[(Vec<u8>, Vec<u8>)], b: &[(Vec<u8>, Vec<u8>)]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i].0.as_slice() != b[i].0.as_slice() || a[i].1.as_slice() != b[i].1.as_slice() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn event_equal(a: &super::XmlEvent, b: &super::XmlEvent) -> bool {
+    match a {
+        super::XmlEvent::StartElement(an, af) => match b {
+            super::XmlEvent::StartElement(bn, bf) => an.as_slice() == bn.as_slice() && attrs_equal(af, bf),
+            _ => false,
+        },
+        super::XmlEvent::EndElement(an) => match b {
+            super::XmlEvent::EndElement(bn) => an.as_slice() == bn.as_slice(),
+            _ => false,
+        },
+        super::XmlEvent::EmptyElement(an, af) => match b {
+            super::XmlEvent::EmptyElement(bn, bf) => an.as_slice() == bn.as_slice() && attrs_equal(af, bf),
+            _ => false,
+        },
+        super::XmlEvent::Characters(at) => match b {
+            super::XmlEvent::Characters(bt) => at.as_slice() == bt.as_slice(),
+            _ => false,
+        },
+        super::XmlEvent::CDataSection(ac) => match b {
+            super::XmlEvent::CDataSection(bc) => ac.as_slice() == bc.as_slice(),
+            _ => false,
+        },
+        super::XmlEvent::CommentEvent(ac) => match b {
+            super::XmlEvent::CommentEvent(bc) => ac.as_slice() == bc.as_slice(),
+            _ => false,
+        },
+        super::XmlEvent::PiEvent(at, ad) => match b {
+            super::XmlEvent::PiEvent(bt, bd) => at.as_slice() == bt.as_slice() && ad.as_slice() == bd.as_slice(),
+            _ => false,
+        },
+    }
+}
+
+fn events_equal(a: &[super::XmlEvent], b: &[super::XmlEvent]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if !event_equal(&a[i], &b[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+fn stream_chunked(input: &[u8], chunk_size: usize) -> Result<Vec<super::XmlEvent>, usize> {
+    assert!(chunk_size > 0);
+    let mut parser = super::StreamParser::new();
+    let mut out = Vec::new();
+    let mut rest = input;
+    while rest.len() > 0 {
+        let take = if rest.len() < chunk_size { rest.len() } else { chunk_size };
+        let (chunk, next) = rest.split_at(take);
+        parser.feed(chunk);
+        rest = next;
+        loop {
+            match parser.next_event() {
+                super::PullResult::Event(ev) => out.push(ev),
+                super::PullResult::NeedMore => break,
+                super::PullResult::Eof => panic!(),
+                super::PullResult::Error(off) => {
+                    assert!(parser.has_failed());
+                    // Error state must be idempotent and ignore further feed().
+                    parser.feed(b"<ignored/>");
+                    let super::PullResult::Error(off2) = parser.next_event() else { panic!() };
+                    assert!(off2 == off);
+                    return Err(off);
+                }
+            }
+        }
+    }
+    parser.finish();
+    assert!(parser.is_finished());
+    // feed() after finish() must be ignored.
+    parser.feed(b"<ignored/>");
+    loop {
+        match parser.next_event() {
+            super::PullResult::Event(ev) => out.push(ev),
+            super::PullResult::NeedMore => panic!(),
+            super::PullResult::Eof => {
+                assert!(parser.depth() == 0);
+                assert!(parser.offset() == input.len());
+                // Eof must be idempotent.
+                let super::PullResult::Eof = parser.next_event() else { panic!() };
+                return Ok(out);
+            }
+            super::PullResult::Error(off) => {
+                assert!(parser.has_failed());
+                let super::PullResult::Error(off2) = parser.next_event() else { panic!() };
+                assert!(off2 == off);
+                return Err(off);
+            }
+        }
+    }
+}
+
+#[test]
+fn stream_parser_chunk_invariance() {
+    let doc = concat!(
+        "\u{feff}<?xml version='1.0' encoding='UTF-8' standalone='yes'?>\r\n",
+        "  <?xml-stylesheet type='text/xsl' href='a.xsl'?>\n",
+        "<!-- lead --><!-- two -->",
+        "<茶 id='1' gt=\"a>b\" sq='x\">y'>",
+        "café &amp; &#x1F331;\r\nline2",
+        "<![CDATA[<raw>&amp;\r\n]]> <empty a='1'/> ",
+        "<?target  data ?>",
+        "</茶>  \t\n"
+    ).as_bytes();
+
+    let Ok(full) = super::parse_events(doc) else { panic!() };
+    assert!(full.len() == 11);
+    let super::XmlEvent::PiEvent(ref t0, ref d0) = full[0] else { panic!() };
+    assert!(t0.as_slice() == b"xml-stylesheet" && d0.as_slice() == b"type='text/xsl' href='a.xsl'");
+    let super::XmlEvent::CommentEvent(ref c1) = full[1] else { panic!() };
+    assert!(c1.as_slice() == b" lead ");
+    let super::XmlEvent::StartElement(ref name3, ref attrs3) = full[3] else { panic!() };
+    assert!(name3.as_slice() == "茶".as_bytes() && attrs3.len() == 3);
+    assert!(attrs3[1].1.as_slice() == b"a>b" && attrs3[2].1.as_slice() == b"x\">y");
+    let super::XmlEvent::Characters(ref txt4) = full[4] else { panic!() };
+    assert!(txt4.as_slice() == "café & 🌱\nline2".as_bytes());
+    let super::XmlEvent::CDataSection(ref cd5) = full[5] else { panic!() };
+    assert!(cd5.as_slice() == b"<raw>&amp;\n");
+    let super::XmlEvent::EmptyElement(ref name7, ref attrs7) = full[7] else { panic!() };
+    assert!(name7.as_slice() == b"empty" && attrs7.len() == 1);
+    let super::XmlEvent::EndElement(ref end10) = full[10] else { panic!() };
+    assert!(end10.as_slice() == "茶".as_bytes());
+
+    let sizes: [usize; 7] = [1, 2, 3, 5, 7, 13, 64];
+    for sz in sizes {
+        let Ok(chunked) = stream_chunked(doc, sz) else { panic!() };
+        assert!(events_equal(&full, &chunked));
+    }
+}
+
+#[test]
+fn stream_parser_errors_and_offsets() {
+    let cases: [&[u8]; 15] = [
+        b"",
+        b"   ",
+        b"\xef\xbb",
+        b"<?xml version='2.0'?><a/>",
+        b"<?xml version='1.0'",
+        b"<a>",
+        b"<a x='1>2",
+        b"<a x='1<2'>",
+        b"<a></b>",
+        b"<a/><b/>",
+        b"<a>bad]]>text</a>",
+        b"<!-- bad -- comment --><a/>",
+        b"<!DOCTYPE r><a/>",
+        b"  oops<a/>",
+        b"<a x='1' x='2'/>",
+    ];
+    for raw in cases {
+        let Some(expected) = super::document_error_offset(raw) else { panic!() };
+        let Err(off_full) = super::parse_events(raw) else { panic!() };
+        assert!(off_full == expected);
+        let Err(off_1) = stream_chunked(raw, 1) else { panic!() };
+        assert!(off_1 == expected);
+        let Err(off_3) = stream_chunked(raw, 3) else { panic!() };
+        assert!(off_3 == expected);
+    }
+}
+
+#[test]
+fn stream_parser_deep_and_buffer_reuse() {
+    let mut doc = Vec::new();
+    let mut i: usize = 0;
+    while i < 512 {
+        doc.push(b'<');
+        doc.push(b'a');
+        doc.push(b'>');
+        i += 1;
+    }
+    let mut j: usize = 0;
+    while j < 512 {
+        doc.push(b'<');
+        doc.push(b'b');
+        doc.push(b'/');
+        doc.push(b'>');
+        j += 1;
+    }
+    let mut k: usize = 0;
+    while k < 512 {
+        doc.push(b'<');
+        doc.push(b'/');
+        doc.push(b'a');
+        doc.push(b'>');
+        k += 1;
+    }
+    let Ok(ev_full) = super::parse_events(&doc) else { panic!() };
+    let Ok(ev_chunk) = stream_chunked(&doc, 17) else { panic!() };
+    assert!(ev_full.len() == 1536);
+    assert!(events_equal(&ev_full, &ev_chunk));
+}

@@ -2,10 +2,12 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
 from Rattle.xml.types use AttrOp, Present, Equal, Word
 from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
+from Rattle.xml.types use XmlEvent, StartElement, EndElement, EmptyElement, Characters, CDataSection, CommentEvent, PiEvent
+from Rattle.xml.types use PullResult, Event, NeedMore, Eof, Error
 from Rattle.core.specs.Traits.Cmp use list_eq
 from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, take, eqb, false, leb, length, ltb, not, refl, true, ℕ, ⊤,
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, take, eqb, false, leb, length, ltb, min, not, refl, true, ℕ, ⊤,
     ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
 from native.List use get_elem?, length-append
 from std.List use append_assoc, reverse
@@ -1111,3 +1113,290 @@ QueryXPathResult _ _ None = ⊤
 QueryXPathResult rows context (Some hits) =
   (absolute : Bool) × (steps : List QueryStep) × (0 < length steps) × ValidQuerySteps steps ×
   (hits ≡ select rows (cond absolute None context) steps)
+
+-- Streaming pull / event parser specifications.
+abbrev pub utf8_bom : List ℕ
+utf8_bom = [ 239, 187, 191 ]
+
+abbrev pub decl_open : List ℕ
+decl_open = [ 60, 63, 120, 109, 108 ]
+
+abbrev pub pi_end : List ℕ
+pi_end = [ 63, 62 ]
+
+abbrev pub tag_ready_scan : ℕ → List ℕ → Bool
+tag_ready_scan _ [] = false
+tag_ready_scan quote (b ∷ bs) =
+  cond (eqb quote 0)
+    (cond (eqb b 34 || eqb b 39) (tag_ready_scan b bs)
+      (cond (eqb b 62 || eqb b 60) true (tag_ready_scan 0 bs)))
+    (cond (eqb b quote) (tag_ready_scan 0 bs)
+      (cond (eqb b 60) true (tag_ready_scan quote bs)))
+
+abbrev pub tag_ready : List ℕ → Bool
+tag_ready [] = false
+tag_ready (_ ∷ rest) = tag_ready_scan 0 rest
+
+abbrev pub token_ready : Bool → List ℕ → Bool
+token_ready _ [] = false
+token_ready in_element (first ∷ rest) =
+  let xs = first ∷ rest in
+  cond (eqb first 60)
+    (cond (ltb (length xs) 2) false
+      (cond (pi_prefix xs)
+        (elim (marker pi_end 0 (drop 2 xs)) [ None ↦ false | Some _ ↦ true ])
+        (cond (starts_with eqb xs [ 60, 33 ])
+          (cond (starts_with eqb xs comment_open)
+            (elim (marker [ 45, 45 ] 0 (drop 4 xs)) [
+              None ↦ false
+            | Some n ↦ ltb (n + 2) (length (drop 4 xs)) ])
+            (cond (starts_with eqb xs cdata_open)
+              (elim (marker cdata_end 0 (drop 9 xs)) [ None ↦ false | Some _ ↦ true ])
+              (cond ((ltb (length xs) 4 && starts_with eqb comment_open xs) ||
+                     (ltb (length xs) 9 && starts_with eqb cdata_open xs))
+                false true)))
+          (tag_ready xs))))
+    (cond in_element
+      (elim (delimiter 60 0 xs) [ None ↦ false | Some _ ↦ true ])
+      true)
+
+abbrev pub ValidEvent : XmlEvent → Type 0
+ValidEvent (StartElement _ attrs) = Distinct attrs
+ValidEvent (EmptyElement _ attrs) = Distinct attrs
+ValidEvent (EndElement _) = ⊤
+ValidEvent (Characters _) = ⊤
+ValidEvent (CDataSection _) = ⊤
+ValidEvent (CommentEvent _) = ⊤
+ValidEvent (PiEvent _ _) = ⊤
+
+abbrev pub ValidEvents : List XmlEvent → Type 0
+ValidEvents [] = ⊤
+ValidEvents (e ∷ es) = ValidEvent e × ValidEvents es
+
+abbrev pub tag_event : TagKind → List ℕ → Fields → XmlEvent
+tag_event Start name fields = StartElement name fields
+tag_event End name _ = EndElement name
+tag_event Empty name fields = EmptyElement name fields
+
+abbrev pub content_event : ContentKind → List ℕ → XmlEvent
+content_event Text payload = Characters payload
+content_event CData payload = CDataSection payload
+content_event Comment payload = CommentEvent payload
+
+abbrev pub EventMatches : List ℕ → XmlEvent → Type 0
+EventMatches xs ev =
+  cond (pi_prefix xs)
+    ((target : List ℕ) × (payload : List ℕ) × (tail : List ℕ) ×
+     Instruction xs (Some (target, payload, tail)) × (ev ≡ PiEvent target payload))
+    (cond (tag_prefix xs)
+      ((kind : TagKind) × (name : List ℕ) × (fields : Fields) × (tail : List ℕ) ×
+       DetailedScan xs (Some (kind, name, fields, tail)) × (ev ≡ tag_event kind name fields))
+      ((kind : ContentKind) × (payload : List ℕ) × (tail : List ℕ) ×
+       Content xs (Some (kind, payload, tail)) × (ev ≡ content_event kind payload)))
+
+abbrev pub StreamStepOut : Type 0
+StreamStepOut = Option (XmlEvent × ℕ × Stack × Bool)
+
+abbrev pub StreamStepResult : List ℕ → Stack → Bool → StreamStepOut → Type 0
+StreamStepResult xs stack seen None = Step xs stack seen None
+StreamStepResult xs stack seen (Some t) =
+  (tail : List ℕ) ×
+  (t.1 ≡ length xs - length tail) ×
+  (drop t.1 xs ≡ tail) ×
+  (0 < t.1) ×
+  (t.1 ≤ length xs) ×
+  Step xs stack seen (Some (tail, t.2, t.3)) ×
+  EventMatches xs t.0 ×
+  ValidEvent t.0
+
+pub record StreamState : Type 0 where
+  pub unread : List ℕ
+  pub stage : ℕ
+  pub stack : Stack
+  pub seen : Bool
+  pub eof : Bool
+  pub failed : Bool
+  pub offset : ℕ
+
+abbrev pub stream_init : StreamState
+stream_init = record {
+  unread = [];
+  stage = 0;
+  stack = [];
+  seen = false;
+  eof = false;
+  failed = false;
+  offset = 0;
+}
+
+abbrev pub stream_feed : StreamState → List ℕ → StreamState
+stream_feed st chunk =
+  cond (st.eof || st.failed) st
+    (record {
+      unread = st.unread ++ chunk;
+      stage = st.stage;
+      stack = st.stack;
+      seen = st.seen;
+      eof = st.eof;
+      failed = st.failed;
+      offset = st.offset;
+    })
+
+abbrev pub stream_finish : StreamState → StreamState
+stream_finish st = record {
+  unread = st.unread;
+  stage = st.stage;
+  stack = st.stack;
+  seen = st.seen;
+  eof = true;
+  failed = st.failed;
+  offset = st.offset;
+}
+
+abbrev pub stream_fail_stack : StreamState → Stack → StreamState
+stream_fail_stack st next_stack = record {
+  unread = st.unread;
+  stage = st.stage;
+  stack = next_stack;
+  seen = st.seen;
+  eof = st.eof;
+  failed = true;
+  offset = st.offset;
+}
+
+abbrev pub stream_fail : StreamState → StreamState
+stream_fail st = stream_fail_stack st st.stack
+
+abbrev pub stream_after_bom : ℕ → StreamState → StreamState
+stream_after_bom cap st =
+  let has_bom = starts_with eqb st.unread utf8_bom in
+  record {
+    unread = cond has_bom (drop 3 st.unread) st.unread;
+    stage = 1;
+    stack = st.stack;
+    seen = st.seen;
+    eof = st.eof;
+    failed = st.failed;
+    offset = cond has_bom (min (st.offset + 3) cap) st.offset;
+  }
+
+abbrev pub stream_after_decl : ℕ → StreamState → StreamState
+stream_after_decl cap st =
+  elim (declaration st.unread) [
+    None ↦ record {
+      unread = st.unread;
+      stage = 2;
+      stack = st.stack;
+      seen = st.seen;
+      eof = st.eof;
+      failed = st.failed;
+      offset = st.offset;
+    }
+  | Some body ↦ record {
+      unread = body;
+      stage = 2;
+      stack = st.stack;
+      seen = st.seen;
+      eof = st.eof;
+      failed = st.failed;
+      offset = min (st.offset + (length st.unread - length body)) cap;
+    } ]
+
+abbrev pub stream_skip_space : ℕ → StreamState → StreamState
+stream_skip_space cap st =
+  let rest = skip_space st.unread in
+  record {
+    unread = rest;
+    stage = st.stage;
+    stack = st.stack;
+    seen = st.seen;
+    eof = st.eof;
+    failed = st.failed;
+    offset = min (st.offset + (length st.unread - length rest)) cap;
+  }
+
+abbrev pub stream_advance : ℕ → StreamState → List ℕ → Stack → Bool → StreamState
+stream_advance cap st tail next_stack next_seen = record {
+  unread = tail;
+  stage = st.stage;
+  stack = next_stack;
+  seen = next_seen;
+  eof = st.eof;
+  failed = st.failed;
+  offset = min (st.offset + (length st.unread - length tail)) cap;
+}
+
+pub data StreamPull : ℕ → StreamState → StreamState → PullResult → Type 0 where
+  pull_failed : (cap : ℕ) (st : StreamState) → st.failed ≡ true →
+    StreamPull cap st st (Error st.offset)
+  pull_need_bom : (cap : ℕ) (st : StreamState) →
+    st.failed ≡ false → st.stage ≡ 0 → st.eof ≡ false →
+    starts_with eqb st.unread utf8_bom ≡ false →
+    length st.unread < 3 → starts_with eqb utf8_bom st.unread ≡ true →
+    StreamPull cap st st NeedMore
+  pull_bom : (cap : ℕ) (st mid out : StreamState) (r : PullResult) →
+    st.failed ≡ false → st.stage ≡ 0 →
+    (st.eof ≡ true ⊎ starts_with eqb st.unread utf8_bom ≡ true ⊎
+      3 ≤ length st.unread ⊎ starts_with eqb utf8_bom st.unread ≡ false) →
+    mid ≡ stream_after_bom cap st →
+    StreamPull cap mid out r →
+    StreamPull cap st out r
+  pull_need_decl : (cap : ℕ) (st : StreamState) →
+    st.failed ≡ false → st.stage ≡ 1 → st.eof ≡ false →
+    ((starts_with eqb st.unread decl_open ≡ true × marker pi_end 0 st.unread ≡ None) ⊎
+     (starts_with eqb st.unread decl_open ≡ false × length st.unread < 5 ×
+      starts_with eqb decl_open st.unread ≡ true)) →
+    StreamPull cap st st NeedMore
+  pull_decl : (cap : ℕ) (st mid out : StreamState) (r : PullResult) →
+    st.failed ≡ false → st.stage ≡ 1 →
+    ((starts_with eqb st.unread decl_open ≡ true ×
+      (st.eof ≡ true ⊎ marker pi_end 0 st.unread ≢ None)) ⊎
+     (starts_with eqb st.unread decl_open ≡ false ×
+      (st.eof ≡ true ⊎ 5 ≤ length st.unread ⊎ starts_with eqb decl_open st.unread ≡ false))) →
+    mid ≡ stream_after_decl cap st →
+    StreamPull cap mid out r →
+    StreamPull cap st out r
+  pull_need_empty : (cap : ℕ) (st : StreamState) →
+    st.failed ≡ false → st.stage ≡ 2 → st.eof ≡ false → st.unread ≡ [] →
+    StreamPull cap st st NeedMore
+  pull_eof : (cap : ℕ) (st : StreamState) →
+    st.failed ≡ false → st.stage ≡ 2 → st.eof ≡ true → st.unread ≡ [] →
+    (st.seen && eqb (length st.stack) 0) ≡ true →
+    StreamPull cap st st Eof
+  pull_unfinished : (cap : ℕ) (st : StreamState) →
+    st.failed ≡ false → st.stage ≡ 2 → st.eof ≡ true → st.unread ≡ [] →
+    (st.seen && eqb (length st.stack) 0) ≡ false →
+    StreamPull cap st (stream_fail st) (Error st.offset)
+  pull_space : (cap : ℕ) (st mid out : StreamState) (r : PullResult) →
+    st.failed ≡ false → st.stage ≡ 2 → 0 < length st.unread →
+    st.stack ≡ [] → length (skip_space st.unread) < length st.unread →
+    mid ≡ stream_skip_space cap st →
+    StreamPull cap mid out r →
+    StreamPull cap st out r
+  pull_need_token : (cap : ℕ) (st : StreamState) →
+    st.failed ≡ false → st.stage ≡ 2 → st.eof ≡ false → 0 < length st.unread →
+    outside_space st.unread st.stack ≡ false →
+    token_ready (ltb 0 (length st.stack)) st.unread ≡ false →
+    StreamPull cap st st NeedMore
+  pull_event : (cap : ℕ) (st out : StreamState) (ev : XmlEvent) (tail : List ℕ)
+    (next_stack : Stack) (next_seen : Bool) →
+    st.failed ≡ false → st.stage ≡ 2 → 0 < length st.unread →
+    outside_space st.unread st.stack ≡ false →
+    (st.eof ≡ true ⊎ token_ready (ltb 0 (length st.stack)) st.unread ≡ true) →
+    length tail < length st.unread →
+    Step st.unread st.stack st.seen (Some (tail, next_stack, next_seen)) →
+    EventMatches st.unread ev →
+    ValidEvent ev →
+    out ≡ stream_advance cap st tail next_stack next_seen →
+    StreamPull cap st out (Event ev)
+  pull_error : (cap : ℕ) (st : StreamState) (next_stack : Stack) →
+    st.failed ≡ false → st.stage ≡ 2 → 0 < length st.unread →
+    outside_space st.unread st.stack ≡ false →
+    (st.eof ≡ true ⊎ token_ready (ltb 0 (length st.stack)) st.unread ≡ true) →
+    Step st.unread st.stack st.seen None →
+    StreamPull cap st (stream_fail_stack st next_stack) (Error st.offset)
+
+abbrev pub ReadEvents : List ℕ → Result (List XmlEvent) ℕ → Type 0
+ReadEvents input (Ok events) =
+  Document (document_body input) [] false true × ValidEvents events
+ReadEvents input (Err offset) = Fault input offset

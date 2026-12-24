@@ -1,7 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], length, take, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, eqb, false, true, List, [], cond, drop, length, take, usize_bits, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌^◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
 from Rattle.xml.crate.given use walk-given, select-given
@@ -9,6 +11,7 @@ from Rattle.xml.crate.given use append_attributes-given, close_until-given, seri
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
 from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, walk_ns-given, select_ns-given
 from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_forbidden-given, query_step-given, compile_query-given
+from Rattle.xml.crate.given use tag_ready-given, impl-StreamParser-next_event-given, parse_events-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 from std.List use reverse
 use Rattle.xml.specs as specs
@@ -274,4 +277,60 @@ compile_query = record {
   steps = λ now. (now.css ≡ true → now.absolute ≡ false) ×
     specs.ValidQuerySteps now.steps;
   steps-measure = λ now. length now.rest;
+}
+
+abbrev pub tag_ready {𝓁} : tag_ready-given {𝓁, _}
+tag_ready = record {
+  loop-b = λ now. specs.tag_ready_scan now.quote now.b-iterator ≡ specs.tag_ready now.input.now;
+}
+
+abbrev pub stream_model : List ℕ → ℕ → ℕ → specs.Stack → Bool → Bool → Bool → ℕ → specs.StreamState
+stream_model buf pos stage stack seen eof failed offset = record {
+  unread = drop pos buf;
+  stage = stage;
+  stack = stack;
+  seen = seen;
+  eof = eof;
+  failed = failed;
+  offset = offset;
+}
+
+abbrev pub impl-StreamParser-next_event {𝓁} : impl-StreamParser-next_event-given {𝓁, _}
+impl-StreamParser-next_event = record {
+  step = λ now.
+    let cur = stream_model now.fields_of-self.buf now.fields_of-self.pos
+                now.fields_of-self.stage now.fields_of-self.stack
+                now.fields_of-self.seen now.fields_of-self.eof
+                now.fields_of-self.failed now.fields_of-self.offset in
+    (now.fields_of-self.pos ≤ length now.fields_of-self.buf) ×
+    (now.fields_of-self.stage ≤ 2) ×
+    ((out : specs.StreamState) (r : PullResult) →
+      specs.StreamPull (2 ^ usize_bits - 1) cur out r →
+      specs.StreamPull (2 ^ usize_bits - 1) now.args.self.old out r);
+  step-measure = λ now. (2 - now.fields_of-self.stage) +
+    (length now.fields_of-self.buf - now.fields_of-self.pos);
+}
+
+abbrev pub PullStageInv : List ℕ → specs.StreamState → Type 0
+PullStageInv input st =
+  (st.stage ≡ 0 → st.unread ≡ input × st.stack ≡ [] × st.seen ≡ false) ×
+  (st.stage ≡ 1 →
+    st.unread ≡ cond (starts_with eqb input specs.utf8_bom) (drop 3 input) input ×
+    st.stack ≡ [] × st.seen ≡ false) ×
+  (st.stage ≡ 2 →
+    ((ok : Bool) → specs.Document st.unread st.stack st.seen ok →
+      specs.Document (specs.document_body input) [] false ok) ×
+    ((i : ℕ) → specs.Failure (length input) st.unread st.stack st.seen i →
+      specs.Failure (length input) (specs.document_body input) [] false i))
+
+abbrev pub parse_events {𝓁} : parse_events-given {𝓁, _}
+parse_events = record {
+  pull = λ now.
+    (now.parser.eof ≡ true) ×
+    (now.parser.failed ≡ false) ×
+    (now.parser.stage ≤ 2) ×
+    (now.parser.offset + length now.parser.unread ≡ length now.input.now) ×
+    specs.ValidEvents now.events ×
+    PullStageInv now.input.now now.parser;
+  pull-measure = λ now. length now.parser.unread;
 }

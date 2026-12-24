@@ -1,0 +1,1046 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Stream ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, ltb, min, not, refl, take,
+    true, usize_bits, ℕ, ⊤, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next, drop_next
+from native.List use length-append
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+from Rattle.xml.types use
+    TagKind, Start, End, Empty, ContentKind, Text, CData, Comment,
+    XmlEvent, StartElement, EndElement, EmptyElement, Characters, CDataSection, CommentEvent, PiEvent,
+    PullResult, Event, NeedMore, Eof, Error
+from Rattle.xml.crate.invariants use PullStageInv
+use Rattle.xml.specs as specs
+use Rattle.xml.crate.needs as needs
+
+-- Basic drop / take / suffix lemmas.
+drop_all : (xs : List ℕ) → drop (length xs) xs ≡ []
+drop_all [] = refl
+drop_all (_ ∷ xs) = drop_all xs
+
+drop_suc_add : (n m : ℕ) (xs : List ℕ) → drop n (drop m xs) ≡ drop (m + n) xs
+drop_suc_add n zero xs = grind
+drop_suc_add n (suc m) [] = grind
+drop_suc_add n (suc m) (x ∷ xs) =
+  let eq : suc m + n ≡ suc (m + n) = omega in
+  drop_suc_add n m xs ∙ ap (λ k. drop k (x ∷ xs)) (sym eq)
+
+len_drop : (k : ℕ) (xs : List ℕ) → length (drop k xs) ≡ length xs - k
+len_drop zero xs = grind
+len_drop (suc k) [] = grind
+len_drop (suc k) (_ ∷ xs) = omega only (len_drop k xs)
+
+drop_append_left : (p s : List ℕ) → drop (length p) (p ++ s) ≡ s
+drop_append_left [] s = refl
+drop_append_left (_ ∷ p) s = drop_append_left p s
+
+take_drop : (k : ℕ) (xs : List ℕ) → take k xs ++ drop k xs ≡ xs
+take_drop zero xs = refl
+take_drop (suc k) [] = refl
+take_drop (suc k) (x ∷ xs) = ap (x ∷◌) (take_drop k xs)
+
+abbrev Suffix : List ℕ → List ℕ → Type 0
+Suffix xs tail = (p : List ℕ) × (xs ≡ p ++ tail)
+
+suffix_drop : (xs tail : List ℕ) → Suffix xs tail → drop (length xs - length tail) xs ≡ tail
+suffix_drop xs tail (p, eq) =
+  let sz : length xs ≡ length p + length tail = ap length eq ∙ length-append p tail in
+  let sub : length xs - length tail ≡ length p = omega only (sz) in
+  ap (λ k. drop k xs) sub ∙ ap (drop (length p)) eq ∙ drop_append_left p tail
+
+suffix_len_le : (xs tail : List ℕ) → Suffix xs tail → length tail ≤ length xs
+suffix_len_le xs tail (p, eq) =
+  let sz : length xs ≡ length p + length tail = ap length eq ∙ length-append p tail in
+  omega only (sz)
+
+suffix_refl : (xs : List ℕ) → Suffix xs xs
+suffix_refl xs = ([], refl)
+
+suffix_trans : {xs ys zs : List ℕ} → Suffix xs ys → Suffix ys zs → Suffix xs zs
+suffix_trans (p, eq1) (q, eq2) = (p ++ q, eq1 ∙ ap (p ++◌) eq2 ∙ sym (append_assoc p q _))
+
+suffix_drop_k : (k : ℕ) (xs : List ℕ) → Suffix xs (drop k xs)
+suffix_drop_k k xs = (take k xs, sym (take_drop k xs))
+
+suffix_skip_space : (xs : List ℕ) → Suffix xs (specs.skip_space xs)
+suffix_skip_space [] = ([], refl)
+suffix_skip_space (b ∷ bs) =
+  let sp = eqb b 32 || eqb b 9 || eqb b 10 || eqb b 13 in
+  let cases : (sp ≡ true) ⊎ (sp ≡ false) = grind in
+  elim cases [
+    inl is_sp ↦
+      let (p, eq) = suffix_skip_space bs in
+      (b ∷ p, grind only (is_sp, eq))
+  | inr not_sp ↦ ([], grind only (not_sp)) ]
+
+suffix_name_scan : {xs name rest : List ℕ} → specs.NameScan xs name rest → Suffix xs rest
+suffix_name_scan {xs} {name} {rest} scan = (name, scan.3)
+
+suffix_empty_end : (name bs : List ℕ) (k : TagKind) (n tail : List ℕ) →
+  specs.empty_end name bs ≡ Some (k, n, tail) → Suffix bs tail
+suffix_empty_end _ [] _ _ _ eq = absurd (grind only (eq))
+suffix_empty_end name (d ∷ ds) k n tail eq =
+  let c : (eqb d 62 ≡ true) ⊎ (eqb d 62 ≡ false) = grind in
+  elim c [
+    inl dgt ↦ ([ d ], ap (d ∷◌) (grind only (dgt, eq)))
+  | inr ndgt ↦ absurd (grind only (ndgt, eq)) ]
+
+suffix_tag_end : (closing : Bool) (name rest : List ℕ) (k : TagKind) (n tail : List ℕ) →
+  specs.tag_end closing name rest ≡ Some (k, n, tail) → Suffix rest tail
+suffix_tag_end closing name [] k n tail eq = absurd (grind only (eq))
+suffix_tag_end closing name (b ∷ bs) k n tail eq =
+  let c1 : (eqb b 62 ≡ true) ⊎ (eqb b 62 ≡ false) = grind in
+  elim c1 [
+    inl gt ↦
+      let same : bs ≡ tail = grind only (gt, eq) in
+      ([ b ], ap (b ∷◌) same)
+  | inr ngt ↦
+      let c2 : (eqb b 47 ≡ true) ⊎ (eqb b 47 ≡ false) = grind in
+      elim c2 [
+        inl sl ↦
+          elim closing as (λ cl. specs.tag_end cl name (b ∷ bs) ≡ Some (k, n, tail) → Suffix (b ∷ bs) tail) [
+            true ↦ λ eq'. absurd (grind only (ngt, sl, eq'))
+          | false ↦ λ eq'.
+              let ee : specs.empty_end name bs ≡ Some (k, n, tail) = grind only (ngt, sl, eq') in
+              suffix_trans ([ b ], refl) (suffix_empty_end name bs k n tail ee) ] eq
+      | inr nsl ↦ absurd (grind only (ngt, nsl, eq)) ] ]
+
+suffix_tag_body : {closing : Bool} {xs : List ℕ} {k : TagKind} {n tail : List ℕ} →
+  specs.TagBody closing xs (Some (k, n, tail)) → Suffix xs tail
+suffix_tag_body {closing} {xs} {k} {n} {tail} (name, rest, scan, fin) =
+  let c : (eqb (length name) 0 ≡ true) ⊎ (eqb (length name) 0 ≡ false) = grind in
+  elim c [
+    inl empty ↦ absurd (grind only (empty, fin))
+  | inr non ↦
+      let te : specs.tag_end closing name (specs.skip_space rest) ≡ Some (k, n, tail) =
+            grind only (non, fin) in
+      suffix_trans (suffix_name_scan scan)
+        (suffix_trans (suffix_skip_space rest) (suffix_tag_end closing name (specs.skip_space rest) k n tail te)) ]
+
+suffix_quoted : (xs raw tail : List ℕ) → specs.quoted xs ≡ Some (raw, tail) → Suffix xs tail
+suffix_quoted [] raw tail eq = absurd (grind only (eq))
+suffix_quoted (q ∷ bs) raw tail eq =
+  let c : (eqb q 34 || eqb q 39 ≡ true) ⊎ (eqb q 34 || eqb q 39 ≡ false) = grind in
+  elim c [
+    inr noq ↦ absurd (grind only (noq, eq))
+  | inl isq ↦
+      elim (specs.delimiter q 0 bs) as (λ r. specs.delimiter q 0 bs ≡ r → Suffix (q ∷ bs) tail) [
+        None ↦ λ dr. absurd (grind only (isq, dr, eq))
+      | Some n ↦ λ dr.
+          let same : drop (n + 1) bs ≡ tail = grind only (isq, dr, eq) in
+          let s1 : Suffix (q ∷ bs) bs = ([ q ], refl) in
+          let s2 : Suffix bs (drop (n + 1) bs) = suffix_drop_k (n + 1) bs in
+          subst (Suffix (q ∷ bs)) same (suffix_trans s1 s2) ] refl ]
+
+suffix_assignment : (xs raw tail : List ℕ) → specs.assignment xs ≡ Some (raw, tail) → Suffix xs tail
+suffix_assignment [] raw tail eq = absurd (grind only (eq))
+suffix_assignment (b ∷ bs) raw tail eq =
+  let c : (eqb b 61 ≡ true) ⊎ (eqb b 61 ≡ false) = grind in
+  elim c [
+    inr noeq ↦ absurd (grind only (noeq, eq))
+  | inl iseq ↦
+      let qeq : specs.quoted (specs.skip_space bs) ≡ Some (raw, tail) = grind only (iseq, eq) in
+      suffix_trans ([ b ], refl)
+        (suffix_trans (suffix_skip_space bs) (suffix_quoted (specs.skip_space bs) raw tail qeq)) ]
+
+suffix_attribute : {xs k v tail : List ℕ} → specs.Attribute xs (Some (k, v, tail)) → Suffix xs tail
+suffix_attribute {xs} {k} {v} {tail} (name, rest, scan, val) =
+  let c : (eqb (length name) 0 ≡ true) ⊎ (eqb (length name) 0 ≡ false) = grind in
+  elim c [
+    inl empty ↦ absurd (grind only (empty, val))
+  | inr non ↦
+      elim (specs.assignment (specs.skip_space rest))
+        as (λ r. specs.assignment (specs.skip_space rest) ≡ r → Suffix xs tail) [
+        None ↦ λ ar. absurd (grind only (non, ar, val))
+      | Some pair ↦ λ ar.
+          let v2 : specs.Value name (Some pair) (Some (k, v, tail)) = rw (non, ar) at val in
+          elim v2 [
+            inr bad ↦ absurd (grind only (bad.1))
+          | inl good ↦
+              elim (specs.normalize true true [] [] false pair.0)
+                as (λ nr. specs.normalize true true [] [] false pair.0 ≡ nr → Suffix xs tail) [
+                None ↦ λ nreq. absurd (grind only (nreq, good.1))
+              | Some _ ↦ λ nreq.
+                  let same : pair.1 ≡ tail = grind only (nreq, good.1) in
+                  let s1 = suffix_trans (suffix_name_scan scan) (suffix_skip_space rest) in
+                  let s2 = suffix_assignment (specs.skip_space rest) pair.0 pair.1 ar in
+                  subst (Suffix xs) same (suffix_trans s1 s2) ] refl ] ] refl ]
+
+suffix_read_fields : {xs : List ℕ} {seen out : specs.Fields} {tail : List ℕ} →
+  specs.ReadFields xs seen (Some (out, tail)) → Suffix xs tail
+suffix_read_fields (specs.done xs seen _) = suffix_skip_space xs
+suffix_read_fields (specs.more xs seen k v rest _ _ attr _ rest_rf) =
+  suffix_trans (suffix_skip_space xs)
+    (suffix_trans (suffix_attribute attr) (suffix_read_fields rest_rf))
+
+suffix_open_body : {xs : List ℕ} {k : TagKind} {n : List ℕ} {f : specs.Fields} {tail : List ℕ} →
+  specs.OpenBody xs (Some (k, n, f, tail)) → Suffix xs tail
+suffix_open_body {xs} {k} {n} {f} {tail} (name, rest, scan, fin) =
+  let c : (eqb (length name) 0 ≡ true) ⊎ (eqb (length name) 0 ≡ false) = grind in
+  elim c [
+    inl empty ↦ absurd (grind only (empty, fin))
+  | inr non ↦
+      let (fields, rf, eq) = rw non at fin in
+      elim fields as (λ fr. specs.ReadFields rest [] fr →
+          Some (k, n, f, tail) ≡ specs.finish_start name fr → Suffix xs tail) [
+        None ↦ λ _ eq'. absurd (grind only (eq'))
+      | Some pair ↦ λ rf' eq'.
+          elim (specs.tag_end false name pair.1)
+            as (λ tr. specs.tag_end false name pair.1 ≡ tr → Suffix xs tail) [
+            None ↦ λ treq. absurd (grind only (treq, eq'))
+          | Some t ↦ λ treq.
+              let same : t.2 ≡ tail = grind only (treq, eq') in
+              let s1 = suffix_trans (suffix_name_scan scan) (suffix_read_fields rf') in
+              let s2 = suffix_tag_end false name pair.1 t.0 t.1 t.2 treq in
+              subst (Suffix xs) same (suffix_trans s1 s2) ] refl ] rf eq ]
+
+suffix_detailed_scan : (xs : List ℕ) {k : TagKind} {n : List ℕ} {f : specs.Fields} {tail : List ℕ} →
+  specs.DetailedScan xs (Some (k, n, f, tail)) → Suffix xs tail
+suffix_detailed_scan [] eq = absurd (grind only (eq))
+suffix_detailed_scan (_ ∷ []) eq = absurd (grind only (eq))
+suffix_detailed_scan (a ∷ b ∷ rest) {k} {n} {f} {tail} br =
+  let c1 : (eqb a 60 ≡ true) ⊎ (eqb a 60 ≡ false) = grind in
+  elim c1 [
+    inr na ↦ absurd (grind only (na, br))
+  | inl ya ↦
+      let c2 : (eqb b 47 ≡ true) ⊎ (eqb b 47 ≡ false) = grind in
+      elim c2 [
+        inl yb ↦
+          let (end_tag, tb, eq) = rw (ya, yb) at br in
+          elim end_tag as (λ tr. specs.TagBody true rest tr →
+              Some (k, n, f, tail) ≡ specs.with_fields [] tr → Suffix (a ∷ b ∷ rest) tail) [
+            None ↦ λ _ eq'. absurd (grind only (eq'))
+          | Some t ↦ λ tb' eq'.
+              let same : t.2 ≡ tail = grind only (eq') in
+              let s1 : Suffix (a ∷ b ∷ rest) rest = ([ a, b ], refl) in
+              let s2 : Suffix rest t.2 = suffix_tag_body {closing = true} tb' in
+              subst (Suffix (a ∷ b ∷ rest)) same (suffix_trans s1 s2) ] tb eq
+      | inr nb ↦
+          let ob : specs.OpenBody (b ∷ rest) (Some (k, n, f, tail)) = rw (ya, nb) at br in
+          suffix_trans ([ a ], refl) (suffix_open_body ob) ] ]
+
+suffix_text_run : (xs raw tail : List ℕ) → specs.text_run xs ≡ Some (raw, tail) → Suffix xs tail
+suffix_text_run xs raw tail eq =
+  let n : ℕ = elim (specs.delimiter 60 0 xs) [ None ↦ length xs | Some i ↦ i ] in
+  let c : (eqb n 0 ≡ true) ⊎ (eqb n 0 ≡ false) = grind in
+  elim c [
+    inl z ↦ absurd (grind only (z, eq))
+  | inr nz ↦
+      elim (specs.marker specs.cdata_end 0 (take n xs))
+        as (λ mr. specs.marker specs.cdata_end 0 (take n xs) ≡ mr → Suffix xs tail) [
+        Some _ ↦ λ mreq. absurd (grind only (nz, mreq, eq))
+      | None ↦ λ mreq.
+          let same : drop n xs ≡ tail = grind only (nz, mreq, eq) in
+          subst (Suffix xs) same (suffix_drop_k n xs) ] refl ]
+
+suffix_section : (comment : Bool) (xs raw tail : List ℕ) →
+  specs.section comment xs ≡ Some (raw, tail) → Suffix xs tail
+suffix_section comment xs raw tail eq =
+  let stop = cond comment [ 45, 45 ] specs.cdata_end in
+  elim (specs.marker stop 0 xs)
+    as (λ mr. specs.marker stop 0 xs ≡ mr → Suffix xs tail) [
+    None ↦ λ mreq. absurd (grind only (mreq, eq))
+  | Some n ↦ λ mreq.
+      let rest = drop (n + length stop) xs in
+      elim comment as (λ cm. specs.marker (cond cm [ 45, 45 ] specs.cdata_end) 0 xs ≡ Some n →
+          specs.section cm xs ≡ Some (raw, tail) → Suffix xs tail) [
+        true ↦ λ mreq' eq'.
+          let r1 = drop (n + 2) xs in
+          let c : (starts_with eqb r1 [ 62 ] ≡ true) ⊎ (starts_with eqb r1 [ 62 ] ≡ false) = grind in
+          elim c [
+            inr no_gt ↦ absurd (grind only (mreq', no_gt, eq'))
+          | inl is_gt ↦
+              let same : drop 1 r1 ≡ tail = grind only (mreq', is_gt, eq') in
+              subst (Suffix xs) same
+                (suffix_trans (suffix_drop_k (n + 2) xs) (suffix_drop_k 1 r1)) ]
+      | false ↦ λ mreq' eq'.
+          let same : drop (n + 3) xs ≡ tail = grind only (mreq', eq') in
+          subst (Suffix xs) same (suffix_drop_k (n + 3) xs) ] mreq eq ] refl
+
+suffix_content_parts : (xs raw tail : List ℕ) →
+  (specs.content_parts xs).1 ≡ Some (raw, tail) → Suffix xs tail
+suffix_content_parts xs raw tail eq =
+  let c1 : (starts_with eqb xs specs.comment_open ≡ true) ⊎
+           (starts_with eqb xs specs.comment_open ≡ false) = grind in
+  elim c1 [
+    inl cm ↦
+      let seq : specs.section true (drop 4 xs) ≡ Some (raw, tail) = grind only (cm, eq) in
+      suffix_trans (suffix_drop_k 4 xs) (suffix_section true (drop 4 xs) raw tail seq)
+  | inr ncm ↦
+      let c2 : (starts_with eqb xs specs.cdata_open ≡ true) ⊎
+               (starts_with eqb xs specs.cdata_open ≡ false) = grind in
+      elim c2 [
+        inl cd ↦
+          let seq : specs.section false (drop 9 xs) ≡ Some (raw, tail) = grind only (ncm, cd, eq) in
+          suffix_trans (suffix_drop_k 9 xs) (suffix_section false (drop 9 xs) raw tail seq)
+      | inr ncd ↦
+          let teq : specs.text_run xs ≡ Some (raw, tail) = grind only (ncm, ncd, eq) in
+          suffix_text_run xs raw tail teq ] ]
+
+suffix_content : {xs : List ℕ} {k : ContentKind} {payload tail : List ℕ} →
+  specs.Content xs (Some (k, payload, tail)) → Suffix xs tail
+suffix_content {xs} {k} {payload} {tail} cv =
+  let cp = specs.content_parts xs in
+  elim cp.1 as (λ rv. (specs.content_parts xs).1 ≡ rv →
+      specs.ContentValue (specs.content_parts xs).0 rv (Some (k, payload, tail)) → Suffix xs tail) [
+    None ↦ λ _ cv'. absurd (grind only (cv'))
+  | Some pair ↦ λ rveq cv'.
+      elim cv' [
+        inr bad ↦ absurd (grind only (bad.1))
+      | inl good ↦
+          elim (specs.normalize false (specs.expand_refs (specs.content_parts xs).0) [] [] false pair.0)
+            as (λ nr. specs.normalize false (specs.expand_refs (specs.content_parts xs).0) [] [] false pair.0 ≡ nr → Suffix xs tail) [
+            None ↦ λ nreq. absurd (grind only (nreq, good.1))
+          | Some _ ↦ λ nreq.
+              let same : pair.1 ≡ tail = grind only (nreq, good.1) in
+              subst (Suffix xs) same (suffix_content_parts xs pair.0 pair.1 rveq) ] refl ] ] refl cv
+
+suffix_instruction_data : (name rest raw tail : List ℕ) →
+  specs.instruction_data name rest ≡ Some (raw, tail) → Suffix rest tail
+suffix_instruction_data name rest raw tail eq =
+  let body = specs.skip_space rest in
+  let bad = eqb (length name) 0 || specs.reserved_target name ||
+            (eqb (length body) (length rest) && not (starts_with eqb body [ 63, 62 ])) in
+  let c : (bad ≡ true) ⊎ (bad ≡ false) = grind in
+  elim c [
+    inl is_bad ↦ absurd (grind only (is_bad, eq))
+  | inr ok_pi ↦
+      elim (specs.marker [ 63, 62 ] 0 body)
+        as (λ mr. specs.marker [ 63, 62 ] 0 body ≡ mr → Suffix rest tail) [
+        None ↦ λ mreq. absurd (grind only (ok_pi, mreq, eq))
+      | Some n ↦ λ mreq.
+          let same : drop (n + 2) body ≡ tail = grind only (ok_pi, mreq, eq) in
+          subst (Suffix rest) same
+            (suffix_trans (suffix_skip_space rest) (suffix_drop_k (n + 2) body)) ] refl ]
+
+suffix_instruction : {xs target payload tail : List ℕ} →
+  specs.Instruction xs (Some (target, payload, tail)) → Suffix xs tail
+suffix_instruction {xs} {target} {payload} {tail} inst =
+  let c : (specs.pi_prefix xs ≡ true) ⊎ (specs.pi_prefix xs ≡ false) = grind in
+  elim c [
+    inr no_pi ↦ absurd (grind only (no_pi, inst))
+  | inl is_pi ↦
+      let (name, rest, scan, iv) = rw is_pi at inst in
+      elim (specs.instruction_data name rest)
+        as (λ rv. specs.instruction_data name rest ≡ rv →
+            specs.InstructionValue name rv (Some (target, payload, tail)) → Suffix xs tail) [
+        None ↦ λ _ iv'. absurd (grind only (iv'))
+      | Some pair ↦ λ rveq iv'.
+          elim iv' [
+            inr bad ↦ absurd (grind only (bad.1))
+          | inl good ↦
+              elim (specs.normalize false false [] [] false pair.0)
+                as (λ nr. specs.normalize false false [] [] false pair.0 ≡ nr → Suffix xs tail) [
+                None ↦ λ nreq. absurd (grind only (nreq, good.1))
+              | Some _ ↦ λ nreq.
+                  let same : pair.1 ≡ tail = grind only (nreq, good.1) in
+                  let s1 = suffix_trans (suffix_drop_k 2 xs) (suffix_name_scan scan) in
+                  let s2 = suffix_instruction_data name rest pair.0 pair.1 rveq in
+                  subst (Suffix xs) same (suffix_trans s1 s2) ] refl ] ] refl iv ]
+
+suffix_decl_field : (key xs raw tail : List ℕ) →
+  specs.decl_field key xs ≡ Some (raw, tail) → Suffix xs tail
+suffix_decl_field key xs raw tail eq =
+  let rest = specs.skip_space xs in
+  let bad = eqb (length rest) (length xs) || not (starts_with eqb rest key) in
+  let c : (bad ≡ true) ⊎ (bad ≡ false) = grind in
+  elim c [
+    inl is_bad ↦ absurd (grind only (is_bad, eq))
+  | inr ok_df ↦
+      let aeq : specs.assignment (specs.skip_space (drop (length key) rest)) ≡ Some (raw, tail) =
+            grind only (ok_df, eq) in
+      suffix_trans (suffix_skip_space xs)
+        (suffix_trans (suffix_drop_k (length key) rest)
+          (suffix_trans (suffix_skip_space (drop (length key) rest))
+            (suffix_assignment (specs.skip_space (drop (length key) rest)) raw tail aeq))) ]
+
+suffix_decl_end : (xs body : List ℕ) → specs.decl_end xs ≡ Some body → Suffix xs body
+suffix_decl_end xs body eq =
+  let rest = specs.skip_space xs in
+  let c : (starts_with eqb rest [ 63, 62 ] ≡ true) ⊎ (starts_with eqb rest [ 63, 62 ] ≡ false) = grind in
+  elim c [
+    inr no_end ↦ absurd (grind only (no_end, eq))
+  | inl is_end ↦
+      let same : drop 2 rest ≡ body = grind only (is_end, eq) in
+      subst (Suffix xs) same (suffix_trans (suffix_skip_space xs) (suffix_drop_k 2 rest)) ]
+
+suffix_standalone : (xs body : List ℕ) → specs.standalone xs ≡ Some body → Suffix xs body
+suffix_standalone xs body eq =
+  let key = [ 115, 116, 97, 110, 100, 97, 108, 111, 110, 101 ] in
+  elim (specs.decl_field key xs)
+    as (λ r. specs.decl_field key xs ≡ r → Suffix xs body) [
+    None ↦ λ dfeq. suffix_decl_end xs body (grind only (dfeq, eq))
+  | Some pair ↦ λ dfeq.
+      let ok = list_eq eqb pair.0 [ 121, 101, 115 ] || list_eq eqb pair.0 [ 110, 111 ] in
+      let c : (ok ≡ true) ⊎ (ok ≡ false) = grind in
+      elim c [
+        inr no_sa ↦ absurd (grind only (dfeq, no_sa, eq))
+      | inl is_sa ↦
+          suffix_trans (suffix_decl_field key xs pair.0 pair.1 dfeq)
+            (suffix_decl_end pair.1 body (grind only (dfeq, is_sa, eq))) ] ] refl
+
+suffix_encoding : (xs body : List ℕ) → specs.encoding xs ≡ Some body → Suffix xs body
+suffix_encoding xs body eq =
+  let key = [ 101, 110, 99, 111, 100, 105, 110, 103 ] in
+  elim (specs.decl_field key xs)
+    as (λ r. specs.decl_field key xs ≡ r → Suffix xs body) [
+    None ↦ λ dfeq. suffix_standalone xs body (grind only (dfeq, eq))
+  | Some pair ↦ λ dfeq.
+      let c : (specs.utf8_label pair.0 ≡ true) ⊎ (specs.utf8_label pair.0 ≡ false) = grind in
+      elim c [
+        inr no_enc ↦ absurd (grind only (dfeq, no_enc, eq))
+      | inl is_enc ↦
+          suffix_trans (suffix_decl_field key xs pair.0 pair.1 dfeq)
+            (suffix_standalone pair.1 body (grind only (dfeq, is_enc, eq))) ] ] refl
+
+suffix_declaration : (xs body : List ℕ) → specs.declaration xs ≡ Some body → Suffix xs body
+suffix_declaration xs body eq =
+  let c : (starts_with eqb xs specs.decl_open ≡ true) ⊎ (starts_with eqb xs specs.decl_open ≡ false) = grind in
+  elim c [
+    inr no_dec ↦ absurd (grind only (no_dec, eq))
+  | inl is_dec ↦
+      let key = [ 118, 101, 114, 115, 105, 111, 110 ] in
+      elim (specs.decl_field key (drop 5 xs))
+        as (λ r. specs.decl_field key (drop 5 xs) ≡ r → Suffix xs body) [
+        None ↦ λ dfeq. absurd (grind only (is_dec, dfeq, eq))
+      | Some pair ↦ λ dfeq.
+          let c2 : (list_eq eqb pair.0 [ 49, 46, 48 ] ≡ true) ⊎ (list_eq eqb pair.0 [ 49, 46, 48 ] ≡ false) = grind in
+          elim c2 [
+            inr no2 ↦ absurd (grind only (is_dec, dfeq, no2, eq))
+          | inl is_v1 ↦
+              suffix_trans (suffix_drop_k 5 xs)
+                (suffix_trans
+                  (suffix_decl_field key (drop 5 xs) pair.0 pair.1 dfeq)
+                  (suffix_encoding pair.1 body (grind only (is_dec, dfeq, is_v1, eq)))) ] ] refl ]
+
+valid_events_snoc : (es : List XmlEvent) (e : XmlEvent) →
+  specs.ValidEvents es → specs.ValidEvent e → specs.ValidEvents (es ++ [ e ])
+valid_events_snoc [] e _ ve = (ve, tt)
+valid_events_snoc (x ∷ xs) e (vx, vxs) ve = (vx, valid_events_snoc xs e vxs ve)
+
+-- Proofs for `stream_step`.
+pub stream_step-returns-then-starts_with {𝓁} : needs.stream_step-returns-then-starts_with-goal {𝓁}
+stream_step-returns-then-starts_with known =
+  let inst = rw known.in_ok-target.is at known.split_instruction-target.ensures.value in
+  let prog = rw known.in_ok-target.is at known.split_instruction-target.ensures.progress in
+  let tail = known.in_ok-target.field-0.2.now in
+  let drp = suffix_drop known.args.input.now tail (suffix_instruction inst) in
+  let os : specs.outside_space known.args.input.now known.args.stack.old ≡ false = known.requires.1 in
+  let pi : specs.pi_prefix known.args.input.now ≡ true = grind in
+  let step : specs.Step known.args.input.now known.args.stack.old known.args.seen
+        (Some (tail, known.args.stack.new, known.args.seen)) =
+        rw (os, pi) (Some (known.in_ok-target.field-0.0.now, known.in_ok-target.field-0.1, tail), rw pi at inst, grind) in
+  let evm : specs.EventMatches known.args.input.now (PiEvent known.borrow-append_bytes.new known.in_ok-target.field-0.1) =
+        rw pi (known.in_ok-target.field-0.0.now, known.in_ok-target.field-0.1, tail, rw pi at inst, grind) in
+  (tail, grind, grind only (drp, known.len.ensures.value, known.len-then-starts_with.ensures.value),
+   grind only (prog, known.len.ensures.value, known.len-then-starts_with.ensures.value),
+   grind only (prog, known.len.ensures.value, known.len-then-starts_with.ensures.value),
+   step, evm, tt)
+
+pub stream_step-returns-then-not-starts_with {𝓁} : needs.stream_step-returns-then-not-starts_with-goal {𝓁}
+stream_step-returns-then-not-starts_with known =
+  let scan = rw known.in_ok-kind.is at known.split_tag_with_attributes-kind.ensures.value in
+  let prog = rw known.in_ok-kind.is at known.split_tag_with_attributes-kind.ensures.progress in
+  let dist = rw known.in_ok-kind.is at known.split_tag_with_attributes-kind.ensures.distinct in
+  let tail = known.in_ok-kind.field-0.3.now in
+  let drp = suffix_drop known.args.input.now tail (suffix_detailed_scan known.args.input.now scan) in
+  let os : specs.outside_space known.args.input.now known.args.stack.old ≡ false = known.requires.1 in
+  let pi : specs.pi_prefix known.args.input.now ≡ false = grind in
+  let tp : specs.tag_prefix known.args.input.now ≡ true = grind in
+  let upd : specs.update known.args.seen known.args.stack.old known.in_ok-kind.field-0.0
+        known.in_ok-kind.field-0.1.now ≡ Some known.args.stack.new =
+        sym (rw known.if-not-update.is at known.update.ensures.value) in
+  let step : specs.Step known.args.input.now known.args.stack.old known.args.seen
+        (Some (tail, known.args.stack.new, true)) =
+        rw (os, pi, tp) (Some (known.in_ok-kind.field-0.0, known.in_ok-kind.field-0.1.now,
+          known.in_ok-kind.field-0.2, tail), scan, grind only (upd)) in
+  let key_eq : known.borrow-append_bytes-then-not-starts_with.new ≡ known.in_ok-kind.field-0.1.now =
+        grind only (known.new-key-then-not-starts_with.ensures.value,
+          known.append_bytes-then-not-starts_with.ensures.value) in
+  let ev_and_valid : (known.match-kind.ev ≡ specs.tag_event known.in_ok-kind.field-0.0
+        known.in_ok-kind.field-0.1.now known.in_ok-kind.field-0.2) × specs.ValidEvent known.match-kind.ev =
+        elim known.match-kind.branch [
+          inl way ↦ (grind only (way.in-Start.is, way.ev-is, key_eq), rw way.ev-is dist)
+        | inr (inl way) ↦ (grind only (way.in-End.is, way.ev-is, key_eq), rw way.ev-is tt)
+        | inr (inr way) ↦ (grind only (way.in-Empty.is, way.ev-is, key_eq), rw way.ev-is dist) ] in
+  let evm : specs.EventMatches known.args.input.now known.match-kind.ev =
+        rw (pi, tp) (known.in_ok-kind.field-0.0, known.in_ok-kind.field-0.1.now,
+          known.in_ok-kind.field-0.2, tail, scan, ev_and_valid.0) in
+  (tail, grind, grind only (drp, known.len-then-not-starts_with.ensures.value,
+    known.len-then-not-starts_with-2.ensures.value),
+   grind only (prog, known.len-then-not-starts_with.ensures.value, known.len-then-not-starts_with-2.ensures.value),
+   grind only (prog, known.len-then-not-starts_with.ensures.value, known.len-then-not-starts_with-2.ensures.value),
+   step, evm, ev_and_valid.1)
+
+pub stream_step-returns-then-matches {𝓁} : needs.stream_step-returns-then-matches-goal {𝓁}
+stream_step-returns-then-matches known =
+  let cont = rw known.in_ok-kind-2.is at known.split_content-kind.ensures.value in
+  let prog = rw known.in_ok-kind-2.is at known.split_content-kind.ensures.progress in
+  let tail = known.in_ok-kind-2.field-0.2.now in
+  let drp = suffix_drop known.args.input.now tail (suffix_content cont) in
+  let os : specs.outside_space known.args.input.now known.args.stack.old ≡ false = known.requires.1 in
+  let pi : specs.pi_prefix known.args.input.now ≡ false = grind in
+  let tp : specs.tag_prefix known.args.input.now ≡ false =
+        elim known.not-then-starts_with.branch [ inl way ↦ grind | inr way ↦ grind ] in
+  let ok_content : (ltb 0 (length known.args.stack.old) ||
+        elim known.in_ok-kind-2.field-0.0 [ Text ↦ false | CData ↦ false | Comment ↦ true ]) ≡ true =
+        elim known.after-if-len-gt0-2.branch [
+          inl way ↦ grind
+        | inr way ↦
+            elim way.matches!match-kind.branch [
+              inl w ↦ grind
+            | inr w ↦ absurd (grind only (w.value-is, way.matches!if.is)) ] ] in
+  let step : specs.Step known.args.input.now known.args.stack.old known.args.seen
+        (Some (tail, known.args.stack.new, known.args.seen)) =
+        rw (os, pi, tp) (Some (known.in_ok-kind-2.field-0.0, known.in_ok-kind-2.field-0.1, tail),
+          cont, grind only (ok_content, known.end-stack)) in
+  let ev_and_valid : (known.match-kind-then-matches.ev ≡ specs.content_event known.in_ok-kind-2.field-0.0
+        known.in_ok-kind-2.field-0.1) × specs.ValidEvent known.match-kind-then-matches.ev =
+        elim known.match-kind-then-matches.branch [
+          inl way ↦ (grind only (way.in-Text.is, way.ev-is), rw way.ev-is tt)
+        | inr (inl way) ↦ (grind only (way.in-CData.is, way.ev-is), rw way.ev-is tt)
+        | inr (inr way) ↦ (grind only (way.in-Comment.is, way.ev-is), rw way.ev-is tt) ] in
+  let evm : specs.EventMatches known.args.input.now known.match-kind-then-matches.ev =
+        rw (pi, tp) (known.in_ok-kind-2.field-0.0, known.in_ok-kind-2.field-0.1, tail, cont, ev_and_valid.0) in
+  (tail, grind, grind only (drp, known.len-then-matches.ensures.value,
+    known.len-then-matches-2.ensures.value),
+   grind only (prog, known.len-then-matches.ensures.value, known.len-then-matches-2.ensures.value),
+   grind only (prog, known.len-then-matches.ensures.value, known.len-then-matches-2.ensures.value),
+   step, evm, ev_and_valid.1)
+
+-- Proofs for `StreamParser::consume`.
+pub impl-StreamParser-consume-returns {𝓁} : needs.impl-StreamParser-consume-returns-goal {𝓁}
+impl-StreamParser-consume-returns known =
+  let buf = known.fields_of-self.buf in
+  let pos = known.fields_of-self.pos in
+  let n = known.args.n in
+  let unread_eq : drop known.if-pos-len.self-pos known.if-pos-len.self-buf ≡ drop n (drop pos buf) =
+        elim known.if-pos-len.branch [
+          inl way ↦
+            let eq_len : pos + n ≡ length buf = grind only (way.if-pos-len.is, known.len.ensures.value) in
+            let dd : drop n (drop pos buf) ≡ [] = drop_suc_add n pos buf ∙ ap (λ k. drop k buf) eq_len ∙ drop_all buf in
+            grind only (way.self-pos-is, way.self-buf-is, way.clear.ensures.empties, dd)
+        | inr way ↦
+            grind only (way.self-pos-is, way.self-buf-is, drop_suc_add n pos buf) ] in
+  grind only (known.fields_of-self.is, known.end-self, unread_eq, known.saturating_add-offset.ensures.value)
+
+-- Proofs for `StreamParser::next_event`.
+pub impl-StreamParser-next_event-returns-then-failed {𝓁} : needs.impl-StreamParser-next_event-returns-then-failed-goal {𝓁}
+impl-StreamParser-next_event-returns-then-failed known =
+  let base = specs.pull_failed (2 ^ usize_bits - 1) _ known.if-failed.is in
+  rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-returns-then-starts_with {𝓁} : needs.impl-StreamParser-next_event-returns-then-starts_with-goal {𝓁}
+impl-StreamParser-next_event-returns-then-starts_with known =
+  let base = specs.pull_need_bom (2 ^ usize_bits - 1) _
+        known.if-failed.is known.if-stage-eq0.is known.if-not-eof.is
+        (grind only (known.if-starts_with.is, known.starts_with.ensures.value,
+          known.split_at-unread.ensures.rest, known.deref.ensures.value))
+        (grind only (known.if-len-lt3.is, known.len.ensures.value,
+          known.split_at-unread.ensures.rest, known.deref.ensures.value))
+        (grind only (known.if-starts_with-then-len-lt3.is, known.starts_with-then-len-lt3.ensures.value,
+          known.split_at-unread.ensures.rest, known.deref.ensures.value)) in
+  rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-step-preserved {𝓁} : needs.impl-StreamParser-next_event-step-preserved-goal {𝓁}
+impl-StreamParser-next_event-step-preserved known =
+  elim known.if-starts_with.branch [
+    inl way ↦
+      let sw : starts_with eqb (drop known.step.self-pos known.step.self-buf) specs.utf8_bom ≡ true =
+            grind only (way.if-starts_with.is, known.starts_with.ensures.value,
+              known.split_at-unread.ensures.rest, known.deref.ensures.value) in
+      (grind only (way.invariant_of-self-2, way.self-pos-is, way.self-buf-is),
+       omega,
+       λ out r rest. known.step.invariant.2 out r
+         (specs.pull_bom (2 ^ usize_bits - 1) _ _ out r
+           known.if-failed.is known.if-stage-eq0.is (inr (inl sw))
+           (grind only (sw, way.consume.ensures.value, known.step.self-is_built,
+             way.fields_of-self-2.is, way.self-buf-is, way.self-pos-is, way.self-stack-is,
+             way.self-seen-is, way.self-eof-is, way.self-failed-is, way.self-offset-is))
+           rest))
+  | inr way ↦
+      let sw : starts_with eqb (drop known.step.self-pos known.step.self-buf) specs.utf8_bom ≡ false =
+            grind only (way.if-starts_with.is, known.starts_with.ensures.value,
+              known.split_at-unread.ensures.rest, known.deref.ensures.value) in
+      let unread = drop known.step.self-pos known.step.self-buf in
+      let cond_ok : (known.step.self-eof ≡ true ⊎ starts_with eqb unread specs.utf8_bom ≡ true ⊎
+            3 ≤ length unread ⊎ starts_with eqb specs.utf8_bom unread ≡ false) =
+            elim way.not-then-not-eof.branch [
+              inl w ↦ inl w.if-not-eof.is
+            | inr (inl w) ↦ inr (inr (inl (grind only (w.if-len-lt3.is, w.len.ensures.value,
+                known.split_at-unread.ensures.rest, known.deref.ensures.value))))
+            | inr (inr w) ↦ inr (inr (inr (grind only (w.if-starts_with-then-len-lt3.is,
+                w.starts_with-then-len-lt3.ensures.value,
+                known.split_at-unread.ensures.rest, known.deref.ensures.value)))) ] in
+      (grind only (known.step.invariant.0, way.self-pos-is, way.self-buf-is),
+       omega,
+       λ out r rest. known.step.invariant.2 out r
+         (specs.pull_bom (2 ^ usize_bits - 1) _ _ out r
+           known.if-failed.is known.if-stage-eq0.is cond_ok
+           (grind only (sw, way.self-buf-is, way.self-pos-is, way.self-stack-is,
+             way.self-seen-is, way.self-eof-is, way.self-failed-is, way.self-offset-is))
+           rest)) ]
+
+pub impl-StreamParser-next_event-returns-then-is_none {𝓁} : needs.impl-StreamParser-next_event-returns-then-is_none-goal {𝓁}
+impl-StreamParser-next_event-returns-then-is_none known =
+  let sw : starts_with eqb (drop known.step.self-pos known.step.self-buf) specs.decl_open ≡ true =
+        grind only (known.if-starts_with-then-stage-eq1.is, known.starts_with-then-stage-eq1.ensures.value,
+          known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+  let mk : specs.marker specs.pi_end 0 (drop known.step.self-pos known.step.self-buf) ≡ None =
+        grind only (known.if-is_none.is, known.is_none.ensures.value, known.marker.ensures.value,
+          known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+  let base = specs.pull_need_decl (2 ^ usize_bits - 1) _
+        known.if-failed.is known.if-stage-eq1.is known.if-not-eof-then-starts_with.is (inl (sw, mk)) in
+  rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-returns-then-starts_with-2 {𝓁} : needs.impl-StreamParser-next_event-returns-then-starts_with-2-goal {𝓁}
+impl-StreamParser-next_event-returns-then-starts_with-2 known =
+  let sw : starts_with eqb (drop known.step.self-pos known.step.self-buf) specs.decl_open ≡ false =
+        grind only (known.if-starts_with-then-stage-eq1.is, known.starts_with-then-stage-eq1.ensures.value,
+          known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+  let lt5 : length (drop known.step.self-pos known.step.self-buf) < 5 =
+        grind only (known.if-len-lt5.is, known.len-then-not-eof.ensures.value,
+          known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+  let pre : starts_with eqb specs.decl_open (drop known.step.self-pos known.step.self-buf) ≡ true =
+        grind only (known.if-starts_with-then-len-lt5.is, known.starts_with-then-len-lt5.ensures.value,
+          known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+  let base = specs.pull_need_decl (2 ^ usize_bits - 1) _
+        known.if-failed.is known.if-stage-eq1.is known.if-not-eof-else-starts_with.is (inr (sw, lt5, pre)) in
+  rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-step-preserved-2 {𝓁} : needs.impl-StreamParser-next_event-step-preserved-2-goal {𝓁}
+impl-StreamParser-next_event-step-preserved-2 known =
+  let unread = drop known.step.self-pos known.step.self-buf in
+  elim known.if-starts_with-then-stage-eq1.branch [
+    inl way ↦
+      let sw : starts_with eqb unread specs.decl_open ≡ true =
+            grind only (way.if-starts_with-then-stage-eq1.is, known.starts_with-then-stage-eq1.ensures.value,
+              known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+      let cond_ok : (starts_with eqb unread specs.decl_open ≡ true ×
+            (known.step.self-eof ≡ true ⊎ specs.marker specs.pi_end 0 unread ≢ None)) ⊎
+            (starts_with eqb unread specs.decl_open ≡ false ×
+            (known.step.self-eof ≡ true ⊎ 5 ≤ length unread ⊎ starts_with eqb specs.decl_open unread ≡ false)) =
+            elim way.not-then-not-eof-then-starts_with.branch [
+              inl w ↦ inl (sw, inl w.if-not-eof-then-starts_with.is)
+            | inr w ↦ inl (sw, inr (λ none_eq. absurd (grind only (none_eq, w.if-is_none.is,
+                w.is_none.ensures.value, w.marker.ensures.value,
+                known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value)))) ] in
+      elim way.match-declaration.branch [
+        inl some_way ↦
+          let deq : specs.declaration unread ≡ Some some_way.in-Some.field-0.now =
+                grind only (some_way.in-Some.is, way.declaration.ensures.value,
+                  known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+          let prog : length some_way.in-Some.field-0.now < length unread =
+                grind only (some_way.in-Some.is, way.declaration.ensures.progress,
+                  known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+          let drp : drop (length unread - length some_way.in-Some.field-0.now) unread ≡ some_way.in-Some.field-0.now =
+                suffix_drop unread some_way.in-Some.field-0.now (suffix_declaration unread some_way.in-Some.field-0.now deq) in
+          elim way.if-decl_len-gt0.branch [
+            inr le0 ↦ absurd (grind only (le0.if-decl_len-gt0.is, some_way.decl_len-is, some_way.decl_len.is,
+              some_way.len-in-Some.ensures.value, some_way.len-in-Some-2.ensures.value,
+              known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value, prog))
+          | inl gt0 ↦
+              (grind only (gt0.invariant_of-self-2, gt0.self-pos-is, gt0.self-buf-is,
+                 way.self-pos-is, way.self-buf-is),
+               omega,
+               λ out r rest. known.step.invariant.2 out r
+                 (specs.pull_decl (2 ^ usize_bits - 1) _ _ out r
+                   known.if-failed.is known.if-stage-eq1.is cond_ok
+                   (grind only (deq, drp, gt0.consume-then-decl_len-gt0.ensures.value,
+                     some_way.decl_len-is, some_way.decl_len.is,
+                     some_way.len-in-Some.ensures.value, some_way.len-in-Some-2.ensures.value,
+                     known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value,
+                     known.step.self-is_built, gt0.fields_of-self-2.is,
+                     gt0.self-buf-is, gt0.self-pos-is, gt0.self-stack-is, gt0.self-seen-is,
+                     gt0.self-eof-is, gt0.self-failed-is, gt0.self-offset-is,
+                     way.self-buf-is, way.self-pos-is, way.self-stack-is, way.self-seen-is,
+                     way.self-eof-is, way.self-failed-is, way.self-offset-is))
+                   rest)) ]
+      | inr none_way ↦
+          let deq : specs.declaration unread ≡ None =
+                grind only (none_way.in-None.is, way.declaration.ensures.value,
+                  known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+          elim way.if-decl_len-gt0.branch [
+            inl gt0 ↦ absurd (grind only (gt0.if-decl_len-gt0.is, none_way.decl_len-is))
+          | inr le0 ↦
+              (grind only (known.step.invariant.0, le0.self-pos-is, le0.self-buf-is,
+                 way.self-pos-is, way.self-buf-is),
+               omega,
+               λ out r rest. known.step.invariant.2 out r
+                 (specs.pull_decl (2 ^ usize_bits - 1) _ _ out r
+                   known.if-failed.is known.if-stage-eq1.is cond_ok
+                   (grind only (deq, le0.self-buf-is, le0.self-pos-is, le0.self-stack-is,
+                     le0.self-seen-is, le0.self-eof-is, le0.self-failed-is, le0.self-offset-is,
+                     way.self-buf-is, way.self-pos-is, way.self-stack-is, way.self-seen-is,
+                     way.self-eof-is, way.self-failed-is, way.self-offset-is))
+                   rest)) ] ]
+  | inr way ↦
+      let sw : starts_with eqb unread specs.decl_open ≡ false =
+            grind only (way.if-starts_with-then-stage-eq1.is, known.starts_with-then-stage-eq1.ensures.value,
+              known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
+      let deq : specs.declaration unread ≡ None = grind only (sw) in
+      let cond_ok : (starts_with eqb unread specs.decl_open ≡ true ×
+            (known.step.self-eof ≡ true ⊎ specs.marker specs.pi_end 0 unread ≢ None)) ⊎
+            (starts_with eqb unread specs.decl_open ≡ false ×
+            (known.step.self-eof ≡ true ⊎ 5 ≤ length unread ⊎ starts_with eqb specs.decl_open unread ≡ false)) =
+            elim way.not-then-not-eof-else-starts_with.branch [
+              inl w ↦ inr (sw, inl w.if-not-eof-else-starts_with.is)
+            | inr (inl w) ↦ inr (sw, inr (inl (grind only (w.if-len-lt5.is, w.len-then-not-eof.ensures.value,
+                known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value))))
+            | inr (inr w) ↦ inr (sw, inr (inr (grind only (w.if-starts_with-then-len-lt5.is,
+                w.starts_with-then-len-lt5.ensures.value,
+                known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value)))) ] in
+      (grind only (known.step.invariant.0, way.self-pos-is, way.self-buf-is),
+       omega,
+       λ out r rest. known.step.invariant.2 out r
+         (specs.pull_decl (2 ^ usize_bits - 1) _ _ out r
+           known.if-failed.is known.if-stage-eq1.is cond_ok
+           (grind only (deq, way.self-buf-is, way.self-pos-is, way.self-stack-is,
+             way.self-seen-is, way.self-eof-is, way.self-failed-is, way.self-offset-is))
+           rest)) ]
+
+pub impl-StreamParser-next_event-returns-then-not-eof {𝓁} : needs.impl-StreamParser-next_event-returns-then-not-eof-goal {𝓁}
+impl-StreamParser-next_event-returns-then-not-eof known =
+  let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
+  let emp : drop known.step.self-pos known.step.self-buf ≡ [] =
+        let eq_len : known.step.self-pos ≡ length known.step.self-buf =
+              omega only (known.step.invariant.0, known.if-unread_len-eq0.is, known.unread_len.is, known.len-2.ensures.value) in
+        ap (λ k. drop k known.step.self-buf) eq_len ∙ drop_all known.step.self-buf in
+  let base = specs.pull_need_empty (2 ^ usize_bits - 1) _ known.if-failed.is st2 known.if-not-eof-then-unread_len-eq0.is emp in
+  rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-returns-then-len-eq0 {𝓁} : needs.impl-StreamParser-next_event-returns-then-len-eq0-goal {𝓁}
+impl-StreamParser-next_event-returns-then-len-eq0 known =
+  let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
+  let emp : drop known.step.self-pos known.step.self-buf ≡ [] =
+        let eq_len : known.step.self-pos ≡ length known.step.self-buf =
+              omega only (known.step.invariant.0, known.if-unread_len-eq0.is, known.unread_len.is, known.len-2.ensures.value) in
+        ap (λ k. drop k known.step.self-buf) eq_len ∙ drop_all known.step.self-buf in
+  let done_ok : (known.step.self-seen && eqb (length known.step.self-stack) 0) ≡ true =
+        grind only (known.if-seen.is, known.if-len-eq0.is, known.len-then-seen.ensures.value) in
+  let base = specs.pull_eof (2 ^ usize_bits - 1) _ known.if-failed.is st2 known.if-not-eof-then-unread_len-eq0.is emp done_ok in
+  rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-returns-then-unread_len-eq0 {𝓁} : needs.impl-StreamParser-next_event-returns-then-unread_len-eq0-goal {𝓁}
+impl-StreamParser-next_event-returns-then-unread_len-eq0 known =
+  let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
+  let emp : drop known.step.self-pos known.step.self-buf ≡ [] =
+        let eq_len : known.step.self-pos ≡ length known.step.self-buf =
+              omega only (known.step.invariant.0, known.if-unread_len-eq0.is, known.unread_len.is, known.len-2.ensures.value) in
+        ap (λ k. drop k known.step.self-buf) eq_len ∙ drop_all known.step.self-buf in
+  let bad : (known.step.self-seen && eqb (length known.step.self-stack) 0) ≡ false =
+        elim known.not-then-seen.branch [
+          inl w ↦ grind only (w.if-seen.is)
+        | inr w ↦ grind only (w.if-seen.is, w.if-len-eq0.is, w.len-then-seen.ensures.value) ] in
+  let base = specs.pull_unfinished (2 ^ usize_bits - 1) _ known.if-failed.is st2 known.if-not-eof-then-unread_len-eq0.is emp bad in
+  rw known.end-self (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-step-preserved-3 {𝓁} : needs.impl-StreamParser-next_event-step-preserved-3-goal {𝓁}
+impl-StreamParser-next_event-step-preserved-3 known =
+  let unread = drop known.step.self-pos known.step.self-buf in
+  let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
+  let ld = len_drop known.step.self-pos known.step.self-buf in
+  let pos_len : 0 < length unread = omega only (ld, known.if-unread_len-eq0.is, known.unread_len.is, known.len-2.ensures.value, known.step.invariant.0) in
+  let emp_stack : known.step.self-stack ≡ [] = grind only (known.if-len-eq0-2.is, known.len-3.ensures.value) in
+  let sp_lt : length (specs.skip_space unread) < length unread =
+        grind only (known.if-ws-gt0.is, known.ws.is, known.len-then-len-eq0.ensures.value,
+          known.len-then-len-eq0-2.ensures.value, known.skip_space.ensures.value,
+          known.split_at-unread-then-len-eq0.ensures.rest, known.deref-then-len-eq0.ensures.value) in
+  let drp : drop (length unread - length (specs.skip_space unread)) unread ≡ specs.skip_space unread =
+        suffix_drop unread (specs.skip_space unread) (suffix_skip_space unread) in
+  (known.invariant_of-self-2.pos_bound,
+   known.invariant_of-self-2.stage_bound,
+   λ out r rest. known.step.invariant.2 out r
+     (specs.pull_space (2 ^ usize_bits - 1) _ _ out r
+       known.if-failed.is st2 pos_len emp_stack sp_lt
+       (grind only (drp, known.consume-then-ws-gt0.ensures.value, known.ws.is,
+         known.len-then-len-eq0.ensures.value, known.len-then-len-eq0-2.ensures.value,
+         known.skip_space.ensures.value, known.split_at-unread-then-len-eq0.ensures.rest,
+         known.deref-then-len-eq0.ensures.value, known.step.self-is_built, known.fields_of-self-2.is))
+       rest))
+
+pub impl-StreamParser-next_event-returns-then-not-ready {𝓁} : needs.impl-StreamParser-next_event-returns-then-not-ready-goal {𝓁}
+impl-StreamParser-next_event-returns-then-not-ready known =
+  let unread = drop known.step.self-pos known.step.self-buf in
+  let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
+  let ld = len_drop known.step.self-pos known.step.self-buf in
+  let pos_len : 0 < length unread = omega only (ld, known.if-unread_len-eq0.is, known.unread_len.is, known.len-2.ensures.value, known.step.invariant.0) in
+  let os : specs.outside_space unread known.step.self-stack ≡ false =
+        elim known.if-len-eq0-2.branch [
+          inl w ↦ grind only (w.if-ws-gt0.is, w.ws.is, w.len-then-len-eq0.ensures.value,
+            w.len-then-len-eq0-2.ensures.value, w.skip_space.ensures.value, w.skip_space.ensures.bound,
+            w.split_at-unread-then-len-eq0.ensures.rest, w.deref-then-len-eq0.ensures.value)
+        | inr w ↦ grind only (w.if-len-eq0-2.is, known.len-3.ensures.value) ] in
+  let nr : specs.token_ready (ltb 0 (length known.step.self-stack)) unread ≡ false =
+        grind only (known.if-not-ready.is, known.token_ready-ready.ensures.value,
+          known.len-then-not-eof-2.ensures.value, known.split_at.ensures.rest, known.deref-then-not-eof.ensures.value) in
+  let base = specs.pull_need_token (2 ^ usize_bits - 1) _ known.if-failed.is st2 known.if-not-eof-2.is pos_len os nr in
+  rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-returns-else-step_out {𝓁} : needs.impl-StreamParser-next_event-returns-else-step_out-goal {𝓁}
+impl-StreamParser-next_event-returns-else-step_out known =
+  let unread = drop known.step.self-pos known.step.self-buf in
+  let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
+  let ld = len_drop known.step.self-pos known.step.self-buf in
+  let pos_len : 0 < length unread = omega only (ld, known.if-unread_len-eq0.is, known.unread_len.is, known.len-2.ensures.value, known.step.invariant.0) in
+  let os : specs.outside_space unread known.step.self-stack ≡ false =
+        elim known.if-len-eq0-2.branch [
+          inl w ↦ grind only (w.if-ws-gt0.is, w.ws.is, w.len-then-len-eq0.ensures.value,
+            w.len-then-len-eq0-2.ensures.value, w.skip_space.ensures.value, w.skip_space.ensures.bound,
+            w.split_at-unread-then-len-eq0.ensures.rest, w.deref-then-len-eq0.ensures.value)
+        | inr w ↦ grind only (w.if-len-eq0-2.is, known.len-3.ensures.value) ] in
+  let ready_ok : known.step.self-eof ≡ true ⊎ specs.token_ready (ltb 0 (length known.step.self-stack)) unread ≡ true =
+        elim known.if-not-eof-2.branch [
+          inr w ↦ inl w.if-not-eof-2.is
+        | inl w ↦ inr (grind only (w.if-not-ready.is, w.token_ready-ready.ensures.value,
+            w.len-then-not-eof-2.ensures.value, w.split_at.ensures.rest, w.deref-then-not-eof.ensures.value)) ] in
+  let st_none : specs.Step unread known.step.self-stack known.step.self-seen None =
+        let s = rw known.in-None-step_out.is at known.stream_step-step_out.ensures.value in
+        grind only (s, known.split_at-2.ensures.rest, known.deref-2.ensures.value) in
+  let base = specs.pull_error (2 ^ usize_bits - 1) _ known.borrow-stream_step.new
+        known.if-failed.is st2 pos_len os ready_ok st_none in
+  rw known.end-self (known.step.invariant.2 _ _ base)
+
+pub impl-StreamParser-next_event-returns {𝓁} : needs.impl-StreamParser-next_event-returns-goal {𝓁}
+impl-StreamParser-next_event-returns known =
+  let unread = drop known.step.self-pos known.step.self-buf in
+  let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
+  let ld = len_drop known.step.self-pos known.step.self-buf in
+  let pos_len : 0 < length unread = omega only (ld, known.if-unread_len-eq0.is, known.unread_len.is, known.len-2.ensures.value, known.step.invariant.0) in
+  let os : specs.outside_space unread known.step.self-stack ≡ false =
+        elim known.if-len-eq0-2.branch [
+          inl w ↦ grind only (w.if-ws-gt0.is, w.ws.is, w.len-then-len-eq0.ensures.value,
+            w.len-then-len-eq0-2.ensures.value, w.skip_space.ensures.value, w.skip_space.ensures.bound,
+            w.split_at-unread-then-len-eq0.ensures.rest, w.deref-then-len-eq0.ensures.value)
+        | inr w ↦ grind only (w.if-len-eq0-2.is, known.len-3.ensures.value) ] in
+  let ready_ok : known.step.self-eof ≡ true ⊎ specs.token_ready (ltb 0 (length known.step.self-stack)) unread ≡ true =
+        elim known.if-not-eof-2.branch [
+          inr w ↦ inl w.if-not-eof-2.is
+        | inl w ↦ inr (grind only (w.if-not-ready.is, w.token_ready-ready.ensures.value,
+            w.len-then-not-eof-2.ensures.value, w.split_at.ensures.rest, w.deref-then-not-eof.ensures.value)) ] in
+  let sr = rw known.in-Some-step_out.is at known.stream_step-step_out.ensures.value in
+  let sr' : specs.StreamStepResult unread known.step.self-stack known.step.self-seen
+        (Some (known.in-Some-step_out.field-0.0, known.in-Some-step_out.field-0.1,
+               known.borrow-stream_step.new, known.in-Some-step_out.field-0.2)) =
+        rw (known.split_at-2.ensures.rest, known.deref-2.ensures.value) at sr in
+  let (tail, ceq, drp, cpos, cle, step, evm, vev) = sr' in
+  let lt_tail : length tail < length unread = omega only (ceq, cpos, cle) in
+  let base = specs.pull_event (2 ^ usize_bits - 1) _ _ known.in-Some-step_out.field-0.0 tail
+        known.borrow-stream_step.new known.in-Some-step_out.field-0.2
+        known.if-failed.is st2 pos_len os ready_ok lt_tail step evm vev
+        (grind only (ceq, drp, known.consume-2.ensures.value, known.fields_of-self-2.is, known.end-self)) in
+  rw known.end-self (known.step.invariant.2 _ _ base)
+
+-- Structural induction over `StreamPull` when `eof == true` and `failed == false`,
+-- connecting `StreamParser::next_event` directly to `Document` and `Failure`.
+abbrev PullOutcome : List ℕ → specs.StreamState → specs.StreamState → PullResult → Type 0
+PullOutcome input st out (Event ev) =
+  (out.eof ≡ true) ×
+  (out.failed ≡ false) ×
+  (out.stage ≤ 2) ×
+  (out.offset + length out.unread ≡ length input) ×
+  (length out.unread < length st.unread) ×
+  specs.ValidEvent ev ×
+  PullStageInv input out
+PullOutcome input _ _ Eof =
+  specs.Document (specs.document_body input) [] false true
+PullOutcome input _ _ (Error off) =
+  specs.Fault input off
+PullOutcome _ _ _ NeedMore = ⊥
+
+weaken_outcome : (input : List ℕ) (st mid out : specs.StreamState) (r : PullResult) →
+  length mid.unread ≤ length st.unread →
+  PullOutcome input mid out r → PullOutcome input st out r
+weaken_outcome _ _ _ _ (Event _) le res = (res.0, res.1, res.2, res.3, omega only (res.4, le), res.5, res.6)
+weaken_outcome _ _ _ _ Eof _ res = res
+weaken_outcome _ _ _ _ (Error _) _ res = res
+weaken_outcome _ _ _ _ NeedMore _ res = res
+
+pull_eof_step : (cap : ℕ) (input : List ℕ) (st out : specs.StreamState) (r : PullResult) →
+  length input ≤ cap →
+  st.eof ≡ true → st.failed ≡ false → st.stage ≤ 2 →
+  st.offset + length st.unread ≡ length input →
+  PullStageInv input st →
+  specs.StreamPull cap st out r →
+  PullOutcome input st out r
+pull_eof_step _ _ _ _ _ _ _ nf _ _ _ (specs.pull_failed _ _ isf) = absurd (grind only (nf, isf))
+pull_eof_step _ _ _ _ _ _ ise _ _ _ _ (specs.pull_need_bom _ _ _ _ neof _ _ _) = absurd (grind only (ise, neof))
+pull_eof_step _ _ _ _ _ _ ise _ _ _ _ (specs.pull_need_decl _ _ _ _ neof _) = absurd (grind only (ise, neof))
+pull_eof_step _ _ _ _ _ _ ise _ _ _ _ (specs.pull_need_empty _ _ _ _ neof _) = absurd (grind only (ise, neof))
+pull_eof_step _ _ _ _ _ _ ise _ _ _ _ (specs.pull_need_token _ _ _ _ neof _ _ _) = absurd (grind only (ise, neof))
+pull_eof_step cap input st out r fits ise nf _ off_eq inv (specs.pull_bom _ _ mid _ _ _ st0 _ meq rest) =
+  let (ueq, skeq, sneq) = inv.0 st0 in
+  let has_bom = starts_with eqb st.unread specs.utf8_bom in
+  let mid_off : mid.offset + length mid.unread ≡ length input =
+        let c : (has_bom ≡ true) ⊎ (has_bom ≡ false) = grind in
+        elim c [
+          inl has_b ↦
+            let ge3 : 3 ≤ length st.unread = grind only (has_b) in
+            let len_d : length (drop 3 st.unread) ≡ length st.unread - 3 = len_drop 3 st.unread in
+            let min_eq : min (st.offset + 3) cap ≡ st.offset + 3 = omega only (off_eq, fits, ge3) in
+            grind only (meq, has_b, len_d, min_eq, off_eq, ge3)
+        | inr no_b ↦ grind only (meq, no_b, off_eq) ] in
+  let mid_inv : PullStageInv input mid =
+        (λ s0. absurd (grind only (meq, s0)),
+         λ _. (grind only (meq, ueq), grind only (meq, skeq), grind only (meq, sneq)),
+         λ s2. absurd (grind only (meq, s2))) in
+  let res = pull_eof_step cap input mid out r fits (grind only (meq, ise)) (grind only (meq, nf))
+              (grind only (meq)) mid_off mid_inv rest in
+  let len_le : length mid.unread ≤ length st.unread =
+        let c : (has_bom ≡ true) ⊎ (has_bom ≡ false) = grind in
+        elim c [
+          inl has_b ↦
+            let ld = len_drop 3 st.unread in
+            grind only (meq, has_b, ld)
+        | inr no_b ↦ grind only (meq, no_b) ] in
+  weaken_outcome input st mid out r len_le res
+pull_eof_step cap input st out r fits ise nf _ off_eq inv (specs.pull_decl _ _ mid _ _ _ st1 _ meq rest) =
+  let (ueq, skeq, sneq) = inv.1 st1 in
+  elim (specs.declaration st.unread)
+    as (λ dr. specs.declaration st.unread ≡ dr → PullOutcome input st out r) [
+    None ↦ λ dreq.
+      let mid_off : mid.offset + length mid.unread ≡ length input = grind only (meq, dreq, off_eq) in
+      let body_eq : mid.unread ≡ specs.document_body input = grind only (meq, dreq, ueq) in
+      let mid_sk : mid.stack ≡ [] = grind only (meq, dreq, skeq) in
+      let mid_sn : mid.seen ≡ false = grind only (meq, dreq, sneq) in
+      let mid_inv : PullStageInv input mid =
+            (λ s0. absurd (grind only (meq, dreq, s0)),
+             λ s1. absurd (grind only (meq, dreq, s1)),
+             λ _. (λ ok d. rw (body_eq, mid_sk, mid_sn) at d,
+                   λ i f. rw (body_eq, mid_sk, mid_sn) at f)) in
+      let res = pull_eof_step cap input mid out r fits (grind only (meq, dreq, ise))
+                  (grind only (meq, dreq, nf)) (grind only (meq, dreq)) mid_off mid_inv rest in
+      let len_le : length mid.unread ≤ length st.unread = grind only (meq, dreq) in
+      weaken_outcome input st mid out r len_le res
+  | Some body ↦ λ dreq.
+      let blen : length body ≤ length st.unread = suffix_len_le st.unread body (suffix_declaration st.unread body dreq) in
+      let min_eq : min (st.offset + (length st.unread - length body)) cap ≡ st.offset + (length st.unread - length body) =
+            omega only (off_eq, fits, blen) in
+      let mid_off : mid.offset + length mid.unread ≡ length input =
+            grind only (meq, dreq, min_eq, off_eq, blen) in
+      let body_eq : mid.unread ≡ specs.document_body input = grind only (meq, dreq, ueq) in
+      let mid_sk : mid.stack ≡ [] = grind only (meq, dreq, skeq) in
+      let mid_sn : mid.seen ≡ false = grind only (meq, dreq, sneq) in
+      let mid_inv : PullStageInv input mid =
+            (λ s0. absurd (grind only (meq, dreq, s0)),
+             λ s1. absurd (grind only (meq, dreq, s1)),
+             λ _. (λ ok d. rw (body_eq, mid_sk, mid_sn) at d,
+                   λ i f. rw (body_eq, mid_sk, mid_sn) at f)) in
+      let res = pull_eof_step cap input mid out r fits (grind only (meq, dreq, ise))
+                  (grind only (meq, dreq, nf)) (grind only (meq, dreq)) mid_off mid_inv rest in
+      let len_le : length mid.unread ≤ length st.unread = grind only (meq, dreq, blen) in
+      weaken_outcome input st mid out r len_le res ] refl
+pull_eof_step cap input st out r fits ise nf _ off_eq inv
+    (specs.pull_space _ _ mid _ _ _ st2 _ sk0 sp_lt meq rest) =
+  let (doc_k, fail_k) = inv.2 st2 in
+  let min_eq : min (st.offset + (length st.unread - length (specs.skip_space st.unread))) cap ≡
+        st.offset + (length st.unread - length (specs.skip_space st.unread)) =
+        omega only (off_eq, fits, sp_lt) in
+  let mid_off : mid.offset + length mid.unread ≡ length input =
+        grind only (meq, min_eq, off_eq, sp_lt) in
+  let os : specs.outside_space st.unread st.stack ≡ true = grind only (sk0, sp_lt) in
+  let step : specs.Step st.unread st.stack st.seen (Some (mid.unread, mid.stack, mid.seen)) =
+        rw os (grind only (meq)) in
+  let lt_mid : length mid.unread < length st.unread = grind only (meq, sp_lt) in
+  let mid_inv : PullStageInv input mid =
+        (λ s0. absurd (grind only (meq, st2, s0)),
+         λ s1. absurd (grind only (meq, st2, s1)),
+         λ _. (λ ok d. doc_k ok (specs.advance st.unread st.stack st.seen mid.unread mid.stack mid.seen ok lt_mid step d),
+               λ i f. fail_k i (specs.past (length input) st.unread st.stack st.seen mid.unread mid.stack mid.seen i lt_mid step f))) in
+  let res = pull_eof_step cap input mid out r fits (grind only (meq, ise)) (grind only (meq, nf))
+              (grind only (meq, st2)) mid_off mid_inv rest in
+  weaken_outcome input st mid out r (omega only (lt_mid)) res
+pull_eof_step _ input st _ _ _ _ _ _ _ inv (specs.pull_eof _ _ _ st2 _ emp ok) =
+  let (doc_k, _) = inv.2 st2 in
+  doc_k true (rw ok at (specs.eof st.unread st.stack st.seen (grind only (emp))))
+pull_eof_step _ input st _ _ _ _ _ _ off_eq inv (specs.pull_unfinished _ _ _ st2 _ emp bad) =
+  let (doc_k, fail_k) = inv.2 st2 in
+  let off_is_len : st.offset ≡ length input = grind only (off_eq, emp) in
+  (doc_k false (rw bad at (specs.eof st.unread st.stack st.seen (grind only (emp)))),
+   omega only (off_is_len),
+   subst (specs.Failure (length input) (specs.document_body input) [] false) (sym off_is_len)
+     (fail_k (length input) (specs.unfinished (length input) st.unread st.stack st.seen (grind only (emp)) bad)))
+pull_eof_step cap input st out _ fits ise nf _ off_eq inv
+    (specs.pull_event _ _ _ ev tail next_stack next_seen _ st2 _ _ _ lt_tail step _ vev oeq) =
+  let (doc_k, fail_k) = inv.2 st2 in
+  let min_eq : min (st.offset + (length st.unread - length tail)) cap ≡
+        st.offset + (length st.unread - length tail) = omega only (off_eq, fits, lt_tail) in
+  let out_off : out.offset + length out.unread ≡ length input =
+        grind only (oeq, min_eq, off_eq, lt_tail) in
+  let out_u : out.unread ≡ tail = grind only (oeq) in
+  let out_sk : out.stack ≡ next_stack = grind only (oeq) in
+  let out_sn : out.seen ≡ next_seen = grind only (oeq) in
+  let out_inv : PullStageInv input out =
+        (λ s0. absurd (grind only (oeq, st2, s0)),
+         λ s1. absurd (grind only (oeq, st2, s1)),
+         λ _. (λ ok d. doc_k ok (specs.advance st.unread st.stack st.seen tail next_stack next_seen ok lt_tail step
+                 (rw (out_u, out_sk, out_sn) at d)),
+               λ i f. fail_k i (specs.past (length input) st.unread st.stack st.seen tail next_stack next_seen i lt_tail step
+                 (rw (out_u, out_sk, out_sn) at f)))) in
+  (grind only (oeq, ise), grind only (oeq, nf), grind only (oeq, st2), out_off,
+   grind only (oeq, lt_tail), vev, out_inv)
+pull_eof_step _ input st _ _ _ _ _ _ off_eq inv (specs.pull_error _ _ _ _ st2 pos_len _ _ st_none) =
+  let (doc_k, fail_k) = inv.2 st2 in
+  let off_is : st.offset ≡ length input - length st.unread = omega only (off_eq) in
+  (doc_k false (specs.rejected st.unread st.stack st.seen pos_len st_none),
+   omega only (off_eq),
+   rw (sym off_is) at (fail_k (length input - length st.unread)
+     (specs.bad_step (length input) st.unread st.stack st.seen pos_len st_none)))
+
+-- Proofs for `parse_events`.
+pub parse_events-returns-in-Eof {𝓁} : needs.parse_events-returns-in-Eof-goal {𝓁}
+parse_events-returns-in-Eof known =
+  let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
+        omega only (known.ranges.input-length, known.target-width) in
+  let sp = rw known.in-Eof.is at known.next_event.ensures.value in
+  let inv = known.pull.invariant in
+  (pull_eof_step (2 ^ usize_bits - 1) known.args.input.now known.pull.parser
+     known.borrow-next_event.new Eof fits inv.0 inv.1 inv.2 inv.3 inv.5 sp,
+   inv.4)
+
+pub parse_events-returns-in-Error {𝓁} : needs.parse_events-returns-in-Error-goal {𝓁}
+parse_events-returns-in-Error known =
+  let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
+        omega only (known.ranges.input-length, known.target-width) in
+  let sp = rw known.in-Error.is at known.next_event.ensures.value in
+  let inv = known.pull.invariant in
+  pull_eof_step (2 ^ usize_bits - 1) known.args.input.now known.pull.parser
+    known.borrow-next_event.new (Error known.in-Error.field-0) fits inv.0 inv.1 inv.2 inv.3 inv.5 sp
+
+pub parse_events-returns-in-NeedMore {𝓁} : needs.parse_events-returns-in-NeedMore-goal {𝓁}
+parse_events-returns-in-NeedMore known =
+  let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
+        omega only (known.ranges.input-length, known.target-width) in
+  let sp = rw known.in-NeedMore.is at known.next_event.ensures.value in
+  let inv = known.pull.invariant in
+  absurd (pull_eof_step (2 ^ usize_bits - 1) known.args.input.now known.pull.parser
+    known.borrow-next_event.new NeedMore fits inv.0 inv.1 inv.2 inv.3 inv.5 sp)
+
+pub parse_events-pull-preserved {𝓁} : needs.parse_events-pull-preserved-goal {𝓁}
+parse_events-pull-preserved known =
+  let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
+        omega only (known.ranges.input-length, known.target-width) in
+  let sp = rw known.in-Event.is at known.next_event.ensures.value in
+  let inv = known.pull.invariant in
+  let res = pull_eof_step (2 ^ usize_bits - 1) known.args.input.now known.pull.parser
+        known.borrow-next_event.new (Event known.in-Event.field-0) fits inv.0 inv.1 inv.2 inv.3 inv.5 sp in
+  (res.0, res.1, res.2, res.3,
+   subst specs.ValidEvents (sym known.push.ensures.value)
+     (valid_events_snoc known.pull.events known.in-Event.field-0 inv.4 res.5),
+   res.6)
+
+pub parse_events-pull-smaller {𝓁} : needs.parse_events-pull-smaller-goal {𝓁}
+parse_events-pull-smaller known =
+  let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
+        omega only (known.ranges.input-length, known.target-width) in
+  let sp = rw known.in-Event.is at known.next_event.ensures.value in
+  let inv = known.pull.invariant in
+  let res = pull_eof_step (2 ^ usize_bits - 1) known.args.input.now known.pull.parser
+        known.borrow-next_event.new (Event known.in-Event.field-0) fits inv.0 inv.1 inv.2 inv.3 inv.5 sp in
+  res.4
