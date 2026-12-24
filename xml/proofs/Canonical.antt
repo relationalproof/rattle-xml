@@ -1,0 +1,518 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Canonical ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, ltb, not, refl, take, true, ℕ, ⊤,
+    ◌&&◌, ◌+◌, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_take, take_next, with_last
+from Rattle.xml.crate.proofs.Serialize use rev_snoc, take_all
+from Rattle.xml.specs use
+    Absent, AllAttrGt, AllDeclGt, C14nAttr, C14nStep, C14nTrace, Canonicalized, CloseC14nUntil,
+    Fields, Nodes, NsFrame, Row, ScopeBounds, SortedC14nAttrs, SortedDecls, Valid, ValidFields,
+    ValidName, ValidNCName, bytes_cmp, c14n_attr_bytes, c14n_attrs_bytes, c14n_comment_bytes,
+    c14n_decl_bytes, c14n_decls_bytes, c14n_init, c14n_pi_bytes, c14n_step, close_c14n_rev,
+    close_tag, escape_c14n_attr, escape_c14n_text, has_key, insert_c14n_attr, insert_c14n_ns,
+    pair_cmp
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+from native.List use get_elem?, length-append
+from std.List use append-nil, append_assoc, reverse
+from std.Path use ap, subst, sym, ◌∙◌
+use Rattle.xml.crate.needs as needs
+
+-- 1. Lexicographic UTF-8 byte order laws (strict total order).
+pub bytes_cmp_refl : (xs : List ℕ) → bytes_cmp xs xs ≡ 1
+bytes_cmp_refl [] = refl
+bytes_cmp_refl (x ∷ xs) = grind (bytes_cmp_refl xs)
+
+pub bytes_cmp_antisym : (xs ys : List ℕ) → bytes_cmp xs ys ≡ 0 → bytes_cmp ys xs ≡ 2
+bytes_cmp_antisym [] [] h = absurd (grind only h)
+bytes_cmp_antisym [] (_ ∷ _) _ = refl
+bytes_cmp_antisym (_ ∷ _) [] h = absurd (grind only h)
+bytes_cmp_antisym (x ∷ xs) (y ∷ ys) h =
+  let cases : (x < y) ⊎ (x ≡ y) ⊎ (y < x) = omega in
+  elim cases [
+    | inl lt ↦ grind only lt
+    | inr (inl eq) ↦
+        let htl : bytes_cmp xs ys ≡ 0 = grind only (eq, h) in
+        grind only (eq, bytes_cmp_antisym xs ys htl)
+    | inr (inr gt) ↦ absurd (grind only (gt, h))
+  ]
+
+pub bytes_cmp_gt_to_lt : (xs ys : List ℕ) → bytes_cmp xs ys ≡ 2 → bytes_cmp ys xs ≡ 0
+bytes_cmp_gt_to_lt [] [] h = absurd (grind only h)
+bytes_cmp_gt_to_lt [] (_ ∷ _) h = absurd (grind only h)
+bytes_cmp_gt_to_lt (_ ∷ _) [] _ = refl
+bytes_cmp_gt_to_lt (x ∷ xs) (y ∷ ys) h =
+  let cases : (x < y) ⊎ (x ≡ y) ⊎ (y < x) = omega in
+  elim cases [
+    | inl lt ↦ absurd (grind only (lt, h))
+    | inr (inl eq) ↦
+        let htl : bytes_cmp xs ys ≡ 2 = grind only (eq, h) in
+        grind only (eq, bytes_cmp_gt_to_lt xs ys htl)
+    | inr (inr gt) ↦ grind only gt
+  ]
+
+pub bytes_cmp_eq : (xs ys : List ℕ) → bytes_cmp xs ys ≡ 1 → xs ≡ ys
+bytes_cmp_eq [] [] _ = refl
+bytes_cmp_eq [] (_ ∷ _) h = absurd (grind only h)
+bytes_cmp_eq (_ ∷ _) [] h = absurd (grind only h)
+bytes_cmp_eq (x ∷ xs) (y ∷ ys) h =
+  let cases : (x < y) ⊎ (x ≡ y) ⊎ (y < x) = omega in
+  elim cases [
+    | inl lt ↦ absurd (grind only (lt, h))
+    | inr (inl eq) ↦
+        let tl : xs ≡ ys = bytes_cmp_eq xs ys (grind only (eq, h)) in
+        cc only (eq, tl)
+    | inr (inr gt) ↦ absurd (grind only (gt, h))
+  ]
+
+pub bytes_cmp_trans : (xs ys zs : List ℕ) → bytes_cmp xs ys ≡ 0 → bytes_cmp ys zs ≡ 0 → bytes_cmp xs zs ≡ 0
+bytes_cmp_trans [] [] _ h1 _ = absurd (grind only h1)
+bytes_cmp_trans [] (_ ∷ _) [] _ h2 = absurd (grind only h2)
+bytes_cmp_trans [] (_ ∷ _) (_ ∷ _) _ _ = refl
+bytes_cmp_trans (_ ∷ _) [] _ h1 _ = absurd (grind only h1)
+bytes_cmp_trans (_ ∷ _) (_ ∷ _) [] _ h2 = absurd (grind only h2)
+bytes_cmp_trans (x ∷ xs) (y ∷ ys) (z ∷ zs) h1 h2 =
+  let c1 : (x < y) ⊎ (x ≡ y) ⊎ (y < x) = omega in
+  let c2 : (y < z) ⊎ (y ≡ z) ⊎ (z < y) = omega in
+  elim c1 [
+    | inl lt1 ↦ elim c2 [
+        | inl lt2 ↦ grind only (lt1, lt2)
+        | inr (inl eq2) ↦ grind only (lt1, eq2)
+        | inr (inr gt2) ↦ absurd (grind only (gt2, h2))
+      ]
+    | inr (inl eq1) ↦ elim c2 [
+        | inl lt2 ↦ grind only (eq1, lt2)
+        | inr (inl eq2) ↦
+            let t1 : bytes_cmp xs ys ≡ 0 = grind only (eq1, h1) in
+            let t2 : bytes_cmp ys zs ≡ 0 = grind only (eq2, h2) in
+            grind only (eq1, eq2, bytes_cmp_trans xs ys zs t1 t2)
+        | inr (inr gt2) ↦ absurd (grind only (gt2, h2))
+      ]
+    | inr (inr gt1) ↦ absurd (grind only (gt1, h1))
+  ]
+
+bytes_cmp_trichotomy : (xs ys : List ℕ) →
+  (bytes_cmp xs ys ≡ 0) ⊎ (bytes_cmp xs ys ≡ 1) ⊎ (bytes_cmp xs ys ≡ 2)
+bytes_cmp_trichotomy [] [] = inr (inl refl)
+bytes_cmp_trichotomy [] (_ ∷ _) = inl refl
+bytes_cmp_trichotomy (_ ∷ _) [] = inr (inr refl)
+bytes_cmp_trichotomy (x ∷ xs) (y ∷ ys) =
+  let c : (x < y) ⊎ (x ≡ y) ⊎ (y < x) = omega in
+  elim c [
+    | inl lt ↦ inl (grind only lt)
+    | inr (inl eq) ↦
+        elim (bytes_cmp_trichotomy xs ys) [
+          | inl r0 ↦ inl (grind only (eq, r0))
+          | inr (inl r1) ↦ inr (inl (grind only (eq, r1)))
+          | inr (inr r2) ↦ inr (inr (grind only (eq, r2)))
+        ]
+    | inr (inr gt) ↦ inr (inr (grind only gt))
+  ]
+
+pair_cmp_gt_to_lt : (a0 a1 b0 b1 : List ℕ) → pair_cmp a0 a1 b0 b1 ≡ 2 → pair_cmp b0 b1 a0 a1 ≡ 0
+pair_cmp_gt_to_lt a0 a1 b0 b1 h =
+  elim (bytes_cmp_trichotomy a0 b0) [
+    | inl c0 ↦ absurd (grind only (c0, h))
+    | inr (inl c1) ↦
+        let eq0 : a0 ≡ b0 = bytes_cmp_eq a0 b0 c1 in
+        let r0 : bytes_cmp b0 a0 ≡ 1 = rw eq0 (bytes_cmp_refl b0) in
+        let h1 : bytes_cmp a1 b1 ≡ 2 = grind only (c1, h) in
+        grind only (r0, bytes_cmp_gt_to_lt a1 b1 h1)
+    | inr (inr c2) ↦ grind only (bytes_cmp_gt_to_lt a0 b0 c2)
+  ]
+
+pair_cmp_trans : (a0 a1 b0 b1 c0 c1 : List ℕ) →
+  pair_cmp a0 a1 b0 b1 ≡ 0 → pair_cmp b0 b1 c0 c1 ≡ 0 → pair_cmp a0 a1 c0 c1 ≡ 0
+pair_cmp_trans a0 a1 b0 b1 c0 c1 h1 h2 =
+  elim (bytes_cmp_trichotomy a0 b0) [
+    | inl ab0 ↦ elim (bytes_cmp_trichotomy b0 c0) [
+        | inl bc0 ↦ grind only (bytes_cmp_trans a0 b0 c0 ab0 bc0)
+        | inr (inl bc1) ↦
+            let eq : b0 ≡ c0 = bytes_cmp_eq b0 c0 bc1 in
+            grind only (rw eq at ab0)
+        | inr (inr bc2) ↦ absurd (grind only (bc2, h2))
+      ]
+    | inr (inl ab1) ↦
+        let eq_ab : a0 ≡ b0 = bytes_cmp_eq a0 b0 ab1 in
+        let h1' : bytes_cmp a1 b1 ≡ 0 = grind only (ab1, h1) in
+        elim (bytes_cmp_trichotomy b0 c0) [
+          | inl bc0 ↦ grind only (rw (sym eq_ab) at bc0)
+          | inr (inl bc1) ↦
+              let h2' : bytes_cmp b1 c1 ≡ 0 = grind only (bc1, h2) in
+              let ac1 : bytes_cmp a0 c0 ≡ 1 = rw (sym eq_ab) at bc1 in
+              grind only (ac1, bytes_cmp_trans a1 b1 c1 h1' h2')
+          | inr (inr bc2) ↦ absurd (grind only (bc2, h2))
+        ]
+    | inr (inr ab2) ↦ absurd (grind only (ab2, h1))
+  ]
+
+pair_cmp_trichotomy : (a0 a1 b0 b1 : List ℕ) →
+  (pair_cmp a0 a1 b0 b1 ≡ 0) ⊎ (pair_cmp a0 a1 b0 b1 ≡ 1) ⊎ (pair_cmp a0 a1 b0 b1 ≡ 2)
+pair_cmp_trichotomy a0 a1 b0 b1 =
+  elim (bytes_cmp_trichotomy a0 b0) [
+    | inl c0 ↦ inl (grind only c0)
+    | inr (inl c1) ↦ elim (bytes_cmp_trichotomy a1 b1) [
+        | inl d0 ↦ inl (grind only (c1, d0))
+        | inr (inl d1) ↦ inr (inl (grind only (c1, d1)))
+        | inr (inr d2) ↦ inr (inr (grind only (c1, d2)))
+      ]
+    | inr (inr c2) ↦ inr (inr (grind only c2))
+  ]
+
+-- 2. Sortedness preservation for insert_c14n_ns and insert_c14n_attr.
+all_decl_gt_weaken : (k1 k2 : List ℕ) (xs : List (List ℕ × List ℕ)) →
+  bytes_cmp k1 k2 ≡ 0 → AllDeclGt k2 xs → AllDeclGt k1 xs
+all_decl_gt_weaken _ _ [] _ _ = tt
+all_decl_gt_weaken k1 k2 (hd ∷ tl) lt (h, rest) =
+  (bytes_cmp_trans k1 k2 hd.0 lt h, all_decl_gt_weaken k1 k2 tl lt rest)
+
+all_decl_gt_insert : (k : List ℕ) (xs : List (List ℕ × List ℕ)) (item : List ℕ × List ℕ)
+  (out : List (List ℕ × List ℕ)) →
+  bytes_cmp k item.0 ≡ 0 → AllDeclGt k xs → insert_c14n_ns xs item ≡ Some out → AllDeclGt k out
+all_decl_gt_insert k [] item out lt _ eq =
+  let same : out ≡ [ item ] = cc only eq in
+  rw same (lt, tt)
+all_decl_gt_insert k (hd ∷ tl) item out lt (h_hd, h_tl) eq =
+  elim (bytes_cmp_trichotomy item.0 hd.0) [
+    | inl c0 ↦
+        let same : out ≡ item ∷ hd ∷ tl = grind only (c0, eq) in
+        rw same (lt, (h_hd, h_tl))
+    | inr (inl c1) ↦ absurd (grind only (c1, eq))
+    | inr (inr c2) ↦
+        elim (insert_c14n_ns tl item) as (λ r. insert_c14n_ns tl item ≡ r → AllDeclGt k out) [
+          | None ↦ λ hr. absurd (grind only (c2, hr, eq))
+          | Some rest ↦ λ hr.
+              let same : out ≡ hd ∷ rest = grind only (c2, hr, eq) in
+              rw same (h_hd, all_decl_gt_insert k tl item rest lt h_tl hr)
+        ] refl
+  ]
+
+pub insert_c14n_ns_sorted : (xs : List (List ℕ × List ℕ)) (item : List ℕ × List ℕ)
+  (out : List (List ℕ × List ℕ)) →
+  SortedDecls xs → insert_c14n_ns xs item ≡ Some out → SortedDecls out
+insert_c14n_ns_sorted [] item out _ eq =
+  let same : out ≡ [ item ] = cc only eq in
+  rw same (tt, tt)
+insert_c14n_ns_sorted (hd ∷ tl) item out (h_gt, h_tl) eq =
+  elim (bytes_cmp_trichotomy item.0 hd.0) [
+    | inl c0 ↦
+        let same : out ≡ item ∷ hd ∷ tl = grind only (c0, eq) in
+        rw same ((c0, all_decl_gt_weaken item.0 hd.0 tl c0 h_gt), (h_gt, h_tl))
+    | inr (inl c1) ↦ absurd (grind only (c1, eq))
+    | inr (inr c2) ↦
+        elim (insert_c14n_ns tl item) as (λ r. insert_c14n_ns tl item ≡ r → SortedDecls out) [
+          | None ↦ λ hr. absurd (grind only (c2, hr, eq))
+          | Some rest ↦ λ hr.
+              let same : out ≡ hd ∷ rest = grind only (c2, hr, eq) in
+              let lt_hd : bytes_cmp hd.0 item.0 ≡ 0 = bytes_cmp_gt_to_lt item.0 hd.0 c2 in
+              rw same (all_decl_gt_insert hd.0 tl item rest lt_hd h_gt hr,
+                insert_c14n_ns_sorted tl item rest h_tl hr)
+        ] refl
+  ]
+
+all_attr_gt_weaken : (a0 a1 b0 b1 : List ℕ) (xs : List C14nAttr) →
+  pair_cmp a0 a1 b0 b1 ≡ 0 → AllAttrGt b0 b1 xs → AllAttrGt a0 a1 xs
+all_attr_gt_weaken _ _ _ _ [] _ _ = tt
+all_attr_gt_weaken a0 a1 b0 b1 (hd ∷ tl) lt (h, rest) =
+  (pair_cmp_trans a0 a1 b0 b1 hd.0 hd.1 lt h, all_attr_gt_weaken a0 a1 b0 b1 tl lt rest)
+
+all_attr_gt_insert : (k0 k1 : List ℕ) (xs : List C14nAttr) (item : C14nAttr) (out : List C14nAttr) →
+  pair_cmp k0 k1 item.0 item.1 ≡ 0 → AllAttrGt k0 k1 xs →
+  insert_c14n_attr xs item ≡ Some out → AllAttrGt k0 k1 out
+all_attr_gt_insert k0 k1 [] item out lt _ eq =
+  let same : out ≡ [ item ] = cc only eq in
+  rw same (lt, tt)
+all_attr_gt_insert k0 k1 (hd ∷ tl) item out lt (h_hd, h_tl) eq =
+  elim (pair_cmp_trichotomy item.0 item.1 hd.0 hd.1) [
+    | inl c0 ↦
+        let same : out ≡ item ∷ hd ∷ tl = grind only (c0, eq) in
+        rw same (lt, (h_hd, h_tl))
+    | inr (inl c1) ↦ absurd (grind only (c1, eq))
+    | inr (inr c2) ↦
+        elim (insert_c14n_attr tl item) as (λ r. insert_c14n_attr tl item ≡ r → AllAttrGt k0 k1 out) [
+          | None ↦ λ hr. absurd (grind only (c2, hr, eq))
+          | Some rest ↦ λ hr.
+              let same : out ≡ hd ∷ rest = grind only (c2, hr, eq) in
+              rw same (h_hd, all_attr_gt_insert k0 k1 tl item rest lt h_tl hr)
+        ] refl
+  ]
+
+pub insert_c14n_attr_sorted : (xs : List C14nAttr) (item : C14nAttr) (out : List C14nAttr) →
+  SortedC14nAttrs xs → insert_c14n_attr xs item ≡ Some out → SortedC14nAttrs out
+insert_c14n_attr_sorted [] item out _ eq =
+  let same : out ≡ [ item ] = cc only eq in
+  rw same (tt, tt)
+insert_c14n_attr_sorted (hd ∷ tl) item out (h_gt, h_tl) eq =
+  elim (pair_cmp_trichotomy item.0 item.1 hd.0 hd.1) [
+    | inl c0 ↦
+        let same : out ≡ item ∷ hd ∷ tl = grind only (c0, eq) in
+        rw same ((c0, all_attr_gt_weaken item.0 item.1 hd.0 hd.1 tl c0 h_gt), (h_gt, h_tl))
+    | inr (inl c1) ↦ absurd (grind only (c1, eq))
+    | inr (inr c2) ↦
+        elim (insert_c14n_attr tl item) as (λ r. insert_c14n_attr tl item ≡ r → SortedC14nAttrs out) [
+          | None ↦ λ hr. absurd (grind only (c2, hr, eq))
+          | Some rest ↦ λ hr.
+              let same : out ≡ hd ∷ rest = grind only (c2, hr, eq) in
+              let lt_hd : pair_cmp hd.0 hd.1 item.0 item.1 ≡ 0 = pair_cmp_gt_to_lt item.0 item.1 hd.0 hd.1 c2 in
+              rw same (all_attr_gt_insert hd.0 hd.1 tl item rest lt_hd h_gt hr,
+                insert_c14n_attr_sorted tl item rest h_tl hr)
+        ] refl
+  ]
+
+-- 3. validate_raw_attrs
+absent_snoc : (key : List ℕ) (xs : Fields) (k v : List ℕ) →
+  Absent key xs → k ≢ key → Absent key (xs ++ [ (k, v) ])
+absent_snoc _ [] _ _ _ diff = (diff, tt)
+absent_snoc key (pair ∷ xs) k v absent diff =
+  (absent.0, absent_snoc key xs k v absent.1 diff)
+
+valid_fields_snoc : (xs : Fields) (k v : List ℕ) →
+  ValidFields xs → ValidName k → Valid v → has_key k xs ≡ false →
+  ValidFields (xs ++ [ (k, v) ])
+valid_fields_snoc [] k v _ nk vv _ = (nk, vv, tt, tt)
+valid_fields_snoc (pair ∷ xs) k v good nk vv fresh =
+  let diff : k ≢ pair.0 = λ eq. grind only (eq, fresh, list_eq_itself eqb k (λ x. grind)) in
+  (good.0, good.1, absent_snoc pair.0 xs k v good.2 diff,
+    valid_fields_snoc xs k v good.3 nk vv (grind))
+
+pub validate_raw_attrs-vraw-preserved {𝓁} : needs.validate_raw_attrs-vraw-preserved-goal {𝓁}
+validate_raw_attrs-vraw-preserved known =
+  let next_take : take known.i.result known.args.fields.now ≡
+      take known.vraw.i known.args.fields.now ++ [ known.element-fields.value ] =
+      ap (λ n. take n known.args.fields.now) known.i.is ∙
+      take_next known.args.fields.now known.vraw.i known.element-fields.is in
+  let nk : ValidName known.element-fields.value.0 =
+      rw (sym known.as_slice-key.ensures.value)
+        (rw known.if-not-is_valid_name.is at known.is_valid_name.ensures.value) in
+  let vv : Valid known.element-fields.value.1 =
+      elim known.invalid_offset.result as (λ r. known.invalid_offset.result ≡ r → Valid known.element-fields.value.1) [
+        | None ↦ λ eq. rw (sym known.as_slice-value.ensures.value) (rw eq at known.invalid_offset.ensures.value)
+        | Some _ ↦ λ eq. absurd (grind only (eq, known.is_some.ensures.value, known.if-is_some.is))
+      ] refl in
+  let fresh : has_key known.element-fields.value.0 (take known.vraw.i known.args.fields.now) ≡ false =
+      cc only (known.has_key.ensures.value, known.if-has_key.is, known.split_at.ensures.front, known.as_slice-key.ensures.value) in
+  (omega only (known.vraw-test.is, known.len.ensures.value, known.i.is),
+   subst ValidFields (sym next_take)
+     (valid_fields_snoc (take known.vraw.i known.args.fields.now)
+       known.element-fields.value.0 known.element-fields.value.1
+       known.vraw.invariant.1 nk vv fresh))
+
+pub validate_raw_attrs-returns {𝓁} : needs.validate_raw_attrs-returns-goal {𝓁}
+validate_raw_attrs-returns known _ =
+  let done_i : known.vraw.i ≡ length known.args.fields.now =
+      omega only (known.vraw.invariant.0, known.vraw-test.is, known.len.ensures.value) in
+  let full : take known.vraw.i known.args.fields.now ≡ known.args.fields.now =
+      ap (λ n. take n known.args.fields.now) done_i ∙ take_all known.args.fields.now in
+  subst ValidFields full known.vraw.invariant.1
+
+-- 4. build_c14n_ns_decls & build_c14n_attrs
+pub build_c14n_ns_decls-loop-pair-init {𝓁} : needs.build_c14n_ns_decls-loop-pair-init-goal {𝓁}
+build_c14n_ns_decls-loop-pair-init known =
+  elim known.if-not-opt_bytes_eq.branch [
+    | inl add_w ↦
+        let eq = sym (rw add_w.in_ok-decls.is at add_w.insert_c14n_ns-decls.ensures.value) in
+        let eq' = rw add_w.deref.ensures.value at eq in
+        let eq'' = rw known.new-decls.ensures.value at eq' in
+        subst SortedDecls (sym add_w.decls-is)
+          (insert_c14n_ns_sorted [] (add_w.new.result, add_w.match-default_ns.val) add_w.in_ok-decls.field-0 tt eq'')
+    | inr skip_w ↦
+        subst SortedDecls (sym (skip_w.decls-is ∙ known.new-decls.ensures.value)) tt
+  ]
+
+pub build_c14n_ns_decls-loop-pair-preserved {𝓁} : needs.build_c14n_ns_decls-loop-pair-preserved-goal {𝓁}
+build_c14n_ns_decls-loop-pair-preserved known =
+  elim known.if-not-redundant.branch [
+    | inl add_w ↦
+        let eq = rw add_w.in_ok-decls-2.is at add_w.insert_c14n_ns-decls-then-not-redundant.ensures.value in
+        let eq' = rw add_w.deref-then-not-redundant.ensures.value at eq in
+        subst SortedDecls (sym add_w.decls-is)
+          (insert_c14n_ns_sorted known.loop-pair.decls
+            (add_w.clone_bytes.result, add_w.clone_bytes-then-not-redundant.result)
+            add_w.in_ok-decls-2.field-0 known.loop-pair.invariant (sym eq'))
+    | inr skip_w ↦
+        subst SortedDecls (sym skip_w.decls-is) known.loop-pair.invariant
+  ]
+
+pub build_c14n_attrs-loop-pair-preserved-2 {𝓁} : needs.build_c14n_attrs-loop-pair-preserved-2-goal {𝓁}
+build_c14n_attrs-loop-pair-preserved-2 known =
+  let eq = rw known.in_ok-attrs.is at known.insert_c14n_attr-attrs.ensures.value in
+  let eq' = rw known.deref.ensures.value at eq in
+  insert_c14n_attr_sorted known.loop-pair.attrs
+    (known.match-opt_prefix.ns_uri, known.clone_bytes.result, known.clone_bytes-2.result, known.clone_bytes-3.result)
+    known.in_ok-attrs.field-0 known.loop-pair.invariant (sym eq')
+
+-- 5. close_c14n_until
+len_take_le : {A : Type 0} (n : ℕ) (xs : List A) → length (take n xs) ≤ n
+len_take_le zero _ = omega
+len_take_le (suc _) [] = omega
+len_take_le (suc n) (_ ∷ xs) = omega only (len_take_le n xs)
+
+pub close_c14n_until-returns-then-top-owner {𝓁} : needs.close_c14n_until-returns-then-top-owner-goal {𝓁}
+close_c14n_until-returns-then-top-owner known =
+  let sc = known.close_c14n.scopes in
+  let top = known.element-value.value in
+  let nonempty : 0 < length sc = omega only (known.close_c14n-test.is, known.len.ensures.value) in
+  let at_last : get_elem? sc (length sc - 1) ≡ Some top =
+      cc only (known.element-value.is, known.deref-top.ensures.value, known.len-2.ensures.value) in
+  let split : sc ≡ take (length sc - 1) sc ++ [ top ] =
+      with_last sc (length sc - 1) (omega only nonempty) at_last in
+  let rev_eq : reverse sc ≡ top ∷ reverse (take (length sc - 1) sc) =
+      ap reverse split ∙ rev_snoc (take (length sc - 1) sc) top in
+  let step : close_c14n_rev known.args.nodes.now (reverse sc) known.args.target known.close_c14n.out ≡
+      Some (reverse sc, known.close_c14n.out) =
+      ap (λ r. close_c14n_rev known.args.nodes.now r known.args.target known.close_c14n.out) rev_eq ∙
+      ap (λ t. close_c14n_rev known.args.nodes.now (top ∷ reverse (take (length sc - 1) sc)) t known.close_c14n.out) known.in-Some.is ∙
+      grind only (known.if-top-owner.is, rev_eq) in
+  let end_pair : ◌≡◌ {A = List NsFrame × List ℕ} (sc, known.close_c14n.out) (known.args.scopes.new, known.args.out.new) =
+      cc only (known.end-scopes, known.end-out) in
+  sym known.close_c14n.invariant.1 ∙ step ∙ ap (λ p. Some (reverse p.0, p.1)) end_pair
+
+pub close_c14n_until-close_c14n-preserved {𝓁} : needs.close_c14n_until-close_c14n-preserved-goal {𝓁}
+close_c14n_until-close_c14n-preserved known =
+  let sc = known.close_c14n.scopes in
+  let top = known.element-value.value in
+  let nonempty : 0 < length sc = omega only (known.close_c14n-test.is, known.len.ensures.value) in
+  let at_last : get_elem? sc (length sc - 1) ≡ Some top =
+      cc only (known.element-value.is, known.deref-top.ensures.value, known.len-2.ensures.value) in
+  let split : sc ≡ take (length sc - 1) sc ++ [ top ] =
+      with_last sc (length sc - 1) (omega only nonempty) at_last in
+  let rev_eq : reverse sc ≡ top ∷ reverse (take (length sc - 1) sc) =
+      ap reverse split ∙ rev_snoc (take (length sc - 1) sc) top in
+  let bounds_next : ScopeBounds known.borrow-pop.new (length known.args.nodes.now) =
+      λ k frame hit.
+        let taken : get_elem? (take (length sc - 1) sc) k ≡ Some frame =
+            rw known.pop.ensures.rest at hit in
+        let lt : k < length (take (length sc - 1) sc) = at_bound _ k taken in
+        let in_old : get_elem? sc k ≡ Some frame =
+            sym (at_take sc (length sc - 1) k (omega only (lt, len_take_le (length sc - 1) sc))) ∙ taken in
+        known.close_c14n.invariant.0 k frame in_old in
+  let out_eq : known.borrow-push.new ≡ known.close_c14n.out ++ close_tag known.args.nodes.now top.0 =
+      grind (append_assoc, known.append_bytes.ensures.value, known.append_bytes-2.ensures.value,
+        known.push.ensures.value, known.as_slice.ensures.value, known.element-nodes.is) in
+  let step : close_c14n_rev known.args.nodes.now (reverse sc) known.args.target known.close_c14n.out ≡
+      close_c14n_rev known.args.nodes.now (reverse known.borrow-pop.new) known.args.target known.borrow-push.new =
+      ap (λ r. close_c14n_rev known.args.nodes.now r known.args.target known.close_c14n.out) rev_eq ∙
+      elim known.after-match-target.branch [
+        | inl some_w ↦
+            ap (λ t. close_c14n_rev known.args.nodes.now (top ∷ reverse (take (length sc - 1) sc)) t known.close_c14n.out) some_w.in-Some.is ∙
+            grind only (some_w.if-top-owner.is, some_w.in-Some.is, known.pop.ensures.rest, out_eq)
+        | inr none_w ↦
+            ap (λ t. close_c14n_rev known.args.nodes.now (top ∷ reverse (take (length sc - 1) sc)) t known.close_c14n.out) none_w.in-None.is ∙
+            grind only (none_w.in-None.is, known.pop.ensures.rest, out_eq)
+      ] in
+  (bounds_next, sym step ∙ known.close_c14n.invariant.1)
+
+-- 6. canonicalize_node bounds
+scope_bounds_snoc : (xs : List NsFrame) (n : ℕ) (f : NsFrame) →
+  ScopeBounds xs n → f.0 < n → ScopeBounds (xs ++ [ f ]) n
+scope_bounds_snoc xs n f bounds lt k frame hit =
+  let cases : (k < length xs) ⊎ (length xs ≤ k) = omega in
+  elim cases [
+    | inl before ↦
+        bounds k frame (sym (at_front xs [ f ] k before) ∙ hit)
+    | inr after ↦
+        let back : get_elem? [ f ] (k - length xs) ≡ Some frame =
+            sym (at_back xs [ f ] k (k - length xs) (omega only after)) ∙ hit in
+        let at0 : k - length xs ≡ 0 =
+            elim (k - length xs) as (λ d. get_elem? [ f ] d ≡ Some frame → d ≡ 0) [
+              | zero ↦ λ _. refl
+              | suc _ ↦ λ bad. absurd (grind only (bad))
+            ] back in
+        let eq : frame ≡ f = cc only (rw at0 at back) in
+        subst (λ x. x.0 < n) (sym eq) lt
+  ]
+
+pub canonicalize_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
+canonicalize_node-returns-in_err-opt_prefix-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_node-returns-then-eq-clause-bounds {𝓁} : needs.canonicalize_node-returns-then-eq-clause-bounds-goal {𝓁}
+canonicalize_node-returns-then-eq-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonicalize_node-returns-then-is_none-clause-bounds-goal {𝓁}
+canonicalize_node-returns-then-is_none-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonicalize_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
+canonicalize_node-returns-in_err-attrs-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_node-returns-clause-bounds {𝓁} : needs.canonicalize_node-returns-clause-bounds-goal {𝓁}
+canonicalize_node-returns-clause-bounds known =
+  let base = known.close_c14n_until.ensures.bounds in
+  elim known.match-row.branch [
+    | inl el ↦
+        subst (λ xs. ScopeBounds xs (length known.args.nodes.now))
+          (sym (known.end-scopes ∙ el.scopes-is ∙ el.push.ensures.value))
+          (scope_bounds_snoc _ (length known.args.nodes.now) _ base known.requires.0)
+    | inr (inl t) ↦ rw (known.end-scopes ∙ t.scopes-is) base
+    | inr (inr (inl c)) ↦ rw (known.end-scopes ∙ c.scopes-is) base
+    | inr (inr (inr (inl cm))) ↦ rw (known.end-scopes ∙ cm.scopes-is) base
+    | inr (inr (inr (inr pi))) ↦ rw (known.end-scopes ∙ pi.scopes-is) base
+  ]
+
+-- 7. canonicalize_dom
+empty_scope_bounds : (n : ℕ) → ScopeBounds [] n
+empty_scope_bounds _ _ _ hit = absurd (grind only (hit))
+
+close_c14n_rev_none : (rows : Nodes) (xs : List NsFrame) (out : List ℕ) →
+  (final : List ℕ) × (close_c14n_rev rows xs None out ≡ Some ([], final))
+close_c14n_rev_none _ [] out = (out, refl)
+close_c14n_rev_none rows (top ∷ rest) out = close_c14n_rev_none rows rest (out ++ close_tag rows top.0)
+
+pub canonicalize_dom-c14n-init {𝓁} : needs.canonicalize_dom-c14n-init-goal {𝓁}
+canonicalize_dom-c14n-init known =
+  (omega,
+   rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
+   rw (known.new-scopes.ensures.value, known.new-out.ensures.value) c14n_init)
+
+pub canonicalize_dom-c14n-preserved {𝓁} : needs.canonicalize_dom-c14n-preserved-goal {𝓁}
+canonicalize_dom-c14n-preserved known =
+  let lt : known.c14n.i < length known.args.nodes.now =
+      omega only (known.c14n-test.is, known.len.ensures.value) in
+  let step = rw known.in-Some.is at known.canonicalize_node-seen.ensures.value in
+  (omega only (lt, known.i.is),
+   known.canonicalize_node-seen.ensures.bounds,
+   subst (λ k. C14nTrace known.args.nodes.now known.args.with_comments k known.borrow-canonicalize_node.new known.in-Some.field-0 known.borrow-canonicalize_node-2.new)
+     (sym known.i.is)
+     (c14n_step known.c14n.i known.c14n.scopes known.c14n.root_seen known.c14n.out
+       known.in-Some.field-0 known.borrow-canonicalize_node.new known.borrow-canonicalize_node-2.new
+       known.c14n.invariant.2 lt step))
+
+pub canonicalize_dom-returns {𝓁} : needs.canonicalize_dom-returns-goal {𝓁}
+canonicalize_dom-returns known =
+  let done_i : known.c14n.i ≡ length known.args.nodes.now =
+      omega only (known.c14n.invariant.0, known.c14n-test.is, known.len.ensures.value) in
+  let trace : C14nTrace known.args.nodes.now known.args.with_comments (length known.args.nodes.now)
+      known.c14n.scopes true known.c14n.out =
+      rw (done_i, known.if-not-root_seen.is) at known.c14n.invariant.2 in
+  let (final, closes) = close_c14n_rev_none known.args.nodes.now (reverse known.c14n.scopes) known.c14n.out in
+  let closed : close_c14n_rev known.args.nodes.now (reverse known.c14n.scopes) None known.c14n.out ≡
+      Some ([], known.borrow-close_c14n_until-2.new) =
+      elim known.close_c14n_until.result as (λ b. known.close_c14n_until.result ≡ b →
+        close_c14n_rev known.args.nodes.now (reverse known.c14n.scopes) None known.c14n.out ≡
+          Some ([], known.borrow-close_c14n_until-2.new)) [
+        | false ↦ λ eq. absurd (cc only (closes, rw eq at known.close_c14n_until.ensures.value))
+        | true ↦ λ eq.
+            let got = rw eq at known.close_c14n_until.ensures.value in
+            let same : ◌≡◌ {A = List NsFrame × List ℕ} ([], final) (reverse known.borrow-close_c14n_until.new, known.borrow-close_c14n_until-2.new) =
+                cc only (closes, got) in
+            got ∙ ap Some (ap (λ p. (p.0, known.borrow-close_c14n_until-2.new)) (sym same))
+      ] refl in
+  (known.c14n.scopes, known.c14n.out, trace, closed)
+
+-- Structural corollary: an empty DOM arena can never be canonicalized.
+pub canonicalize_empty : (wc : Bool) (out : List ℕ) → ¬ Canonicalized [] wc (Some out)
+canonicalize_empty wc _ (scopes, mid, trace, _) =
+  go 0 scopes mid trace refl
+  where
+    go : (k : ℕ) (s : List NsFrame) (m : List ℕ) → C14nTrace [] wc k s true m → k ≡ 0 → ⊥
+    go _ _ _ (c14n_step _ _ _ _ _ _ _ _ lt _) _ = absurd (omega only lt)

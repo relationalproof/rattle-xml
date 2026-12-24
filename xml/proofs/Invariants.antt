@@ -15,6 +15,7 @@ from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_f
 from Rattle.xml.crate.given use find_top_level-given, trim_end_space-given, compile_css_list-given, compile_xpath_union-given
 from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given, compile_xpath_ns_union-given
 from Rattle.xml.crate.given use tag_ready-given, impl-StreamParser-next_event-given, parse_events-given
+from Rattle.xml.crate.given use escape_c14n_text-given, escape_c14n_attribute-given, bytes_cmp-given, insert_c14n_ns-given, insert_c14n_attr-given, validate_raw_attrs-given, build_c14n_ns_decls-given, build_c14n_attrs-given, append_c14n_decls-given, append_c14n_attrs-given, close_c14n_until-given, canonicalize_dom-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 from std.List use reverse
 use Rattle.xml.specs as specs
@@ -484,4 +485,88 @@ parse_events = record {
     specs.ValidEvents now.events ×
     PullStageInv now.input.now now.parser;
   pull-measure = λ now. length now.parser.unread;
+}
+
+abbrev pub escape_c14n_text {𝓁} : escape_c14n_text-given {𝓁, _}
+escape_c14n_text = record {
+  loop-byte = λ now. now.out ++ specs.escape_c14n_text now.byte-iterator ≡ specs.escape_c14n_text now.text.now;
+}
+
+abbrev pub escape_c14n_attribute {𝓁} : escape_c14n_attribute-given {𝓁, _}
+escape_c14n_attribute = record {
+  loop-byte = λ now. now.out ++ specs.escape_c14n_attr now.byte-iterator ≡ specs.escape_c14n_attr now.value.now;
+}
+
+abbrev pub bytes_cmp {𝓁} : bytes_cmp-given {𝓁, _}
+bytes_cmp = record {
+  bcmp = λ now. specs.bytes_cmp now.ra.now now.rb.now ≡ specs.bytes_cmp now.a.now now.b.now;
+  bcmp-measure = λ now. length now.ra + length now.rb;
+}
+
+abbrev pub insert_c14n_ns {𝓁} : insert_c14n_ns-given {𝓁, _}
+insert_c14n_ns = record {
+  loop-item = λ now.
+    cond now.placed
+      (Some (now.out ++ now.item-iterator))
+      (elim (specs.insert_c14n_ns now.item-iterator (now.prefix, now.uri)) [
+          None ↦ None
+        | Some rest ↦ Some (now.out ++ rest)
+        ])
+    ≡ specs.insert_c14n_ns now.decls.now (now.prefix, now.uri);
+}
+
+abbrev pub insert_c14n_attr {𝓁} : insert_c14n_attr-given {𝓁, _}
+insert_c14n_attr = record {
+  loop-item = λ now.
+    cond now.placed
+      (Some (now.out ++ now.item-iterator))
+      (elim (specs.insert_c14n_attr now.item-iterator (now.ns_uri, now.local, now.qname, now.value)) [
+          None ↦ None
+        | Some rest ↦ Some (now.out ++ rest)
+        ])
+    ≡ specs.insert_c14n_attr now.attrs.now (now.ns_uri, now.local, now.qname, now.value);
+}
+
+abbrev pub validate_raw_attrs {𝓁} : validate_raw_attrs-given {𝓁, _}
+validate_raw_attrs = record {
+  vraw = λ now. (now.i ≤ length now.fields.now) × specs.ValidFields (take now.i now.fields.now);
+  vraw-measure = λ now. length now.fields - now.i;
+}
+
+abbrev pub build_c14n_ns_decls {𝓁} : build_c14n_ns_decls-given {𝓁, _}
+build_c14n_ns_decls = record {
+  loop-pair = λ now. specs.SortedDecls now.decls;
+}
+
+abbrev pub build_c14n_attrs {𝓁} : build_c14n_attrs-given {𝓁, _}
+build_c14n_attrs = record {
+  loop-pair = λ now. specs.SortedC14nAttrs now.attrs;
+}
+
+abbrev pub append_c14n_decls {𝓁} : append_c14n_decls-given {𝓁, _}
+append_c14n_decls = record {
+  loop-decl = λ now. now.out.old ++ specs.c14n_decls_bytes now.decl-iterator ≡
+    now.args.out.old ++ specs.c14n_decls_bytes now.decls.now;
+}
+
+abbrev pub append_c14n_attrs {𝓁} : append_c14n_attrs-given {𝓁, _}
+append_c14n_attrs = record {
+  loop-attr = λ now. now.out.old ++ specs.c14n_attrs_bytes now.attr-iterator ≡
+    now.args.out.old ++ specs.c14n_attrs_bytes now.attrs.now;
+}
+
+abbrev pub close_c14n_until {𝓁} : close_c14n_until-given {𝓁, _}
+close_c14n_until = record {
+  close_c14n = λ now. specs.ScopeBounds now.scopes.old (length now.nodes.now) ×
+    (specs.close_c14n_rev now.nodes.now (reverse now.scopes.old) now.target now.out.old ≡
+      specs.close_c14n_rev now.nodes.now (reverse now.args.scopes.old) now.target now.args.out.old);
+  close_c14n-measure = λ now. length now.scopes;
+}
+
+abbrev pub canonicalize_dom {𝓁} : canonicalize_dom-given {𝓁, _}
+canonicalize_dom = record {
+  c14n = λ now. (now.i ≤ length now.nodes.now) ×
+    specs.ScopeBounds now.scopes (length now.nodes.now) ×
+    specs.C14nTrace now.nodes.now now.with_comments now.i now.scopes now.root_seen now.out;
+  c14n-measure = λ now. length now.nodes - now.i;
 }

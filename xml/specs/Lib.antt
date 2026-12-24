@@ -1645,3 +1645,198 @@ abbrev pub ReadEvents : List ℕ → Result (List XmlEvent) ℕ → Type 0
 ReadEvents input (Ok events) =
   Document (document_body input) [] false true × ValidEvents events
 ReadEvents input (Err offset) = Fault input offset
+
+-- W3C Canonical XML 1.0 (C14N 1.0) specifications.
+abbrev pub c14n_text_byte : ℕ → List ℕ
+c14n_text_byte b =
+  cond (eqb b 38) [ 38, 97, 109, 112, 59 ]       -- &amp;
+  (cond (eqb b 60) [ 38, 108, 116, 59 ]           -- &lt;
+  (cond (eqb b 62) [ 38, 103, 116, 59 ]           -- &gt;
+  (cond (eqb b 13) [ 38, 35, 120, 68, 59 ]        -- &#xD;
+  [ b ])))
+
+abbrev pub escape_c14n_text : List ℕ → List ℕ
+escape_c14n_text [] = []
+escape_c14n_text (b ∷ rest) = c14n_text_byte b ++ escape_c14n_text rest
+
+pub c14n_text_append : (xs ys : List ℕ) →
+  escape_c14n_text (xs ++ ys) ≡ escape_c14n_text xs ++ escape_c14n_text ys
+c14n_text_append [] _ = refl
+c14n_text_append (x ∷ xs) ys = grind (append_assoc, c14n_text_append xs ys)
+
+abbrev pub c14n_attr_byte : ℕ → List ℕ
+c14n_attr_byte b =
+  cond (eqb b 38) [ 38, 97, 109, 112, 59 ]        -- &amp;
+  (cond (eqb b 60) [ 38, 108, 116, 59 ]            -- &lt;
+  (cond (eqb b 34) [ 38, 113, 117, 111, 116, 59 ]  -- &quot;
+  (cond (eqb b 9) [ 38, 35, 120, 57, 59 ]          -- &#x9;
+  (cond (eqb b 10) [ 38, 35, 120, 65, 59 ]         -- &#xA;
+  (cond (eqb b 13) [ 38, 35, 120, 68, 59 ]         -- &#xD;
+  [ b ])))))
+
+abbrev pub escape_c14n_attr : List ℕ → List ℕ
+escape_c14n_attr [] = []
+escape_c14n_attr (b ∷ rest) = c14n_attr_byte b ++ escape_c14n_attr rest
+
+pub c14n_attr_append : (xs ys : List ℕ) →
+  escape_c14n_attr (xs ++ ys) ≡ escape_c14n_attr xs ++ escape_c14n_attr ys
+c14n_attr_append [] _ = refl
+c14n_attr_append (x ∷ xs) ys = grind (append_assoc, c14n_attr_append xs ys)
+
+-- Lexicographic UTF-8 byte comparison: 0 = Lt, 1 = Eq, 2 = Gt.
+abbrev pub bytes_cmp : List ℕ → List ℕ → ℕ
+bytes_cmp [] [] = 1
+bytes_cmp [] (_ ∷ _) = 0
+bytes_cmp (_ ∷ _) [] = 2
+bytes_cmp (x ∷ xs) (y ∷ ys) = cond (ltb x y) 0 (cond (ltb y x) 2 (bytes_cmp xs ys))
+
+abbrev pub pair_cmp : List ℕ → List ℕ → List ℕ → List ℕ → ℕ
+pair_cmp a0 a1 b0 b1 =
+  let c = bytes_cmp a0 b0 in
+  cond (eqb c 1) (bytes_cmp a1 b1) c
+
+abbrev pub C14nAttr : Type 0
+C14nAttr = List ℕ × List ℕ × List ℕ × List ℕ
+
+abbrev pub AllDeclGt : List ℕ → List (List ℕ × List ℕ) → Type 0
+AllDeclGt _ [] = ⊤
+AllDeclGt key (hd ∷ tl) = (bytes_cmp key hd.0 ≡ 0) × AllDeclGt key tl
+
+abbrev pub SortedDecls : List (List ℕ × List ℕ) → Type 0
+SortedDecls [] = ⊤
+SortedDecls (hd ∷ tl) = AllDeclGt hd.0 tl × SortedDecls tl
+
+abbrev pub insert_c14n_ns : List (List ℕ × List ℕ) → (List ℕ × List ℕ) → Option (List (List ℕ × List ℕ))
+insert_c14n_ns [] item = Some [ item ]
+insert_c14n_ns (hd ∷ tl) item =
+  let c = bytes_cmp item.0 hd.0 in
+  cond (eqb c 1) None
+    (cond (eqb c 0)
+      (Some (item ∷ hd ∷ tl))
+      (elim (insert_c14n_ns tl item) [ None ↦ None | Some rest ↦ Some (hd ∷ rest) ]))
+
+abbrev pub AllAttrGt : List ℕ → List ℕ → List C14nAttr → Type 0
+AllAttrGt _ _ [] = ⊤
+AllAttrGt ns loc (hd ∷ tl) = (pair_cmp ns loc hd.0 hd.1 ≡ 0) × AllAttrGt ns loc tl
+
+abbrev pub SortedC14nAttrs : List C14nAttr → Type 0
+SortedC14nAttrs [] = ⊤
+SortedC14nAttrs (hd ∷ tl) = AllAttrGt hd.0 hd.1 tl × SortedC14nAttrs tl
+
+abbrev pub insert_c14n_attr : List C14nAttr → C14nAttr → Option (List C14nAttr)
+insert_c14n_attr [] item = Some [ item ]
+insert_c14n_attr (hd ∷ tl) item =
+  let c = pair_cmp item.0 item.1 hd.0 hd.1 in
+  cond (eqb c 1) None
+    (cond (eqb c 0)
+      (Some (item ∷ hd ∷ tl))
+      (elim (insert_c14n_attr tl item) [ None ↦ None | Some rest ↦ Some (hd ∷ rest) ]))
+
+abbrev pub c14n_decl_bytes : (List ℕ × List ℕ) → List ℕ
+c14n_decl_bytes decl =
+  cond (eqb (length decl.0) 0)
+    [ 32, 120, 109, 108, 110, 115, 61, 34 ]
+    ([ 32, 120, 109, 108, 110, 115, 58 ] ++ decl.0 ++ [ 61, 34 ])
+  ++ escape_c14n_attr decl.1 ++ [ 34 ]
+
+abbrev pub c14n_decls_bytes : List (List ℕ × List ℕ) → List ℕ
+c14n_decls_bytes [] = []
+c14n_decls_bytes (d ∷ ds) = c14n_decl_bytes d ++ c14n_decls_bytes ds
+
+abbrev pub c14n_attr_bytes : C14nAttr → List ℕ
+c14n_attr_bytes attr =
+  [ 32 ] ++ attr.2 ++ [ 61, 34 ] ++ escape_c14n_attr attr.3 ++ [ 34 ]
+
+abbrev pub c14n_attrs_bytes : List C14nAttr → List ℕ
+c14n_attrs_bytes [] = []
+c14n_attrs_bytes (a ∷ as_) = c14n_attr_bytes a ++ c14n_attrs_bytes as_
+
+abbrev pub c14n_comment_bytes : Bool → Bool → List ℕ → List ℕ
+c14n_comment_bytes top root_seen body =
+  cond (top && root_seen) [ 10 ] [] ++
+  [ 60, 33, 45, 45 ] ++ body ++ [ 45, 45, 62 ] ++
+  cond (top && not root_seen) [ 10 ] []
+
+abbrev pub c14n_pi_bytes : Bool → Bool → List ℕ → List ℕ → List ℕ
+c14n_pi_bytes top root_seen name body =
+  cond (top && root_seen) [ 10 ] [] ++
+  [ 60, 63 ] ++ name ++ cond (eqb (length body) 0) [] ([ 32 ] ++ body) ++ [ 63, 62 ] ++
+  cond (top && not root_seen) [ 10 ] []
+
+abbrev pub ScopeBounds : List NsFrame → ℕ → Type 0
+ScopeBounds scopes n = (k : ℕ) (f : NsFrame) → get_elem? scopes k ≡ Some f → f.0 < n
+
+abbrev pub close_c14n_rev : Nodes → List NsFrame → Option ℕ → List ℕ → Option (List NsFrame × List ℕ)
+close_c14n_rev _ [] None out = Some ([], out)
+close_c14n_rev _ [] (Some _) _ = None
+close_c14n_rev nodes (top ∷ rest) (Some owner) out =
+  cond (eqb top.0 owner) (Some (top ∷ rest, out))
+    (close_c14n_rev nodes rest (Some owner) (out ++ close_tag nodes top.0))
+close_c14n_rev nodes (top ∷ rest) None out =
+  close_c14n_rev nodes rest None (out ++ close_tag nodes top.0)
+
+abbrev pub CloseC14nUntil : Nodes → List NsFrame → Option ℕ → List ℕ → Bool → List NsFrame → List ℕ → Type 0
+CloseC14nUntil nodes scopes target out true scopes_new out_new =
+  close_c14n_rev nodes (reverse scopes) target out ≡ Some (reverse scopes_new, out_new)
+CloseC14nUntil nodes scopes target out false _ _ =
+  close_c14n_rev nodes (reverse scopes) target out ≡ None
+
+abbrev pub C14nNodeEmit : Row → ℕ → List NsFrame → Bool → Bool → List ℕ → Bool → List NsFrame → List ℕ → Type 0
+C14nNodeEmit (Element, _, name, fields) i mid_scopes root_seen _ mid_out seen scopes_new out_new =
+  (mid_scopes ≡ [] → root_seen ≡ false) ×
+  ValidFields fields ×
+  (seen ≡ true) ×
+  (decls : List (List ℕ × List ℕ)) × SortedDecls decls ×
+  (attrs : List C14nAttr) × SortedC14nAttrs attrs ×
+  (default_ns : Option (List ℕ)) × (bindings : Fields) ×
+  (scopes_new ≡ mid_scopes ++ [ (i, default_ns, bindings) ]) ×
+  (out_new ≡ mid_out ++ [ 60 ] ++ name ++ c14n_decls_bytes decls ++ c14n_attrs_bytes attrs ++ [ 62 ])
+C14nNodeEmit (TextNode, _, text, fields) _ mid_scopes root_seen _ mid_out seen scopes_new out_new =
+  (0 < length mid_scopes) × (fields ≡ []) × Valid text ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) ×
+  (out_new ≡ mid_out ++ escape_c14n_text text)
+C14nNodeEmit (CDataNode, _, body, fields) _ mid_scopes root_seen _ mid_out seen scopes_new out_new =
+  (0 < length mid_scopes) × (fields ≡ []) × Valid body ×
+  (marker [ 93, 93, 62 ] 0 body ≡ None) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) ×
+  (out_new ≡ mid_out ++ escape_c14n_text body)
+C14nNodeEmit (CommentNode, _, body, fields) _ mid_scopes root_seen with_comments mid_out seen scopes_new out_new =
+  (fields ≡ []) × Valid body ×
+  (marker [ 45, 45 ] 0 body ≡ None) × (ends_with_dash body ≡ false) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) ×
+  (out_new ≡ mid_out ++ cond with_comments (c14n_comment_bytes (eqb (length mid_scopes) 0) root_seen body) [])
+C14nNodeEmit (ProcessingInstruction target, _, body, fields) _ mid_scopes root_seen _ mid_out seen scopes_new out_new =
+  (fields ≡ []) × ValidNCName target × (reserved_target target ≡ false) ×
+  Valid body × (marker [ 63, 62 ] 0 body ≡ None) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) ×
+  (out_new ≡ mid_out ++ c14n_pi_bytes (eqb (length mid_scopes) 0) root_seen target body)
+
+abbrev pub C14nStep : Nodes → ℕ → List NsFrame → Bool → Bool → List ℕ →
+  Option Bool → List NsFrame → List ℕ → Type 0
+C14nStep _ _ _ _ _ _ None _ _ = ⊤
+C14nStep nodes i scopes root_seen with_comments out (Some seen) scopes_new out_new =
+  (row : Row) × (get_elem? nodes i ≡ Some row) ×
+  (mid_scopes : List NsFrame) × (mid_out : List ℕ) ×
+  (close_c14n_rev nodes (reverse scopes) row.1 out ≡ Some (reverse mid_scopes, mid_out)) ×
+  C14nNodeEmit row i mid_scopes root_seen with_comments mid_out seen scopes_new out_new
+
+pub data C14nTrace (nodes : Nodes) (with_comments : Bool) : ℕ → List NsFrame → Bool → List ℕ → Type 0 where
+  c14n_init : C14nTrace nodes with_comments 0 [] false []
+  c14n_step : (i : ℕ) (scopes : List NsFrame) (root_seen : Bool) (out : List ℕ)
+    (seen : Bool) (scopes_new : List NsFrame) (out_new : List ℕ) →
+    C14nTrace nodes with_comments i scopes root_seen out →
+    i < length nodes →
+    C14nStep nodes i scopes root_seen with_comments out (Some seen) scopes_new out_new →
+    C14nTrace nodes with_comments (i + 1) scopes_new seen out_new
+
+abbrev pub Canonicalized : Nodes → Bool → Option (List ℕ) → Type 0
+Canonicalized _ _ None = ⊤
+Canonicalized nodes with_comments (Some bytes) =
+  (scopes : List NsFrame) × (mid : List ℕ) ×
+  C14nTrace nodes with_comments (length nodes) scopes true mid ×
+  (close_c14n_rev nodes (reverse scopes) None mid ≡ Some ([], bytes))
+
+abbrev pub CanonicalXml : List ℕ → Bool → Option (List ℕ) → Type 0
+CanonicalXml _ _ None = ⊤
+CanonicalXml input with_comments (Some bytes) =
+  (rows : Nodes) × Parsed input (Some rows) × Canonicalized rows with_comments (Some bytes)

@@ -3137,5 +3137,459 @@ pub fn parse_events(input: &[u8]) -> Result<Vec<XmlEvent>, usize>
     }
 }
 
+#[total]
+fn append_c14n_text_byte(out: &mut Vec<u8>, byte: u8)
+    ensures { out.new ≡ out.old ++ specs.c14n_text_byte byte }
+{
+    if byte == b'&' {
+        append_bytes(out, b"&amp;");
+    } else if byte == b'<' {
+        append_bytes(out, b"&lt;");
+    } else if byte == b'>' {
+        append_bytes(out, b"&gt;");
+    } else if byte == b'\r' {
+        append_bytes(out, b"&#xD;");
+    } else {
+        out.push(byte);
+    }
+}
+
+/// Escape text or CDATA character content according to W3C Canonical XML 1.0.
+#[total]
+pub fn escape_c14n_text(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.escape_c14n_text text.now }
+{
+    let mut out = Vec::new();
+    for &byte in text {
+        append_c14n_text_byte(&mut out, byte);
+    }
+    out
+}
+
+#[total]
+fn append_c14n_attr_byte(out: &mut Vec<u8>, byte: u8)
+    ensures { out.new ≡ out.old ++ specs.c14n_attr_byte byte }
+{
+    if byte == b'&' {
+        append_bytes(out, b"&amp;");
+    } else if byte == b'<' {
+        append_bytes(out, b"&lt;");
+    } else if byte == b'"' {
+        append_bytes(out, b"&quot;");
+    } else if byte == b'\t' {
+        append_bytes(out, b"&#x9;");
+    } else if byte == b'\n' {
+        append_bytes(out, b"&#xA;");
+    } else if byte == b'\r' {
+        append_bytes(out, b"&#xD;");
+    } else {
+        out.push(byte);
+    }
+}
+
+/// Escape an attribute value according to W3C Canonical XML 1.0.
+#[total]
+pub fn escape_c14n_attribute(value: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.escape_c14n_attr value.now }
+{
+    let mut out = Vec::new();
+    for &byte in value {
+        append_c14n_attr_byte(&mut out, byte);
+    }
+    out
+}
+
+#[total]
+fn bytes_cmp(a: &[u8], b: &[u8]) -> u8
+    ensures { result ≡ specs.bytes_cmp a.now b.now }
+{
+    let mut ra = a;
+    let mut rb = b;
+    'bcmp: loop {
+        match (ra.split_first(), rb.split_first()) {
+            (Some((&x, ta)), Some((&y, tb))) => {
+                if x < y {
+                    return 0;
+                }
+                if x > y {
+                    return 2;
+                }
+                ra = ta;
+                rb = tb;
+            }
+            (None, Some(_)) => return 0,
+            (Some(_), None) => return 2,
+            (None, None) => return 1,
+        }
+    }
+}
+
+#[total]
+fn pair_cmp(a0: &[u8], a1: &[u8], b0: &[u8], b1: &[u8]) -> u8
+    ensures { result ≡ specs.pair_cmp a0.now a1.now b0.now b1.now }
+{
+    let c = bytes_cmp(a0, b0);
+    if c != 1 {
+        c
+    } else {
+        bytes_cmp(a1, b1)
+    }
+}
+
+type C14nAttr = (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>);
+
+#[total]
+fn insert_c14n_ns(
+    decls: &[(Vec<u8>, Vec<u8>)],
+    prefix: Vec<u8>,
+    uri: Vec<u8>,
+) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
+    ensures { result ≡ specs.insert_c14n_ns decls.now (prefix, uri) }
+{
+    let mut out = Vec::new();
+    let mut placed = false;
+    for item in decls {
+        if !placed {
+            let c = bytes_cmp(prefix.as_slice(), item.0.as_slice());
+            if c == 1 {
+                return None;
+            }
+            if c == 0 {
+                out.push((clone_bytes(prefix.as_slice()), clone_bytes(uri.as_slice())));
+                placed = true;
+            }
+        }
+        out.push((clone_bytes(item.0.as_slice()), clone_bytes(item.1.as_slice())));
+    }
+    if !placed {
+        out.push((prefix, uri));
+    }
+    Some(out)
+}
+
+#[total]
+fn insert_c14n_attr(
+    attrs: &[C14nAttr],
+    ns_uri: Vec<u8>,
+    local: Vec<u8>,
+    qname: Vec<u8>,
+    value: Vec<u8>,
+) -> Option<Vec<C14nAttr>>
+    ensures { result ≡ specs.insert_c14n_attr attrs.now (ns_uri, local, qname, value) }
+{
+    let mut out = Vec::new();
+    let mut placed = false;
+    for item in attrs {
+        if !placed {
+            let c = pair_cmp(ns_uri.as_slice(), local.as_slice(), item.0.as_slice(), item.1.as_slice());
+            if c == 1 {
+                return None;
+            }
+            if c == 0 {
+                out.push((
+                    clone_bytes(ns_uri.as_slice()),
+                    clone_bytes(local.as_slice()),
+                    clone_bytes(qname.as_slice()),
+                    clone_bytes(value.as_slice()),
+                ));
+                placed = true;
+            }
+        }
+        out.push((
+            clone_bytes(item.0.as_slice()),
+            clone_bytes(item.1.as_slice()),
+            clone_bytes(item.2.as_slice()),
+            clone_bytes(item.3.as_slice()),
+        ));
+    }
+    if !placed {
+        out.push((ns_uri, local, qname, value));
+    }
+    Some(out)
+}
+
+#[total]
+fn validate_raw_attrs(fields: &[(Vec<u8>, Vec<u8>)]) -> bool
+    ensures { result ≡ true → specs.ValidFields fields.now }
+{
+    let mut i = 0;
+    'vraw: while i < fields.len() {
+        let key = fields[i].0.as_slice();
+        let value = fields[i].1.as_slice();
+        if !is_valid_name(key) || has_key(fields.split_at(i).0, key) || invalid_offset(value).is_some() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[total]
+fn build_c14n_ns_decls(
+    scopes: &[NsFrame],
+    parent_default: &Option<Vec<u8>>,
+    default_ns: &Option<Vec<u8>>,
+    bindings: &[(Vec<u8>, Vec<u8>)],
+) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
+    ensures { elim result [ None ↦ ⊤ | Some ds ↦ specs.SortedDecls ds ] }
+{
+    let mut decls = Vec::new();
+    if !opt_bytes_eq(default_ns, parent_default) {
+        let val = match default_ns {
+            None => Vec::new(),
+            Some(uri) => clone_bytes(uri.as_slice()),
+        };
+        decls = insert_c14n_ns(&decls, Vec::new(), val)?;
+    }
+    for pair in bindings {
+        let prefix = pair.0.as_slice();
+        let uri = pair.1.as_slice();
+        let existing = lookup_prefix(scopes, prefix);
+        let redundant = match &existing {
+            Some(prev) => prev.as_slice() == uri,
+            None => false,
+        };
+        if !redundant {
+            decls = insert_c14n_ns(&decls, clone_bytes(prefix), clone_bytes(uri))?;
+        }
+    }
+    Some(decls)
+}
+
+#[total]
+fn build_c14n_attrs(fields: &[(Vec<u8>, Vec<u8>)], scopes: &[NsFrame]) -> Option<Vec<C14nAttr>>
+    ensures { elim result [ None ↦ ⊤ | Some attrs ↦ specs.SortedC14nAttrs attrs ] }
+{
+    let mut attrs = Vec::new();
+    for pair in fields {
+        let key = pair.0.as_slice();
+        if key == b"xmlns" || key.starts_with(b"xmlns:") {
+            continue;
+        }
+        let (opt_prefix, local) = split_qname(key)?;
+        let ns_uri = match opt_prefix {
+            None => Vec::new(),
+            Some(prefix) => lookup_prefix(scopes, prefix)?,
+        };
+        attrs = insert_c14n_attr(
+            &attrs,
+            ns_uri,
+            clone_bytes(local),
+            clone_bytes(key),
+            clone_bytes(pair.1.as_slice()),
+        )?;
+    }
+    Some(attrs)
+}
+
+#[total]
+fn append_c14n_decls(out: &mut Vec<u8>, decls: &[(Vec<u8>, Vec<u8>)])
+    ensures { out.new ≡ out.old ++ specs.c14n_decls_bytes decls.now }
+{
+    for decl in decls {
+        if decl.0.len() == 0 {
+            append_bytes(out, b" xmlns=\"");
+        } else {
+            append_bytes(out, b" xmlns:");
+            append_bytes(out, decl.0.as_slice());
+            append_bytes(out, b"=\"");
+        }
+        let escaped = escape_c14n_attribute(decl.1.as_slice());
+        append_bytes(out, &escaped);
+        out.push(b'"');
+    }
+}
+
+#[total]
+fn append_c14n_attrs(out: &mut Vec<u8>, attrs: &[C14nAttr])
+    ensures { out.new ≡ out.old ++ specs.c14n_attrs_bytes attrs.now }
+{
+    for attr in attrs {
+        out.push(b' ');
+        append_bytes(out, attr.2.as_slice());
+        append_bytes(out, b"=\"");
+        let escaped = escape_c14n_attribute(attr.3.as_slice());
+        append_bytes(out, &escaped);
+        out.push(b'"');
+    }
+}
+
+#[total]
+fn close_c14n_until(
+    nodes: &[NodeRow],
+    scopes: &mut Vec<NsFrame>,
+    target: Option<usize>,
+    out: &mut Vec<u8>,
+) -> bool
+    requires { specs.ScopeBounds scopes.old (length nodes.now) }
+    ensures { specs.CloseC14nUntil nodes.now scopes.old target out.old result scopes.new out.new }
+    ensures bounds { specs.ScopeBounds scopes.new (length nodes.now) }
+{
+    'close_c14n: while scopes.len() > 0 {
+        let top = scopes[scopes.len() - 1].0;
+        if let Some(owner) = target {
+            if top == owner {
+                return true;
+            }
+        }
+        scopes.pop();
+        append_bytes(out, b"</");
+        append_bytes(out, nodes[top].2.as_slice());
+        out.push(b'>');
+    }
+    target.is_none()
+}
+
+#[total]
+fn canonicalize_node(
+    nodes: &[NodeRow],
+    i: usize,
+    scopes: &mut Vec<NsFrame>,
+    root_seen: bool,
+    with_comments: bool,
+    out: &mut Vec<u8>,
+) -> Option<bool>
+    requires { i < length nodes.now × specs.ScopeBounds scopes.old (length nodes.now) }
+    ensures { specs.C14nStep nodes.now i scopes.old root_seen with_comments out.old result scopes.new out.new }
+    ensures bounds { specs.ScopeBounds scopes.new (length nodes.now) }
+{
+    let row = &nodes[i];
+    if !close_c14n_until(nodes, scopes, row.1, out) {
+        return None;
+    }
+    match &row.0 {
+        NodeKind::Element => {
+            if scopes.len() == 0 && root_seen {
+                return None;
+            }
+            let name = row.2.as_slice();
+            if !validate_raw_attrs(&row.3) {
+                return None;
+            }
+            let parent_default = if scopes.len() == 0 {
+                None
+            } else {
+                clone_opt_bytes(&scopes[scopes.len() - 1].1)
+            };
+            let (default_ns, bindings) = collect_decls(&row.3, &parent_default)?;
+            let decls = build_c14n_ns_decls(scopes, &parent_default, &default_ns, &bindings)?;
+            scopes.push((i, default_ns, bindings));
+            let (opt_prefix, local) = split_qname(name)?;
+            if opt_prefix.is_none() && local == b"xmlns" {
+                return None;
+            }
+            if let Some(prefix) = opt_prefix {
+                if lookup_prefix(scopes, prefix).is_none() {
+                    return None;
+                }
+            }
+            let attrs = build_c14n_attrs(&row.3, scopes)?;
+            out.push(b'<');
+            append_bytes(out, name);
+            append_c14n_decls(out, &decls);
+            append_c14n_attrs(out, &attrs);
+            out.push(b'>');
+            Some(true)
+        }
+        NodeKind::TextNode => {
+            if scopes.len() == 0 || row.3.len() > 0 || invalid_offset(row.2.as_slice()).is_some() {
+                return None;
+            }
+            let escaped = escape_c14n_text(row.2.as_slice());
+            append_bytes(out, &escaped);
+            Some(root_seen)
+        }
+        NodeKind::CDataNode => {
+            let data = row.2.as_slice();
+            if scopes.len() == 0 || row.3.len() > 0 || invalid_offset(data).is_some() || marker(data, b"]]>").is_some() {
+                return None;
+            }
+            let escaped = escape_c14n_text(data);
+            append_bytes(out, &escaped);
+            Some(root_seen)
+        }
+        NodeKind::CommentNode => {
+            let data = row.2.as_slice();
+            if row.3.len() > 0 || invalid_offset(data).is_some() || marker(data, b"--").is_some() || ends_with_dash(data) {
+                return None;
+            }
+            if with_comments {
+                let top = scopes.len() == 0;
+                if top && root_seen {
+                    out.push(b'\n');
+                }
+                append_bytes(out, b"<!--");
+                append_bytes(out, data);
+                append_bytes(out, b"-->");
+                if top && !root_seen {
+                    out.push(b'\n');
+                }
+            }
+            Some(root_seen)
+        }
+        NodeKind::ProcessingInstruction(target) => {
+            let name = target.as_slice();
+            let data = row.2.as_slice();
+            if row.3.len() > 0 || !is_ncname(name) || reserved_target(name)
+                || invalid_offset(data).is_some() || marker(data, b"?>").is_some()
+            {
+                return None;
+            }
+            let top = scopes.len() == 0;
+            if top && root_seen {
+                out.push(b'\n');
+            }
+            append_bytes(out, b"<?");
+            append_bytes(out, name);
+            if data.len() > 0 {
+                out.push(b' ');
+                append_bytes(out, data);
+            }
+            append_bytes(out, b"?>");
+            if top && !root_seen {
+                out.push(b'\n');
+            }
+            Some(root_seen)
+        }
+    }
+}
+
+/// Serialize a preorder DOM arena to W3C Canonical XML 1.0 (C14N 1.0) UTF-8 bytes.
+/// Validates XML 1.0 well-formedness and XML Namespaces 1.0, sorts namespace
+/// declarations and attributes lexicographically, eliminates redundant namespace
+/// declarations, expands empty elements to start/end tag pairs, replaces CDATA
+/// with escaped text, and omits or preserves comments per `with_comments`.
+#[total]
+pub fn canonicalize_dom(nodes: &[NodeRow], with_comments: bool) -> Option<Vec<u8>>
+    ensures { specs.Canonicalized nodes.now with_comments result }
+{
+    let mut out = Vec::new();
+    let mut scopes = Vec::new();
+    let mut root_seen = false;
+    let mut i = 0;
+    'c14n: while i < nodes.len() {
+        let Some(seen) = canonicalize_node(nodes, i, &mut scopes, root_seen, with_comments, &mut out) else {
+            return None;
+        };
+        root_seen = seen;
+        i += 1;
+    }
+    if !root_seen {
+        return None;
+    }
+    let _ = close_c14n_until(nodes, &mut scopes, None, &mut out);
+    Some(out)
+}
+
+/// Parse an XML 1.0 document and render it in W3C Canonical XML 1.0 (C14N 1.0).
+/// Returns None if the input is not well-formed XML 1.0 or violates XML Namespaces 1.0.
+#[total]
+pub fn canonicalize_xml(input: &[u8], with_comments: bool) -> Option<Vec<u8>>
+    ensures { specs.CanonicalXml input.now with_comments result }
+{
+    let rows = parse_dom(input)?;
+    canonicalize_dom(&rows, with_comments)
+}
+
 #[cfg(test)]
 mod tests;

@@ -25,6 +25,7 @@ pub mod Serialize
 pub mod Namespaces
 pub mod QueryParse
 pub mod Stream
+pub mod Canonical
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 

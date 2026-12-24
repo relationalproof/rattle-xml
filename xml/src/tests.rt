@@ -1375,3 +1375,43 @@ fn xpath_positional_predicates() {
     assert!(super::compile_css(b"a[1]").is_none());
     assert!(super::compile_css(b"a[last()]").is_none());
 }
+
+#[test]
+fn canonical_xml_1_0() {
+    // Escaping helpers.
+    assert!(super::escape_c14n_text(b"&<>\"'\t\n\r").as_slice() == b"&amp;&lt;&gt;\"'\t\n&#xD;");
+    assert!(super::escape_c14n_attribute(b"&<>\"'\t\n\r").as_slice() == b"&amp;&lt;>&quot;'&#x9;&#xA;&#xD;");
+
+    // Empty element expansion, XML declaration stripping, CDATA replacement.
+    let Some(c0) = super::canonicalize_xml(b"<?xml version='1.0' encoding='UTF-8'?><a/>", false) else { panic!() };
+    assert!(c0.as_slice() == b"<a></a>");
+    let Some(c1) = super::canonicalize_xml(b"<r><![CDATA[<&>\"'\r\n]]></r>", false) else { panic!() };
+    assert!(c1.as_slice() == b"<r>&lt;&amp;&gt;\"'\n</r>");
+
+    // Attribute sorting: unprefixed first by local name, then prefixed by (ns_uri, local_name).
+    let Some(c2) = super::canonicalize_xml(
+        b"<r xmlns:a='urn:2' xmlns:b='urn:1' a:k='1' b:k='2' z='3' a='4'/>",
+        false,
+    ) else { panic!() };
+    assert!(c2.as_slice() == b"<r xmlns:a=\"urn:2\" xmlns:b=\"urn:1\" a=\"4\" z=\"3\" b:k=\"2\" a:k=\"1\"></r>");
+
+    // Redundant namespace declaration elimination and rebinding.
+    let Some(c3) = super::canonicalize_xml(
+        b"<r xmlns='urn:def' xmlns:a='urn:a' xmlns:xml='http://www.w3.org/XML/1998/namespace'><c xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b'><d xmlns=''/><e xmlns=''><f xmlns=''/></e></c></r>",
+        false,
+    ) else { panic!() };
+    assert!(c3.as_slice() == b"<r xmlns=\"urn:def\" xmlns:a=\"urn:a\"><c xmlns:b=\"urn:b\"><d xmlns=\"\"></d><e xmlns=\"\"><f></f></e></c></r>");
+
+    // Comments omitted vs preserved, PIs before/after root get C14N newlines.
+    let doc_c = b"<?pi a?><!--c1--><r><!--c2--><a/></r><!--c3--><?pi2?>";
+    let Some(no_c) = super::canonicalize_xml(doc_c, false) else { panic!() };
+    assert!(no_c.as_slice() == b"<?pi a?>\n<r><a></a></r>\n<?pi2?>");
+    let Some(with_c) = super::canonicalize_xml(doc_c, true) else { panic!() };
+    assert!(with_c.as_slice() == b"<?pi a?>\n<!--c1-->\n<r><!--c2--><a></a></r>\n<!--c3-->\n<?pi2?>");
+
+    // Rejects invalid XML, unbound prefixes, duplicate expanded attributes, and colon in PI target.
+    assert!(super::canonicalize_xml(b"<a:b/>", false).is_none());
+    assert!(super::canonicalize_xml(b"<r xmlns:p='urn:1' xmlns:q='urn:1' p:k='1' q:k='2'/>", false).is_none());
+    assert!(super::canonicalize_xml(b"<?a:b x?><r/>", false).is_none());
+    assert!(super::canonicalize_dom(&[], false).is_none());
+}
