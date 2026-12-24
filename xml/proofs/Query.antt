@@ -7,7 +7,10 @@ from RattleGenerated.Prelude use Bool, List, None, Option, inl, inr, Some, [], c
   ◌++◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌↔◌
 from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, get_elem?-eq-none
-from Rattle.xml.specs use Nodes, Row, QueryStep, element_kind, matches_row, reachable, evaluate, evaluate_union, or_masks, positions, select, select_union, walk
+from Rattle.xml.specs use Nodes, Row, QueryStep, element_kind, false_mask, matches_row, next_par_on, next_root_on, prev_active, reachable, evaluate, evaluate_union, or_masks, positions, select, select_union, walk, walk_axis, walk_sibling
+from Rattle.xml.types use Child, Descendant, NextSibling, FollowingSibling
+from std.Path use ap, sym, ◌∙◌
+from native.List use set
 
 -- The next returned index is at least one greater than the last one.
 abbrev pub Ordered : ℕ → List ℕ → Type 0
@@ -50,20 +53,55 @@ exact i (suc k) (true ∷ rest) =
 pub bit_at-returns {𝓁} : needs.bit_at-returns-goal {𝓁}
 bit_at-returns known = grind get_elem?-eq-none
 
-walk_length : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : QueryStep)
-  (scope : List Bool) (rows : Nodes) → length (walk first context prev step scope rows) ≡ length rows
-walk_length _ _ _ _ _ [] = refl
-walk_length first context prev step scope (row ∷ rows) =
-  let here = reachable first context prev step.0 scope row.1 in
-  let ih = walk_length first context prev step (scope ++ [ here ]) rows in
+false_mask_snoc : (n : ℕ) → false_mask n ++ [ false ] ≡ false_mask (suc n)
+false_mask_snoc zero = refl
+false_mask_snoc (suc n) = ap (λ xs. false ∷ xs) (false_mask_snoc n)
+
+pub false_mask-zeros-preserved {𝓁} : needs.false_mask-zeros-preserved-goal {𝓁}
+false_mask-zeros-preserved known =
+  let step : known.i.result ≡ suc known.zeros.i = omega in
+  (omega,
+   known.push.ensures.value ∙
+   ap (λ xs. xs ++ [ false ]) known.zeros.invariant.1 ∙
+   false_mask_snoc known.zeros.i ∙
+   sym (ap false_mask step))
+
+walk_length : (first : Bool) (context : Option ℕ) (prev : List Bool) (deep : Bool) (step : QueryStep)
+  (scope : List Bool) (rows : Nodes) → length (walk first context prev deep step scope rows) ≡ length rows
+walk_length _ _ _ _ _ _ [] = refl
+walk_length first context prev deep step scope (row ∷ rows) =
+  let here = reachable first context prev deep scope row.1 in
+  let ih = walk_length first context prev deep step (scope ++ [ here ]) rows in
   grind
+
+walk_sibling_length : (adjacent first : Bool) (context : Option ℕ) (prev : List Bool) (step : QueryStep)
+  (root_on : Bool) (par_on : List Bool) (idx : ℕ) (rows : Nodes) →
+  length (walk_sibling adjacent first context prev step root_on par_on idx rows) ≡ length rows
+walk_sibling_length _ _ _ _ _ _ _ _ [] = refl
+walk_sibling_length adjacent first context prev step root_on par_on idx (row ∷ rows) =
+  let is_el = element_kind row.0 in
+  let active = prev_active first context prev idx in
+  let ih = walk_sibling_length adjacent first context prev step
+      (next_root_on adjacent is_el row.1 root_on active)
+      (next_par_on adjacent is_el row.1 par_on active)
+      (idx + 1) rows in
+  grind
+
+walk_axis_length : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : QueryStep)
+  (rows : Nodes) → length (walk_axis first context prev step rows) ≡ length rows
+walk_axis_length first context prev step rows = elim step.0 as (λ a. length (walk_axis first context prev (a, step.1, step.2) rows) ≡ length rows) [
+    Child ↦ walk_length first context prev false (Child, step.1, step.2) [] rows
+  | Descendant ↦ walk_length first context prev true (Descendant, step.1, step.2) [] rows
+  | NextSibling ↦ walk_sibling_length true first context prev (NextSibling, step.1, step.2) false (false_mask (length rows)) 0 rows
+  | FollowingSibling ↦ walk_sibling_length false first context prev (FollowingSibling, step.1, step.2) false (false_mask (length rows)) 0 rows
+  ]
 
 bounded : (rows : Nodes) (context : Option ℕ) (first : Bool) (prev : List Bool)
   (steps : List QueryStep) → length prev ≤ length rows →
   length (evaluate rows context first prev steps) ≤ length rows
 bounded _ _ _ _ [] ok = ok
 bounded rows context first prev (step ∷ rest) _ =
-  bounded rows context false _ rest (omega (walk_length first context prev step [] rows))
+  bounded rows context false _ rest (omega (walk_axis_length first context prev step rows))
 
 pub in_bounds : (rows : Nodes) (context : Option ℕ) (steps : List QueryStep) (i : ℕ) →
   Contains i (select rows context steps) → i < length rows
@@ -90,19 +128,41 @@ abbrev pub Elements : Nodes → List Bool → Type 0
 Elements rows mask = (i : ℕ) → get_elem? mask i ≡ Some true →
   (row : Row) × (get_elem? rows i ≡ Some row) × (element_kind row.0 ≡ true)
 
-walk_elements : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : QueryStep)
-  (scope : List Bool) (rows : Nodes) → Elements rows (walk first context prev step scope rows)
-walk_elements _ _ _ _ _ [] _ found = absurd (cc)
-walk_elements _ _ _ _ _ (row ∷ _) zero found = (row, refl, grind)
-walk_elements first context prev step scope (row ∷ rows) (suc i) found =
-  let here = reachable first context prev step.0 scope row.1 in
-  walk_elements first context prev step (scope ++ [ here ]) rows i found
+walk_elements : (first : Bool) (context : Option ℕ) (prev : List Bool) (deep : Bool) (step : QueryStep)
+  (scope : List Bool) (rows : Nodes) → Elements rows (walk first context prev deep step scope rows)
+walk_elements _ _ _ _ _ _ [] _ found = absurd (cc)
+walk_elements _ _ _ _ _ _ (row ∷ _) zero found = (row, refl, grind)
+walk_elements first context prev deep step scope (row ∷ rows) (suc i) found =
+  let here = reachable first context prev deep scope row.1 in
+  walk_elements first context prev deep step (scope ++ [ here ]) rows i found
+
+walk_sibling_elements : (adjacent first : Bool) (context : Option ℕ) (prev : List Bool) (step : QueryStep)
+  (root_on : Bool) (par_on : List Bool) (idx : ℕ) (rows : Nodes) →
+  Elements rows (walk_sibling adjacent first context prev step root_on par_on idx rows)
+walk_sibling_elements _ _ _ _ _ _ _ _ [] _ found = absurd (cc)
+walk_sibling_elements _ _ _ _ _ _ _ _ (row ∷ _) zero found = (row, refl, grind)
+walk_sibling_elements adjacent first context prev step root_on par_on idx (row ∷ rows) (suc i) found =
+  let is_el = element_kind row.0 in
+  let active = prev_active first context prev idx in
+  walk_sibling_elements adjacent first context prev step
+    (next_root_on adjacent is_el row.1 root_on active)
+    (next_par_on adjacent is_el row.1 par_on active)
+    (idx + 1) rows i found
+
+walk_axis_elements : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : QueryStep)
+  (rows : Nodes) → Elements rows (walk_axis first context prev step rows)
+walk_axis_elements first context prev step rows = elim step.0 as (λ a. Elements rows (walk_axis first context prev (a, step.1, step.2) rows)) [
+    Child ↦ walk_elements first context prev false (Child, step.1, step.2) [] rows
+  | Descendant ↦ walk_elements first context prev true (Descendant, step.1, step.2) [] rows
+  | NextSibling ↦ walk_sibling_elements true first context prev (NextSibling, step.1, step.2) false (false_mask (length rows)) 0 rows
+  | FollowingSibling ↦ walk_sibling_elements false first context prev (FollowingSibling, step.1, step.2) false (false_mask (length rows)) 0 rows
+  ]
 
 elements : (rows : Nodes) (context : Option ℕ) (first : Bool) (prev : List Bool)
   (steps : List QueryStep) → Elements rows prev → Elements rows (evaluate rows context first prev steps)
 elements _ _ _ _ [] ok = ok
 elements rows context first prev (step ∷ rest) _ =
-  elements rows context false _ rest (walk_elements first context prev step [] rows)
+  elements rows context false _ rest (walk_axis_elements first context prev step rows)
 
 pub select_elements : (rows : Nodes) (context : Option ℕ) (steps : List QueryStep) (i : ℕ) →
   Contains i (select rows context steps) →

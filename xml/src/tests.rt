@@ -598,19 +598,22 @@ fn class_words_and_attribute_comparisons() {
 
 #[test]
 fn query_paths_and_context() {
-    use super::select;
+    use super::{QueryAxis, select};
     let Some(rows) = super::parse_dom(b"<?a?><r><a><a><b/>x</a><b/></a><a/><b/><!--b--></r>") else { panic!() };
     assert!(select(&rows, None, &[]).len() == 0);
-    let wildcard = [(false, Vec::new(), Vec::new())];
+    let wildcard = [(QueryAxis::Child, Vec::new(), Vec::new())];
     let root = select(&rows, None, &wildcard);
     assert!(root.len() == 1 && root[0] == 1);
     let children = select(&rows, Some(2), &wildcard);
     assert!(children.len() == 2 && children[0] == 3 && children[1] == 6);
     assert!(select(&rows, Some(99), &wildcard).len() == 0);
-    let b = [(true, Vec::from(b"b"), Vec::new())];
+    let b = [(QueryAxis::Descendant, Vec::from(b"b"), Vec::new())];
     let hits = select(&rows, Some(2), &b);
     assert!(hits.len() == 2 && hits[0] == 4 && hits[1] == 6);
-    let nested = [(true, Vec::from(b"a"), Vec::new()), (true, Vec::from(b"b"), Vec::new())];
+    let nested = [
+        (QueryAxis::Descendant, Vec::from(b"a"), Vec::new()),
+        (QueryAxis::Descendant, Vec::from(b"b"), Vec::new()),
+    ];
     let distinct = select(&rows, None, &nested);
     assert!(distinct.len() == 2 && distinct[0] == 4 && distinct[1] == 6);
     assert!(select(&rows, Some(7), &nested).len() == 0);
@@ -618,12 +621,15 @@ fn query_paths_and_context() {
 
 #[test]
 fn query_compound_filters() {
-    use super::{AttrOp, select};
+    use super::{AttrOp, QueryAxis, select};
     let Some(rows) = super::parse_dom(b"<r><a id='1' class='x y'/><a id='2' class='xy'/><a class='y'/></r>") else { panic!() };
     let mut filters = Vec::new();
     filters.push((Vec::from(b"class"), AttrOp::Word, Vec::from(b"y")));
     filters.push((Vec::from(b"id"), AttrOp::Present, Vec::new()));
-    let path = [(false, Vec::from(b"r"), Vec::new()), (false, Vec::from(b"a"), filters)];
+    let path = [
+        (QueryAxis::Child, Vec::from(b"r"), Vec::new()),
+        (QueryAxis::Child, Vec::from(b"a"), filters),
+    ];
     let hits = select(&rows, None, &path);
     assert!(hits.len() == 1 && hits[0] == 1);
 }
@@ -963,9 +969,10 @@ fn compile_and_query_css_and_xpath() {
 
 #[test]
 fn compile_query_rejects_invalid_syntax() {
-    let bad_css: [&[u8]; 13] = [
-        b"", b"n ", b"n >", b"n[", b"n[foo='bar]", b"n#", b"n.",
-        b"n, b", b":root", b"n:first-child", b"n + n", b"n|q", b"n\x00",
+    let bad_css: [&[u8]; 15] = [
+        b"", b"n ", b"n >", b"n +", b"n ~", b"+ n", b"~ n",
+        b"n[", b"n[foo='bar]", b"n#", b"n.",
+        b"n, b", b":root", b"n:first-child", b"n\x00",
     ];
     for s in bad_css {
         assert!(super::compile_css(s).is_none());
@@ -1312,4 +1319,30 @@ fn union_compilers_reject_invalid() {
     ns.push((Vec::from(b"a"), Vec::from(b"urn:a")));
     assert!(super::compile_xpath_ns_union(b"//a:item | //missing:item", &ns).is_none());
     assert!(super::compile_xpath_ns_union(b"//a:item |", &ns).is_none());
+}
+
+#[test]
+fn css_sibling_combinators() {
+    let doc = b"<r><a id='1' class='x'/>text<!--c--><?pi?><b id='2'/><b id='3' class='y'/><c id='4'/><a id='5'/><b id='6'/><d id='7'><b id='8'/><b id='9'/></d></r>";
+    let Some(rows) = super::parse_dom(doc) else { panic!() };
+    // Adjacent sibling skips text, comments, and PIs.
+    let Some(adj) = super::query_css(&rows, None, b"a + b") else { panic!() };
+    assert!(adj.len() == 2 && adj[0] == 5 && adj[1] == 9);
+    // General following sibling matches all later matching element siblings under the same parent.
+    let Some(sib) = super::query_css(&rows, None, b"a ~ b") else { panic!() };
+    assert!(sib.len() == 3 && sib[0] == 5 && sib[1] == 6 && sib[2] == 9);
+    // Chained sibling combinators and unions.
+    let Some(chain) = super::query_css(&rows, None, b"a + b + b") else { panic!() };
+    assert!(chain.len() == 1 && chain[0] == 6);
+    let Some(mixed) = super::query_css(&rows, None, b"a + b ~ c") else { panic!() };
+    assert!(mixed.len() == 1 && mixed[0] == 7);
+    let Some(tight) = super::query_css(&rows, None, b"a+b, b+c") else { panic!() };
+    assert!(tight.len() == 3 && tight[0] == 5 && tight[1] == 7 && tight[2] == 9);
+    // Context-scoped sibling query inside <d>.
+    let Some(sub) = super::query_css(&rows, Some(10), b"b + b") else { panic!() };
+    assert!(sub.len() == 1 && sub[0] == 12);
+    // Reject malformed sibling combinators.
+    assert!(super::compile_css(b"a + + b").is_none());
+    assert!(super::compile_css(b"a > + b").is_none());
+    assert!(super::compile_css(b"a + > b").is_none());
 }

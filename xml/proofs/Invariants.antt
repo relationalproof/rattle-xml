@@ -6,7 +6,7 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
-from Rattle.xml.crate.given use walk-given, select-given, merge_masks-given, eval_steps-given, select_union-given
+from Rattle.xml.crate.given use false_mask-given, walk_tree-given, walk_sibling-given, select-given, merge_masks-given, eval_steps-given, select_union-given
 from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
 from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, walk_ns-given, select_ns-given, eval_ns_steps-given, select_ns_union-given
@@ -146,11 +146,27 @@ matches_filters = record {
     specs.matches_filters now.fields.now now.filters.now;
 }
 
-abbrev pub walk {𝓁} : walk-given {𝓁, _}
-walk = record {
+abbrev pub false_mask {𝓁} : false_mask-given {𝓁, _}
+false_mask = record {
+  zeros = λ now. (now.i ≤ now.n) × (now.out ≡ specs.false_mask now.i);
+  zeros-measure = λ now. now.n - now.i;
+}
+
+abbrev pub walk_tree {𝓁} : walk_tree-given {𝓁, _}
+walk_tree = record {
   loop-row = λ now. now.hits ++
-    specs.walk now.first now.context now.prev.now now.step.now now.scope now.row-iterator ≡
-    specs.walk now.first now.context now.prev.now now.step.now [] now.rows.now;
+    specs.walk now.first now.context now.prev.now now.deep now.step.now now.scope now.row-iterator ≡
+    specs.walk now.first now.context now.prev.now now.deep now.step.now [] now.rows.now;
+}
+
+abbrev pub walk_sibling {𝓁} : walk_sibling-given {𝓁, _}
+walk_sibling = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.hits ++
+      specs.walk_sibling now.adjacent now.first now.context now.prev.now now.step.now
+        now.root_on now.par_on now.idx now.row-iterator ≡
+      specs.walk_sibling now.adjacent now.first now.context now.prev.now now.step.now
+        false (specs.false_mask (length now.rows.now)) 0 now.rows.now);
 }
 
 abbrev pub select {𝓁} : select-given {𝓁, _}

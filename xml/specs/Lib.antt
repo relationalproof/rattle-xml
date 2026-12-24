@@ -1,6 +1,7 @@
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
 from Rattle.xml.types use AttrOp, Present, Equal, Word, Prefix, Suffix, Substring
+from Rattle.xml.types use QueryAxis, Child, Descendant, NextSibling, FollowingSibling
 from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
 from Rattle.xml.types use XmlEvent, StartElement, EndElement, EmptyElement, Characters, CDataSection, CommentEvent, PiEvent
 from Rattle.xml.types use PullResult, Event, NeedMore, Eof, Error
@@ -9,7 +10,8 @@ from Rattle.core.specs.Text.Utf8 use IsFirst, encode, encode_all
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, take, eqb, false, leb, length, ltb, min, not, refl, true, ℕ, ⊤,
     ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌
-from native.List use get_elem?, length-append
+from Prim.Native.Nat use zero, suc
+from native.List use get_elem?, length-append, set
 from std.List use append_assoc, reverse
 
 -- XML 1.0 element character data, expressed as UTF-8 bytes.
@@ -719,7 +721,7 @@ reachable first context prev deep scope owner = direct first context prev owner 
   (deep && elim owner [ None ↦ false | Some i ↦ bit_at scope i ])
 
 abbrev pub QueryStep : Type 0
-QueryStep = Bool × List ℕ × Filters
+QueryStep = QueryAxis × List ℕ × Filters
 
 abbrev pub element_kind : NodeKind → Bool
 element_kind Element = true
@@ -735,18 +737,63 @@ abbrev pub matches_row : Row → QueryStep → Bool
 matches_row row step = element_kind row.0 &&
   (eqb (length step.1) 0 || list_eq eqb row.2 step.1) && matches_filters row.3 step.2
 
+abbrev pub false_mask : ℕ → List Bool
+false_mask zero = []
+false_mask (suc n) = false ∷ false_mask n
+
+abbrev pub prev_active : Bool → Option ℕ → List Bool → ℕ → Bool
+prev_active true context _ idx = elim context [ None ↦ false | Some c ↦ eqb idx c ]
+prev_active false _ prev idx = bit_at prev idx
+
 -- scope holds exactly the prior rows reachable along this axis, including
 -- nonmatching intermediate elements. Only hits feed the next step.
-abbrev pub walk : Bool → Option ℕ → List Bool → QueryStep → List Bool → Nodes → List Bool
-walk _ _ _ _ _ [] = []
-walk first context prev step scope (row ∷ rest) =
-  let inside = reachable first context prev step.0 scope row.1 in
-  (inside && matches_row row step) ∷ walk first context prev step (scope ++ [ inside ]) rest
+abbrev pub walk : Bool → Option ℕ → List Bool → Bool → QueryStep → List Bool → Nodes → List Bool
+walk _ _ _ _ _ _ [] = []
+walk first context prev deep step scope (row ∷ rest) =
+  let inside = reachable first context prev deep scope row.1 in
+  (inside && matches_row row step) ∷ walk first context prev deep step (scope ++ [ inside ]) rest
+
+abbrev pub next_root_on : Bool → Bool → Option ℕ → Bool → Bool → Bool
+next_root_on adjacent is_el owner root_on active = cond is_el
+  (elim owner [ None ↦ cond adjacent active (root_on || active) | Some _ ↦ root_on ])
+  root_on
+
+abbrev pub next_par_on : Bool → Bool → Option ℕ → List Bool → Bool → List Bool
+next_par_on adjacent is_el owner par_on active = cond is_el
+  (elim owner [
+      None ↦ par_on
+    | Some p ↦ cond (ltb p (length par_on))
+        (set par_on p (cond adjacent active (bit_at par_on p || active)))
+        par_on
+    ])
+  par_on
+
+-- Single-pass element-sibling walk for CSS + (adjacent = true) and ~ (adjacent = false).
+-- Non-element nodes (text, CDATA, comments, PIs) are skipped without altering sibling state.
+abbrev pub walk_sibling : Bool → Bool → Option ℕ → List Bool → QueryStep → Bool → List Bool → ℕ → Nodes → List Bool
+walk_sibling _ _ _ _ _ _ _ _ [] = []
+walk_sibling adjacent first context prev step root_on par_on idx (row ∷ rest) =
+  let is_el = element_kind row.0 in
+  let inside = cond is_el (elim row.1 [ None ↦ root_on | Some p ↦ bit_at par_on p ]) false in
+  let hit = inside && matches_row row step in
+  let active = prev_active first context prev idx in
+  hit ∷ walk_sibling adjacent first context prev step
+    (next_root_on adjacent is_el row.1 root_on active)
+    (next_par_on adjacent is_el row.1 par_on active)
+    (idx + 1) rest
+
+abbrev pub walk_axis : Bool → Option ℕ → List Bool → QueryStep → Nodes → List Bool
+walk_axis first context prev step rows = elim step.0 [
+    Child ↦ walk first context prev false step [] rows
+  | Descendant ↦ walk first context prev true step [] rows
+  | NextSibling ↦ walk_sibling true first context prev step false (false_mask (length rows)) 0 rows
+  | FollowingSibling ↦ walk_sibling false first context prev step false (false_mask (length rows)) 0 rows
+  ]
 
 abbrev pub evaluate : Nodes → Option ℕ → Bool → List Bool → List QueryStep → List Bool
 evaluate _ _ _ prev [] = prev
 evaluate rows context first prev (step ∷ rest) =
-  evaluate rows context false (walk first context prev step [] rows) rest
+  evaluate rows context false (walk_axis first context prev step rows) rest
 
 abbrev pub select : Nodes → Option ℕ → List QueryStep → List ℕ
 select rows context steps = positions 0 (evaluate rows context true [] steps)
