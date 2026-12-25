@@ -147,3 +147,27 @@ begin
 rescue TypeError
   puts "type"
 end
+begin
+  doc.canonicalize(Nokogiri::XML::XML_C14N_1_0, ["a"])
+  raise "accepted inclusive prefixes in inclusive C14N 1.0"
+rescue NotImplementedError
+  puts "unsupported"
+end
+begin
+  doc.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, "a")
+  raise "accepted non-array inclusive prefixes"
+rescue TypeError
+  puts "type"
+end
+begin
+  doc.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, [1])
+  raise "accepted non-string inclusive prefix element"
+rescue TypeError
+  puts "type"
+end
+begin
+  RattleXML.canonicalize_exc("<a/>")
+  raise "accepted non-document in canonicalize_exc"
+rescue TypeError
+  puts "type"
+end

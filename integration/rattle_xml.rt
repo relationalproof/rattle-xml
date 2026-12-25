@@ -141,6 +141,21 @@ pub fn canonicalize<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<V
     string(heap, encoded)
 }
 
+pub fn canonicalize_exc<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a>> {
+    let [Value::Array(rows), Value::Array(prefixes_id), Value::Bool(with_comments)] = *args else {
+        return Err("invalid XML exclusive canonicalize arguments");
+    };
+    let mut prefixes = Vec::new();
+    for &entry in heap.array_items(prefixes_id) {
+        prefixes.push(heap.raw(entry)?.to_vec());
+    }
+    let nodes = project_full(heap, rows)?;
+    let Some(encoded) = xml::canonicalize_exc_dom(&nodes, &prefixes, with_comments) else {
+        return Ok(Value::Nil);
+    };
+    string(heap, encoded)
+}
+
 pub fn parse_ns<'a>(heap: &mut Heap<'a>, input: Value<'a>) -> RubyResult<Value<'a>> {
     let nodes = match xml::try_parse_dom(heap.raw(input)?) {
         Ok(nodes) => nodes,

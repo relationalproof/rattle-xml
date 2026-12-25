@@ -147,3 +147,30 @@ rescue RattleXML::NamespaceError
   # expected
 end
 puts "PASS_C14N #{c14n_docs.length}"
+
+# 5. Verified Exclusive Canonical XML 1.0 (xml-exc-c14n) output (compared byte-for-byte in CRuby/Nokogiri).
+exc_c14n_cases = [
+  ["<r xmlns:a='urn:a' xmlns:b='urn:b'><a:c/></r>", nil],
+  ["<r xmlns:a='urn:a' xmlns:b='urn:b'><a:c/></r>", ["b"]],
+  ["<p:r xmlns='urn:def' xmlns:p='urn:p'><c/></p:r>", nil],
+  ["<p:r xmlns='urn:def' xmlns:p='urn:p'><c/></p:r>", ["#default"]],
+  ["<r xmlns:a='urn:a' xmlns:b='urn:b'><!--c--><c a:x='1'><b:d/></c></r>", nil],
+]
+exc_c14n_cases.each_with_index do |(src, inc), idx|
+  doc = Nokogiri.XML(src)
+  e0 = doc.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, inc, false)
+  raise "canonicalize_exc helper mismatch #{idx}" unless e0 == RattleXML.canonicalize_exc(doc, inc, false)
+  e1 = doc.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, inc, true)
+  raise "canonicalize_exc comments helper mismatch #{idx}" unless e1 == RattleXML.canonicalize_exc(doc, inc, true)
+  puts "EXC_C14N #{idx} 0 #{e0.bytesize}"
+  puts e0
+  puts "EXC_C14N #{idx} 1 #{e1.bytesize}"
+  puts e1
+end
+begin
+  Nokogiri.XML("<a:b/>").canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0)
+  raise "accepted unbound namespace in exclusive canonicalize"
+rescue RattleXML::NamespaceError
+  # expected
+end
+puts "PASS_EXC_C14N #{exc_c14n_cases.length}"
