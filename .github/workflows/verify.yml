@@ -115,3 +115,11 @@ jobs:
           status=$?
           set -e
           test "$status" -eq 1
+          test -f bazel-bin/xml_exc_c14n/xml_exc_c14n.verdict
+          cmp bazel-bin/xml_exc_c14n/xml_exc_c14n.verdict bazel-bin/xml_exc_c14n/xml_exc_c14n
+          printf '%s' "<r xmlns:a='urn:a' xmlns:b='urn:b'><a:c/></r>" | ./bazel-bin/xml_exc_c14n/xml_exc_c14n | cmp - <(printf '%s' '<r><a:c xmlns:a="urn:a"></a:c></r>')
+          set +e
+          printf '%s' '<a:b/>' | ./bazel-bin/xml_exc_c14n/xml_exc_c14n
+          status=$?
+          set -e
+          test "$status" -eq 1
