@@ -68,8 +68,8 @@ def _ptrace(request, pid, addr=0, data=0):
     return res
 
 
-def run_with_write_limits(data, write_limits, timeout=5.0):
-    """Run CLI under ptrace, clamping each nonempty stdout write(2) count."""
+def run_with_write_limits(data, write_limits, timeout=5.0, cli=CLI):
+    """Run a verified CLI under ptrace, clamping each nonempty stdout write(2) count."""
     if platform.machine() != "x86_64":
         raise unittest.SkipTest("ptrace register layout requires x86_64 Linux")
 
@@ -87,7 +87,7 @@ def run_with_write_limits(data, write_limits, timeout=5.0):
                 os.dup2(stdout_f.fileno(), 1)
                 os.dup2(stderr_f.fileno(), 2)
                 _ptrace(PTRACE_TRACEME, 0)
-                os.execv(str(CLI), [str(CLI)])
+                os.execv(str(cli), [str(cli)])
             except BaseException:
                 os._exit(127)
 

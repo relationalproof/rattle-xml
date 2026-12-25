@@ -4,6 +4,8 @@ from pathlib import Path
 import subprocess
 import unittest
 
+from stream import run_with_write_limits
+
 ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "bazel-bin/xml_c14n/xml_c14n"
 
@@ -127,6 +129,36 @@ class XmlC14nTests(unittest.TestCase):
             )
         self.assertEqual(res.returncode, 2)
         self.assertEqual(res.stderr, b"")
+
+    def test_short_writes_complete_cleanly(self):
+        code, stdout, stderr, counts, returns = run_with_write_limits(
+            b"<r b='2' a='1'/>", [4, 5, 100], timeout=5.0, cli=BIN
+        )
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout, b'<r a="1" b="2"></r>')
+        self.assertEqual(stderr, b"")
+        self.assertEqual(counts, [19, 15, 10])
+        self.assertEqual(returns, [4, 5, 10])
+
+    def test_zero_byte_write_immediate(self):
+        code, stdout, stderr, counts, returns = run_with_write_limits(
+            b"<r b='2' a='1'/>", [0], timeout=5.0, cli=BIN
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, b"")
+        self.assertEqual(stderr, b"")
+        self.assertEqual(counts, [19])
+        self.assertEqual(returns, [0])
+
+    def test_zero_byte_write_after_partial_write(self):
+        code, stdout, stderr, counts, returns = run_with_write_limits(
+            b"<r b='2' a='1'/>", [4, 0], timeout=5.0, cli=BIN
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, b"<r a")
+        self.assertEqual(stderr, b"")
+        self.assertEqual(counts, [19, 15])
+        self.assertEqual(returns, [4, 0])
 
 
 if __name__ == "__main__":
