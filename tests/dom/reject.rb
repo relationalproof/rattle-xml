@@ -129,3 +129,21 @@ begin
 rescue TypeError
   puts "type"
 end
+begin
+  doc.canonicalize(99)
+  raise "accepted unsupported canonicalize mode"
+rescue NotImplementedError
+  puts "unsupported"
+end
+begin
+  doc.canonicalize { true }
+  raise "ignored canonicalize block"
+rescue ArgumentError
+  puts "option"
+end
+begin
+  RattleXML.canonicalize("<a/>")
+  raise "accepted non-document in canonicalize"
+rescue TypeError
+  puts "type"
+end

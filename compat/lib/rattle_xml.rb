@@ -56,6 +56,15 @@ module RattleXML
     doc.to_xml
   end
 
+  def self.canonicalize(*args)
+    raise ArgumentError, "expected XML document and optional with_comments flag" unless (args.length == 1 || args.length == 2) && !block_given?
+    doc = args[0]
+    raise TypeError, "expected Nokogiri::XML::Document" unless doc.is_a?(Nokogiri::XML::Document)
+    with_comments = args.length == 2 ? args[1] : false
+    raise TypeError, "expected boolean with_comments flag" unless with_comments == true || with_comments == false
+    doc.canonicalize(Nokogiri::XML::XML_C14N_1_0, nil, with_comments)
+  end
+
   def self.events(*args)
     raise ArgumentError, "expected exactly one XML string" unless args.length == 1
     input = args[0]
@@ -152,6 +161,8 @@ module Nokogiri
   end
 
   module XML
+    XML_C14N_1_0 = 0
+
     class SyntaxError < Nokogiri::SyntaxError
     end
 
@@ -342,6 +353,20 @@ module Nokogiri
         raise ArgumentError, "serialization options are not supported" unless args.empty? && !block_given?
         encoded = __rattle_xml_serialize__(@arena[0])
         raise Nokogiri::XML::SyntaxError, "cannot serialize malformed XML arena" if encoded.nil?
+        encoded
+      end
+
+      def canonicalize(*args)
+        raise ArgumentError, "canonicalize block is not supported" if block_given?
+        raise ArgumentError, "wrong number of arguments" if args.length > 3
+        mode = args.length >= 1 ? args[0] : Nokogiri::XML::XML_C14N_1_0
+        raise NotImplementedError, "only XML_C14N_1_0 is supported" unless mode == Nokogiri::XML::XML_C14N_1_0
+        inclusive = args.length >= 2 ? args[1] : nil
+        raise NotImplementedError, "inclusive namespaces are not supported" unless inclusive.nil?
+        with_comments = args.length >= 3 ? args[2] : false
+        raise TypeError, "expected boolean with_comments flag" unless with_comments == true || with_comments == false
+        encoded = __rattle_xml_canonicalize__(@arena[0], with_comments)
+        raise RattleXML::NamespaceError, "cannot canonicalize invalid XML or namespace document" if encoded.nil?
         encoded
       end
     end

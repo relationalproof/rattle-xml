@@ -130,6 +130,17 @@ pub fn serialize<'a>(heap: &mut Heap<'a>, rows_val: Value<'a>) -> RubyResult<Val
     string(heap, encoded)
 }
 
+pub fn canonicalize<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a>> {
+    let [Value::Array(rows), Value::Bool(with_comments)] = *args else {
+        return Err("invalid XML canonicalize arguments");
+    };
+    let nodes = project_full(heap, rows)?;
+    let Some(encoded) = xml::canonicalize_dom(&nodes, with_comments) else {
+        return Ok(Value::Nil);
+    };
+    string(heap, encoded)
+}
+
 pub fn parse_ns<'a>(heap: &mut Heap<'a>, input: Value<'a>) -> RubyResult<Value<'a>> {
     let nodes = match xml::try_parse_dom(heap.raw(input)?) {
         Ok(nodes) => nodes,
@@ -243,7 +254,7 @@ pub fn query_ns<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value
             let [f_ns, f_local, f_op, f_val] = *heap.array_items(f) else {
                 return Err("invalid XML ns filter fields");
             };
-            filters.push((
+            filters.push(xml::NsStepPred::NsAttr(
                 ns_match(heap, f_ns)?,
                 heap.raw(f_local)?.to_vec(),
                 attr_op(f_op)?,

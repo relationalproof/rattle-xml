@@ -48,9 +48,15 @@ ser_sources = [
   "\uFEFF<?xml version='1.0' encoding='UTF-8'?><?go  x &amp; y ?><r>hi<?empty?></r>",
   "<n>" * 64 + "ok" + "</n>" * 64,
 ]
+c14n_sources = [
+  "<?xml version='1.0' encoding='UTF-8'?><r xmlns:a='urn:2' xmlns:b='urn:1' a:k='1' b:k='2' z='3' a='4'/>",
+  "<?pi a?><!--c1--><r xmlns='urn:def'><!--c2--><c xmlns='urn:def'><d xmlns=''/></c><![CDATA[<&>]]></r><!--c3--><?pi2?>",
+  "<茶 產='1' a='2'><水/></茶>",
+]
 ser_out = run!(*compat, File.join(__dir__, "serialize_ns.rb"))
 ser_lines = ser_out.lines
 ser_count = 0
+c14n_count = 0
 idx = 0
 while idx < ser_lines.length
   line = ser_lines[idx]
@@ -71,19 +77,39 @@ while idx < ser_lines.length
       abort "Serialized doc #{doc_i} diverged under CRuby/Nokogiri:\n#{body}"
     end
     ser_count += 1
+  elsif line.start_with?("C14N ")
+    _, doc_i, wc_flag, byte_len = line.strip.split(" ")
+    doc_i = doc_i.to_i
+    wc = wc_flag == "1"
+    byte_len = byte_len.to_i
+    idx += 1
+    body = +""
+    while body.bytesize < byte_len && idx < ser_lines.length
+      body << ser_lines[idx]
+      idx += 1
+    end
+    body = body.chomp("\n") if body.bytesize > byte_len
+    expected_c14n = Nokogiri::XML(c14n_sources[doc_i]) { |cfg| cfg.strict.nonet }
+      .canonicalize(Nokogiri::XML::XML_C14N_1_0, nil, wc)
+    unless body == expected_c14n
+      abort "C14N doc #{doc_i} (with_comments=#{wc}) diverged:\nexpected: #{expected_c14n.inspect}\ngot:      #{body.inspect}"
+    end
+    c14n_count += 1
   else
     idx += 1
   end
 end
 abort "Expected #{ser_sources.length} serialized docs, got #{ser_count}" unless ser_count == ser_sources.length
+abort "Expected #{c14n_sources.length * 2} C14N outputs, got #{c14n_count}" unless c14n_count == c14n_sources.length * 2
 abort "Missing PASS_NS marker" unless ser_out.include?("PASS_NS 7\n")
 abort "Missing PASS_EVENTS marker" unless ser_out.include?("PASS_EVENTS 7\n")
-puts "PASS #{ser_count} serialized round-trips verified in CRuby/Nokogiri, XML Namespaces 1.0 resolution/queries, and streaming events"
+abort "Missing PASS_C14N marker" unless ser_out.include?("PASS_C14N 3\n")
+puts "PASS #{ser_count} serialized round-trips, #{c14n_count} C14N 1.0 outputs verified in CRuby/Nokogiri, XML Namespaces 1.0 resolution/queries, and streaming events"
 
 rejected = run!(*compat, File.join(__dir__, "reject.rb"))
 expected_errors = "invalid\n" * 15 + "unsupported\n" * 4 + "option\n" * 2 + "type\nfrozen\n"
 expected_errors += "css\n" * 17 + "xpath\n" * 15 + "type\noption\noption\n"
-expected_errors += "option\noption\ntype\ntype\ntype\n"
+expected_errors += "option\noption\ntype\ntype\ntype\nunsupported\noption\ntype\n"
 unless rejected == expected_errors
   abort "Unexpected rejection or freeze results\n#{rejected}"
 end

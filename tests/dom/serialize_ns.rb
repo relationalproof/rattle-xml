@@ -75,6 +75,11 @@ raise "xpath_ns xml:lang" unless ns_doc.at_xpath("//*[@xml:lang='en']").equal?(n
 raise "xpath_ns branch" unless sub.at_xpath("./c:item[@c:tag='shadow']", ns_map).equal?(sub.element_children[1])
 raise "xpath_ns abs from branch" unless sub.xpath("/a:r/b:item[@id]", ns_map).map { |n| n.attr(nil, "id") } == ["2", "5"]
 raise "xpath_ns union" unless ns_doc.xpath("//b:item | //a:item | //sub/item", ns_map).map { |n| n.attr(nil, "id") } == ["1", "2", "3", "5"]
+raise "xpath_ns pos 1" unless ns_doc.xpath("//b:item[1]", ns_map).map { |n| n.attr(nil, "id") } == ["2"]
+raise "xpath_ns pos 2" unless ns_doc.xpath("//b:item[2]", ns_map).map { |n| n.attr(nil, "id") } == ["5"]
+raise "xpath_ns last" unless ns_doc.xpath("//b:item[last()]", ns_map).map { |n| n.attr(nil, "id") } == ["5"]
+raise "xpath_ns attr+pos" unless ns_doc.xpath("//b:item[@b:tag][1]", ns_map).map { |n| n.attr(nil, "id") } == ["2"]
+raise "xpath_ns pos+attr miss" unless ns_doc.xpath("//b:item[2][@b:tag]", ns_map).empty?
 begin
   ns_doc.xpath("//missing:item", ns_map)
   raise "accepted unbound XPath prefix"
@@ -117,3 +122,28 @@ rescue Nokogiri::XML::SyntaxError => e
   raise "wrong event offset: #{e.message}" unless e.message == "invalid or unsupported XML at byte 3"
 end
 puts "PASS_EVENTS #{evs.length}"
+
+# 4. Verified Canonical XML 1.0 (C14N 1.0) output (compared byte-for-byte in CRuby/Nokogiri).
+c14n_docs = [
+  "<?xml version='1.0' encoding='UTF-8'?><r xmlns:a='urn:2' xmlns:b='urn:1' a:k='1' b:k='2' z='3' a='4'/>",
+  "<?pi a?><!--c1--><r xmlns='urn:def'><!--c2--><c xmlns='urn:def'><d xmlns=''/></c><![CDATA[<&>]]></r><!--c3--><?pi2?>",
+  "<茶 產='1' a='2'><水/></茶>",
+]
+c14n_docs.each_with_index do |src, idx|
+  doc = Nokogiri.XML(src)
+  c0 = doc.canonicalize
+  raise "canonicalize helper mismatch #{idx}" unless c0 == RattleXML.canonicalize(doc)
+  c1 = doc.canonicalize(Nokogiri::XML::XML_C14N_1_0, nil, true)
+  raise "canonicalize comments helper mismatch #{idx}" unless c1 == RattleXML.canonicalize(doc, true)
+  puts "C14N #{idx} 0 #{c0.bytesize}"
+  puts c0
+  puts "C14N #{idx} 1 #{c1.bytesize}"
+  puts c1
+end
+begin
+  Nokogiri.XML("<a:b/>").canonicalize
+  raise "accepted unbound namespace in canonicalize"
+rescue RattleXML::NamespaceError
+  # expected
+end
+puts "PASS_C14N #{c14n_docs.length}"
