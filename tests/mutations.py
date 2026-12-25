@@ -35,6 +35,9 @@ def main():
         if baseline_c14n.returncode:
             raise SystemExit(baseline_c14n.stdout)
         cases = [
+            ("xml/src/lib.rt", "let hit = bit_at(mask, idx) && !matches_field(&row.3, key, op, expected);",
+             "let hit = bit_at(mask, idx) && matches_field(&row.3, key, op, expected);",
+             "xml/src/lib.rt", "apply_not_attr_pred"),
             ("xml/src/lib.rt", "out.push(bit_at(mask, idx) && !bit_at(has_child, idx));",
              "out.push(bit_at(mask, idx) && bit_at(has_child, idx));",
              "xml/src/lib.rt", "filter_empty"),

@@ -38,7 +38,11 @@ compare(doc, false, ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", 
   "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing",
   "//b | //a[@id='one']", "/r/b | /r/a/a/b | /r/a/b", "//a[@id='four'] | //a[@id='four']",
   "//a[1]", "//a[2]", "//a[last()]", "//a[ last ( ) ]", "//a[0]", "/r/*[1]", "/r/*[last()]",
-  "//a[@class][1]", "//a[2][@id='four']", "//a[1][@id='four']", "/r/a[1]/b[last()]"])
+  "//a[@class][1]", "//a[2][@id='four']", "//a[1][@id='four']", "/r/a[1]/b[last()]",
+  "//*[contains(@class, 'red')]", "//*[contains(@class, '')]", "//*[starts-with(@class, 'red')]",
+  "//*[starts-with(@class, '')]", "//*[not(@class)]", "//*[not(@class='redder')]",
+  "//*[not(contains(@class, 'red'))]", "//*[not(starts-with(@class, 'red'))]",
+  "//*[not(contains(@class, ''))]", "//a[contains(@class, 'red')][last()]"])
 branch = doc.root.element_children.first
 compare(branch, true, ["a", "*", "#one", "#five", "a b", "a > b", "b", "a + b", "a ~ b"])
 compare(branch, false, ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b",
