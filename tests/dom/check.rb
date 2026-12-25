@@ -108,7 +108,7 @@ puts "PASS #{ser_count} serialized round-trips, #{c14n_count} C14N 1.0 outputs v
 
 rejected = run!(*compat, File.join(__dir__, "reject.rb"))
 expected_errors = "invalid\n" * 15 + "unsupported\n" * 4 + "option\n" * 2 + "type\nfrozen\n"
-expected_errors += "css\n" * 17 + "xpath\n" * 15 + "type\noption\noption\n"
+expected_errors += "css\n" * 19 + "xpath\n" * 15 + "type\noption\noption\n"
 expected_errors += "option\noption\ntype\ntype\ntype\nunsupported\noption\ntype\n"
 unless rejected == expected_errors
   abort "Unexpected rejection or freeze results\n#{rejected}"

@@ -206,7 +206,7 @@ assert!(hits.len() == 1 && hits[0] == 1);
 
 Each step scans all nodes once in order, using parent indices to determine scope or element-sibling state (skipping non-element nodes for `+` and `~`). Even when multiple ancestors match the previous step, a descendant appears at most once. Scratch space scales linearly with node count. Predicate evaluation preserves document order and scales linearly per predicate.
 
-For string selectors, `xml::compile_css`, `xml::compile_css_list`, `xml::compile_xpath`, and `xml::compile_xpath_union` compile the supported CSS (including `>`, `+`, `~`, `[a^='x']`, `[a$='x']`, `[a*='x']`, `[a~='x']`, and comma selector lists `a, b`) and XPath (including positional `[1]`, `[2]`, `[last()]` predicates and `|` unions) subsets inside the verified core, returning `None` on invalid or unsupported syntax without executing partial paths. `xml::query_css(&rows, context, selector)` and `xml::query_xpath(&rows, context, path)` compile and evaluate in one call:
+For string selectors, `xml::compile_css`, `xml::compile_css_list`, `xml::compile_xpath`, and `xml::compile_xpath_union` compile the supported CSS (including `>`, `+`, `~`, `:first-child`, `:last-child`, `:only-child`, `:empty`, `[a^='x']`, `[a$='x']`, `[a*='x']`, `[a~='x']`, and comma selector lists `a, b`) and XPath (including positional `[1]`, `[2]`, `[last()]` predicates and `|` unions) subsets inside the verified core, returning `None` on invalid or unsupported syntax without executing partial paths. `xml::query_css(&rows, context, selector)` and `xml::query_xpath(&rows, context, path)` compile and evaluate in one call:
 
 ```rattle
 let Some(rows) = xml::parse_dom(b"<menu><tea id='1' class='hot'>black</tea><tea id='2'>green</tea></menu>") else { panic!() };

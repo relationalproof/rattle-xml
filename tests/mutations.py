@@ -35,6 +35,12 @@ def main():
         if baseline_c14n.returncode:
             raise SystemExit(baseline_c14n.stdout)
         cases = [
+            ("xml/src/lib.rt", "out.push(bit_at(mask, idx) && !bit_at(has_child, idx));",
+             "out.push(bit_at(mask, idx) && bit_at(has_child, idx));",
+             "xml/src/lib.rt", "filter_empty"),
+            ("xml/src/lib.rt", "None => !root_seen,\n                Some(p) => p < par_seen.len() && !bit_at(&par_seen, p),",
+             "None => root_seen,\n                Some(p) => p < par_seen.len() && !bit_at(&par_seen, p),",
+             "xml/src/lib.rt", "apply_first_child"),
             ("xml/src/lib.rt", "let base = walk_ns_base(rows, context, first, prev, step);\n    apply_ns_predicates(rows, base, &step.3)",
              "let base = walk_ns_base(rows, context, first, prev, step);\n    base",
              "xml/src/lib.rt", "walk_ns"),

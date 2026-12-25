@@ -302,7 +302,9 @@ css_root_queries = ["*", "r", "r > *", "r a", "a > b", "a b", "a a > b", "a > a 
   "a  >  b", "a.missing", "茶[產地='台灣']", "missing *", "a[id=one]",
   "a[class^='red']", "a[class$='red']", "a[class*='red']", "a[class~='red']",
   "#five, #one, #42", "a.red, b.blue, #five", "b, a > b",
-  "a + b", "a ~ b", "a + a", "a + a + b", "a ~ 茶", "a+b, b+茶", "r > a + a ~ b", "a.red + b"]
+  "a + b", "a ~ b", "a + a", "a + a + b", "a ~ 茶", "a+b, b+茶", "r > a + a ~ b", "a.red + b",
+  ":first-child", ":last-child", ":only-child", ":empty",
+  "a:first-child", "b:last-child", "r > :first-child", "r > :last-child", "r > :empty", "a > :only-child"]
 xpath_root_queries = ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", "./r/a",
   "//a[@id]", "//a[@id = 'one'][@class]", "//*[@data-x='']", "//*[@data-x=\"a & b\"]",
   "//a[@class='red blue']/a/b", "//a.b", "//茶[@產地='台灣']", "//missing", "//a//missing",
