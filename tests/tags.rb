@@ -494,6 +494,47 @@ tests << <<~RT
   }
 RT
 
+# Differential W3C Exclusive Canonical XML 1.0 (xml-exc-c14n) checks against Nokogiri / libxml2.
+exc_c14n_cases = [
+  ["<r xmlns:a='urn:a' xmlns:b='urn:b'><a:x b:k='1'/><y/></r>", []],
+  ["<r xmlns:a='urn:a' xmlns:b='urn:b'><a:x/><y/></r>", ["b"]],
+  ["<r xmlns='urn:def' xmlns:a='urn:a'><child><a:leaf/></child></r>", []],
+  ["<r xmlns='urn:def' xmlns:a='urn:a'><a:x xmlns=''><b/></a:x></r>", []],
+  ["<r xmlns='urn:def' xmlns:a='urn:a'><a:x xmlns=''><b/></a:x></r>", ["#default"]],
+  ["<r xmlns:a='urn:a' xmlns:b='urn:b'><c xmlns:a='urn:a2'><a:d/></c></r>", []],
+  ["<r xmlns:a='urn:a' xmlns:b='urn:b'><a:x xmlns:b='urn:b2'><y/></a:x></r>", ["b"]],
+  ["<r xmlns:a='urn:a'><x a:k='1'><y a:k='2'/></x></r>", []],
+  ["<r xmlns:a='urn:a' xmlns:b='urn:b' xml:lang='en'><a:x/></r>", []],
+  ["<r xmlns:unused='urn:u'><a xmlns:unused2='urn:u2'/></r>", []],
+  ["<!--c1--><r xmlns:a='urn:a' xmlns:b='urn:b'><!--c2--><a:x/></r><!--c3-->", []],
+  ["<a:r xmlns='urn:def' xmlns:a='urn:a'><b/></a:r>", []],
+  ["<a:r xmlns='urn:def' xmlns:a='urn:a'><b/></a:r>", ["#default"]],
+]
+exc_c14n_checks = exc_c14n_cases.flat_map do |sample, inc|
+  doc = Nokogiri::XML(sample) { |cfg| cfg.strict.nonet }
+  inc_arg = inc.empty? ? nil : inc
+  inc_setup = inc.map { |p| "inc.push(Vec::from(#{bytes(p)}));" }.join(" ")
+  [false, true].map do |wc|
+    expected = doc.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, inc_arg, wc)
+    <<~CHECK
+      {
+          let mut inc: Vec<Vec<u8>> = Vec::new();
+          #{inc_setup}
+          let Some(got) = xml::canonicalize_exc_xml(#{bytes(sample)}, &inc, #{wc}) else { panic!() };
+          assert!(got.as_slice() == #{bytes(expected)});
+          let Some(again) = xml::canonicalize_exc_xml(&got, &inc, #{wc}) else { panic!() };
+          assert!(again.as_slice() == got.as_slice());
+      }
+    CHECK
+  end
+end
+tests << <<~RT
+  #[test]
+  fn exclusive_canonical_xml_matches_nokogiri() {
+      #{exc_c14n_checks.join("\n")}
+  }
+RT
+
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
   Dir.mkdir(File.join(dir, "proofs"))
@@ -514,4 +555,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
 puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted, all serialized and round-tripped)"
-puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_xpath_cases.length} namespaced XPaths, #{ns_cases.length} XML Namespaces 1.0 cases, #{c14n_checks.length} C14N 1.0 outputs, and #{samples.length} 1-byte streaming docs"
+puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_xpath_cases.length} namespaced XPaths, #{ns_cases.length} XML Namespaces 1.0 cases, #{c14n_checks.length} C14N 1.0 outputs, #{exc_c14n_checks.length} Exclusive C14N 1.0 outputs, and #{samples.length} 1-byte streaming docs"

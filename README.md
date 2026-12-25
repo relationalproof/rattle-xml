@@ -245,6 +245,7 @@ assert!(out.as_slice() == b"<r xmlns:a=\"urn:2\" xmlns:b=\"urn:1\" a=\"4\" z=\"3
 - Uses `xml::escape_c14n_text` (`&amp;`, `&lt;`, `&gt;`, `&#xD;`) and `xml::escape_c14n_attribute` (`&amp;`, `&lt;`, `&quot;`, `&#x9;`, `&#xA;`, `&#xD;`).
 - Expands empty elements to start/end tag pairs (`<a></a>`), replaces CDATA with escaped text, strips XML declarations, adds C14N newlines around top-level PIs and comments, and omits or preserves comments according to `with_comments`.
 - Eliminates redundant namespace declarations (`xmlns`, `xmlns:prefix`, and implicit `xmlns:xml`), sorts emitted namespace declarations strictly by prefix (`xmlns` first, then lexicographic UTF-8 byte order), and sorts non-namespace attributes strictly by `(namespace_uri, local_name)`.
+- `xml::canonicalize_exc_dom(&nodes, &inclusive_prefixes, with_comments)` and `xml::canonicalize_exc_xml(input, &inclusive_prefixes, with_comments)` implement [W3C Exclusive Canonical XML 1.0](https://www.w3.org/TR/xml-exc-c14n/) (`xml-exc-c14n`), emitting only visibly utilized namespace declarations (plus any bound prefixes listed in `inclusive_prefixes`, including `#default`), verified byte-for-byte against Nokogiri/libxml2 `XML_C14N_EXCLUSIVE_1_0`.
 - `xml/proofs/Canonical.antt` proves strict total order laws on UTF-8 byte comparison, sortedness preservation of namespace and attribute insertion, explicit-stack LIFO closing, and rejection of empty arenas.
 
 ### XML Namespaces 1.0 Resolution and Queries
