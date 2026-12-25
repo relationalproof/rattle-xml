@@ -1124,6 +1124,10 @@ pub enum StepPred {
     Attr(Vec<u8>, AttrOp, Vec<u8>),
     Position(usize),
     Last,
+    FirstChild,
+    LastChild,
+    OnlyChild,
+    Empty,
 }
 
 pub type Predicates = Vec<StepPred>;
@@ -1414,6 +1418,113 @@ fn apply_last_pred(rows: &[NodeRow], mask: &[bool]) -> Vec<bool>
 }
 
 #[total]
+fn apply_first_child(rows: &[NodeRow], mask: &[bool]) -> Vec<bool>
+    ensures {
+        result ≡ specs.apply_first_child mask.now false (specs.false_mask (length rows.now)) 0 rows.now
+    }
+{
+    let mut par_seen = false_mask(rows.len());
+    let mut root_seen = false;
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        if matches!(&row.0, NodeKind::Element) {
+            let is_first = match row.1 {
+                None => !root_seen,
+                Some(p) => p < par_seen.len() && !bit_at(&par_seen, p),
+            };
+            match row.1 {
+                None => {
+                    root_seen = true;
+                }
+                Some(p) => {
+                    if p < par_seen.len() {
+                        par_seen[p] = true;
+                    }
+                }
+            }
+            out.push(bit_at(mask, idx) && is_first);
+        } else {
+            out.push(false);
+        }
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn scan_last_el(rows: &[NodeRow]) -> (Option<usize>, Vec<Option<usize>>)
+    ensures {
+        result ≡ specs.scan_last_el None (specs.none_indices (length rows.now)) 0 rows.now
+    }
+{
+    let mut par_last = none_indices(rows.len());
+    let mut root_last: Option<usize> = None;
+    let mut idx: usize = 0;
+    for row in rows {
+        if matches!(&row.0, NodeKind::Element) {
+            match row.1 {
+                None => {
+                    root_last = Some(idx);
+                }
+                Some(p) => {
+                    if p < par_last.len() {
+                        par_last[p] = Some(idx);
+                    }
+                }
+            }
+        }
+        idx += 1;
+    }
+    (root_last, par_last)
+}
+
+#[total]
+fn apply_last_child(rows: &[NodeRow], mask: &[bool]) -> Vec<bool>
+    ensures { result ≡ specs.apply_last_child rows.now mask.now }
+{
+    let (root_last, par_last) = scan_last_el(rows);
+    filter_last(rows, mask, root_last, &par_last)
+}
+
+#[total]
+fn scan_has_child(rows: &[NodeRow]) -> Vec<bool>
+    ensures { result ≡ specs.scan_has_child (specs.false_mask (length rows.now)) rows.now }
+{
+    let mut has = false_mask(rows.len());
+    for row in rows {
+        if let Some(p) = row.1 {
+            if p < has.len() {
+                has[p] = true;
+            }
+        }
+    }
+    has
+}
+
+#[total]
+fn filter_empty(rows: &[NodeRow], mask: &[bool], has_child: &[bool]) -> Vec<bool>
+    ensures { result ≡ specs.filter_empty mask.now has_child.now 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let _ = row;
+        out.push(bit_at(mask, idx) && !bit_at(has_child, idx));
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_empty_pred(rows: &[NodeRow], mask: &[bool]) -> Vec<bool>
+    ensures { result ≡ specs.apply_empty_pred rows.now mask.now }
+{
+    let has = scan_has_child(rows);
+    filter_empty(rows, mask, &has)
+}
+
+#[total]
 fn apply_predicates(rows: &[NodeRow], mut mask: Vec<bool>, preds: &Predicates) -> Vec<bool>
     ensures { result ≡ specs.apply_preds rows.now mask preds.now }
 {
@@ -1424,6 +1535,13 @@ fn apply_predicates(rows: &[NodeRow], mut mask: Vec<bool>, preds: &Predicates) -
             }
             StepPred::Position(target) => apply_pos_pred(rows, &mask, *target),
             StepPred::Last => apply_last_pred(rows, &mask),
+            StepPred::FirstChild => apply_first_child(rows, &mask),
+            StepPred::LastChild => apply_last_child(rows, &mask),
+            StepPred::OnlyChild => {
+                let first = apply_first_child(rows, &mask);
+                apply_last_child(rows, &first)
+            }
+            StepPred::Empty => apply_empty_pred(rows, &mask),
         };
     }
     mask
@@ -2465,12 +2583,31 @@ fn query_predicate(input: &[u8], css: bool) -> Option<(StepPred, &[u8])>
 }
 
 #[total]
+fn css_pseudo(input: &[u8]) -> Option<(StepPred, &[u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidPred t.0 ] }
+{
+    let (name, tail) = query_name(input, true)?;
+    if name == b"first-child" {
+        Some((StepPred::FirstChild, tail))
+    } else if name == b"last-child" {
+        Some((StepPred::LastChild, tail))
+    } else if name == b"only-child" {
+        Some((StepPred::OnlyChild, tail))
+    } else if name == b"empty" {
+        Some((StepPred::Empty, tail))
+    } else {
+        None
+    }
+}
+
+#[total]
 fn query_step(input: &[u8], css: bool, axis: QueryAxis) -> Option<(QueryStep, &[u8])>
     ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
     ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidQueryStep t.0 ] }
 {
     let (&first, after_first) = input.split_first()?;
-    let implicit = css && (first == b'.' || first == b'#' || first == b'[');
+    let implicit = css && (first == b'.' || first == b'#' || first == b'[' || first == b':');
     let mut name = Vec::new();
     let mut rest = input;
     if implicit {
@@ -2499,6 +2636,10 @@ fn query_step(input: &[u8], css: bool, axis: QueryAxis) -> Option<(QueryStep, &[
         } else if css && ch == b'.' {
             let (cls, after) = query_name(tail, true)?;
             filters.push(StepPred::Attr(clone_bytes(b"class"), AttrOp::Word, clone_bytes(cls)));
+            rest = after;
+        } else if css && ch == b':' {
+            let (pred, after) = css_pseudo(tail)?;
+            filters.push(pred);
             rest = after;
         } else {
             break;

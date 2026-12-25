@@ -120,15 +120,24 @@ query_step-filters-preserved known =
               (omega only (ap (λ r. length r.now) (other_w.rest-is ∙ id_w.rest-is), prog, tail_lt, rest_le),
                subst ValidPreds (sym (other_w.filters-is ∙ id_w.filters-is ∙ id_w.push-then-ch-eq35.ensures.value))
                  (valid_preds_snoc known.filters.filters item known.filters.invariant.1 vf))
-          | inr cls_w ↦
-              let prog = rw cls_w.in_ok-cls.is at cls_w.query_name-cls.ensures.progress in
-              let item : StepPred =
-                  Attr cls_w.clone_bytes-then-ch-eq46.result Word cls_w.clone_bytes-then-ch-eq46-2.result in
-              let vf : ValidPred item =
-                  subst ValidNCName (sym cls_w.clone_bytes-then-ch-eq46.ensures.value) class_nc in
-              (omega only (ap (λ r. length r.now) (other_w.rest-is ∙ cls_w.rest-is), prog, tail_lt, rest_le),
-               subst ValidPreds (sym (other_w.filters-is ∙ cls_w.filters-is ∙ cls_w.push-then-ch-eq46.ensures.value))
-                 (valid_preds_snoc known.filters.filters item known.filters.invariant.1 vf))
+          | inr other2_w ↦
+              elim other2_w.after-if-css-else-css.branch [
+                | inl cls_w ↦
+                    let prog = rw cls_w.in_ok-cls.is at cls_w.query_name-cls.ensures.progress in
+                    let item : StepPred =
+                        Attr cls_w.clone_bytes-then-ch-eq46.result Word cls_w.clone_bytes-then-ch-eq46-2.result in
+                    let vf : ValidPred item =
+                        subst ValidNCName (sym cls_w.clone_bytes-then-ch-eq46.ensures.value) class_nc in
+                    (omega only (ap (λ r. length r.now) (other_w.rest-is ∙ other2_w.rest-is ∙ cls_w.rest-is), prog, tail_lt, rest_le),
+                     subst ValidPreds (sym (other_w.filters-is ∙ other2_w.filters-is ∙ cls_w.filters-is ∙ cls_w.push-then-ch-eq46.ensures.value))
+                       (valid_preds_snoc known.filters.filters item known.filters.invariant.1 vf))
+                | inr ps_w ↦
+                    let prog = rw ps_w.in_ok-pred-2.is at ps_w.css_pseudo-pred.ensures.progress in
+                    let vf = rw ps_w.in_ok-pred-2.is at ps_w.css_pseudo-pred.ensures.valid in
+                    (omega only (ap (λ r. length r.now) (other_w.rest-is ∙ other2_w.rest-is ∙ ps_w.rest-is), prog, tail_lt, rest_le),
+                     subst ValidPreds (sym (other_w.filters-is ∙ other2_w.filters-is ∙ ps_w.filters-is ∙ ps_w.push-then-ch-eq58.ensures.value))
+                       (valid_preds_snoc known.filters.filters ps_w.in_ok-pred-2.field-0.0 known.filters.invariant.1 vf))
+              ]
         ]
   ]
 

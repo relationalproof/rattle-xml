@@ -7,8 +7,8 @@ from RattleGenerated.Prelude use Bool, List, None, Option, inl, inr, Some, [], c
   ◌++◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌↔◌
 from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, get_elem?-eq-none
-from Rattle.xml.specs use Nodes, Row, QueryStep, Predicates, bit_at, element_kind, false_mask, zero_counts, count_at, none_indices, opt_at, matches_row, next_par_on, next_root_on, prev_active, reachable, evaluate, evaluate_union, or_masks, positions, select, select_union, walk, walk_axis, walk_sibling, walk_step, apply_attr_pred, apply_pos_pred, scan_last, filter_last, apply_last_pred, apply_pred, apply_preds
-from Rattle.xml.types use AttrOp, Child, Descendant, NextSibling, FollowingSibling, StepPred, Attr, Position, Last
+from Rattle.xml.specs use Nodes, Row, QueryStep, Predicates, bit_at, element_kind, false_mask, zero_counts, count_at, none_indices, opt_at, matches_row, next_par_on, next_root_on, prev_active, reachable, evaluate, evaluate_union, or_masks, positions, select, select_union, walk, walk_axis, walk_sibling, walk_step, apply_attr_pred, apply_pos_pred, scan_last, filter_last, apply_last_pred, apply_first_child, scan_last_el, apply_last_child, scan_has_child, filter_empty, apply_empty_pred, apply_pred, apply_preds
+from Rattle.xml.types use AttrOp, Child, Descendant, NextSibling, FollowingSibling, StepPred, Attr, Position, Last, FirstChild, LastChild, OnlyChild, Empty
 from std.Path use ap, sym, ◌∙◌
 from native.List use set
 
@@ -156,6 +156,26 @@ filter_last_len _ _ _ _ [] = refl
 filter_last_len mask root_last par_last idx (_ ∷ rows) =
   grind (filter_last_len mask root_last par_last (idx + 1) rows)
 
+apply_first_child_len : (mask : List Bool) (root_seen : Bool) (par_seen : List Bool)
+  (idx : ℕ) (rows : Nodes) → length (apply_first_child mask root_seen par_seen idx rows) ≡ length rows
+apply_first_child_len _ _ _ _ [] = refl
+apply_first_child_len mask root_seen par_seen idx (row ∷ rows) =
+  elim (element_kind row.0) as (λ b. element_kind row.0 ≡ b → length (apply_first_child mask root_seen par_seen idx (row ∷ rows)) ≡ length (row ∷ rows)) [
+      false ↦ λ hb. grind (hb, apply_first_child_len mask root_seen par_seen (idx + 1) rows)
+    | true ↦ λ hb. elim row.1 as (λ o. row.1 ≡ o → length (apply_first_child mask root_seen par_seen idx (row ∷ rows)) ≡ length (row ∷ rows)) [
+        None ↦ λ ho. grind (hb, ho, apply_first_child_len mask true par_seen (idx + 1) rows)
+      | Some p ↦ λ ho. grind (hb, ho,
+          apply_first_child_len mask root_seen (set par_seen p true) (idx + 1) rows,
+          apply_first_child_len mask root_seen par_seen (idx + 1) rows)
+      ] refl
+    ] refl
+
+filter_empty_len : (mask has_child : List Bool) (idx : ℕ) (rows : Nodes) →
+  length (filter_empty mask has_child idx rows) ≡ length rows
+filter_empty_len _ _ _ [] = refl
+filter_empty_len mask has_child idx (_ ∷ rows) =
+  grind (filter_empty_len mask has_child (idx + 1) rows)
+
 apply_pred_len : (rows : Nodes) (mask : List Bool) (pred : StepPred) →
   length (apply_pred rows mask pred) ≡ length rows
 apply_pred_len rows mask (Attr key op expected) = apply_attr_pred_len mask key op expected 0 rows
@@ -163,6 +183,17 @@ apply_pred_len rows mask (Position target) = apply_pos_pred_len mask target (len
 apply_pred_len rows mask Last =
   let res = scan_last mask None (none_indices (length rows)) 0 rows in
   filter_last_len mask res.0 res.1 0 rows
+apply_pred_len rows mask FirstChild =
+  apply_first_child_len mask false (false_mask (length rows)) 0 rows
+apply_pred_len rows mask LastChild =
+  let res = scan_last_el None (none_indices (length rows)) 0 rows in
+  filter_last_len mask res.0 res.1 0 rows
+apply_pred_len rows mask OnlyChild =
+  let first = apply_first_child mask false (false_mask (length rows)) 0 rows in
+  let res = scan_last_el None (none_indices (length rows)) 0 rows in
+  filter_last_len first res.0 res.1 0 rows
+apply_pred_len rows mask Empty =
+  filter_empty_len mask (scan_has_child (false_mask (length rows)) rows) 0 rows
 
 apply_preds_len : (rows : Nodes) (mask : List Bool) (preds : Predicates) →
   length mask ≡ length rows → length (apply_preds rows mask preds) ≡ length rows
@@ -302,6 +333,41 @@ filter_last_sub mask root_last par_last idx (_ ∷ rows) (suc i) found =
   let eq : idx + suc i ≡ idx + 1 + i = omega in
   rw eq (filter_last_sub mask root_last par_last (idx + 1) rows i found)
 
+apply_first_child_sub : (mask : List Bool) (root_seen : Bool) (par_seen : List Bool)
+  (idx : ℕ) (rows : Nodes) (i : ℕ) →
+  get_elem? (apply_first_child mask root_seen par_seen idx rows) i ≡ Some true →
+  get_elem? mask (idx + i) ≡ Some true
+apply_first_child_sub _ _ _ _ [] _ found = absurd cc
+apply_first_child_sub mask root_seen par_seen idx (row ∷ _) zero found =
+  let eq : idx + 0 ≡ idx = omega in
+  rw eq (bit_at_true mask idx (elim (element_kind row.0) as (λ b. element_kind row.0 ≡ b → bit_at mask idx ≡ true) [
+      false ↦ λ hb. absurd (grind (hb, found))
+    | true ↦ λ hb. grind (hb, found)
+    ] refl))
+apply_first_child_sub mask root_seen par_seen idx (row ∷ rows) (suc i) found =
+  let eq : idx + suc i ≡ idx + 1 + i = omega in
+  rw eq (elim (element_kind row.0) as (λ b. element_kind row.0 ≡ b → get_elem? mask (idx + 1 + i) ≡ Some true) [
+      false ↦ λ hb. apply_first_child_sub mask root_seen par_seen (idx + 1) rows i (grind (hb, found))
+    | true ↦ λ hb. elim row.1 as (λ o. row.1 ≡ o → get_elem? mask (idx + 1 + i) ≡ Some true) [
+        None ↦ λ ho. apply_first_child_sub mask true par_seen (idx + 1) rows i (grind (hb, ho, found))
+      | Some p ↦ λ ho. elim (ltb p (length par_seen)) as (λ c. ltb p (length par_seen) ≡ c → get_elem? mask (idx + 1 + i) ≡ Some true) [
+            true ↦ λ hc. apply_first_child_sub mask root_seen (set par_seen p true) (idx + 1) rows i (grind (hb, ho, hc, found))
+          | false ↦ λ hc. apply_first_child_sub mask root_seen par_seen (idx + 1) rows i (grind (hb, ho, hc, found))
+          ] refl
+      ] refl
+    ] refl)
+
+filter_empty_sub : (mask has_child : List Bool) (idx : ℕ) (rows : Nodes) (i : ℕ) →
+  get_elem? (filter_empty mask has_child idx rows) i ≡ Some true →
+  get_elem? mask (idx + i) ≡ Some true
+filter_empty_sub _ _ _ [] _ found = absurd cc
+filter_empty_sub mask has_child idx (_ ∷ _) zero found =
+  let eq : idx + 0 ≡ idx = omega in
+  rw eq (bit_at_true mask idx (grind found))
+filter_empty_sub mask has_child idx (_ ∷ rows) (suc i) found =
+  let eq : idx + suc i ≡ idx + 1 + i = omega in
+  rw eq (filter_empty_sub mask has_child (idx + 1) rows i found)
+
 apply_pred_elements : (rows : Nodes) (mask : List Bool) (pred : StepPred) →
   Elements rows mask → Elements rows (apply_pred rows mask pred)
 apply_pred_elements rows mask (Attr key op expected) ok i hit =
@@ -314,6 +380,22 @@ apply_pred_elements rows mask Last ok i hit =
   let res = scan_last mask None (none_indices (length rows)) 0 rows in
   let z : 0 + i ≡ i = omega in
   ok i (rw z at (filter_last_sub mask res.0 res.1 0 rows i hit))
+apply_pred_elements rows mask FirstChild ok i hit =
+  let z : 0 + i ≡ i = omega in
+  ok i (rw z at (apply_first_child_sub mask false (false_mask (length rows)) 0 rows i hit))
+apply_pred_elements rows mask LastChild ok i hit =
+  let res = scan_last_el None (none_indices (length rows)) 0 rows in
+  let z : 0 + i ≡ i = omega in
+  ok i (rw z at (filter_last_sub mask res.0 res.1 0 rows i hit))
+apply_pred_elements rows mask OnlyChild ok i hit =
+  let first = apply_first_child mask false (false_mask (length rows)) 0 rows in
+  let res = scan_last_el None (none_indices (length rows)) 0 rows in
+  let z : 0 + i ≡ i = omega in
+  let in_first = rw z at (filter_last_sub first res.0 res.1 0 rows i hit) in
+  ok i (rw z at (apply_first_child_sub mask false (false_mask (length rows)) 0 rows i in_first))
+apply_pred_elements rows mask Empty ok i hit =
+  let z : 0 + i ≡ i = omega in
+  ok i (rw z at (filter_empty_sub mask (scan_has_child (false_mask (length rows)) rows) 0 rows i hit))
 
 apply_preds_elements : (rows : Nodes) (mask : List Bool) (preds : Predicates) →
   Elements rows mask → Elements rows (apply_preds rows mask preds)

@@ -2,7 +2,7 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
 from Rattle.xml.types use AttrOp, Present, Equal, Word, Prefix, Suffix, Substring
 from Rattle.xml.types use QueryAxis, Child, Descendant, NextSibling, FollowingSibling
-from Rattle.xml.types use StepPred, Attr, Position, Last
+from Rattle.xml.types use StepPred, Attr, Position, Last, FirstChild, LastChild, OnlyChild, Empty
 from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
 from Rattle.xml.types use NsStepPred, NsPosition, NsLast
 from Rattle.xml.types use NsAttr as NsPredAttr
@@ -863,11 +863,68 @@ apply_last_pred rows mask =
   let res = scan_last mask None (none_indices (length rows)) 0 rows in
   filter_last mask res.0 res.1 0 rows
 
+abbrev pub apply_first_child : List Bool → Bool → List Bool → ℕ → Nodes → List Bool
+apply_first_child _ _ _ _ [] = []
+apply_first_child mask root_seen par_seen idx (row ∷ rest) =
+  cond (element_kind row.0)
+    (let is_first : Bool = elim row.1 [
+         None ↦ not root_seen
+       | Some p ↦ ltb p (length par_seen) && not (bit_at par_seen p)
+       ] in
+     let next_root : Bool = elim row.1 [ None ↦ true | Some _ ↦ root_seen ] in
+     let next_par : List Bool = elim row.1 [
+         None ↦ par_seen
+       | Some p ↦ cond (ltb p (length par_seen)) (set par_seen p true) par_seen
+       ] in
+     (bit_at mask idx && is_first) ∷ apply_first_child mask next_root next_par (idx + 1) rest)
+    (false ∷ apply_first_child mask root_seen par_seen (idx + 1) rest)
+
+abbrev pub scan_last_el : Option ℕ → List (Option ℕ) → ℕ → Nodes → Option ℕ × List (Option ℕ)
+scan_last_el root_last par_last _ [] = (root_last, par_last)
+scan_last_el root_last par_last idx (row ∷ rest) =
+  let next_root = cond (element_kind row.0)
+    (elim row.1 [ None ↦ Some idx | Some _ ↦ root_last ])
+    root_last in
+  let next_par = cond (element_kind row.0)
+    (elim row.1 [
+        None ↦ par_last
+      | Some p ↦ cond (ltb p (length par_last)) (set par_last p (Some idx)) par_last
+      ])
+    par_last in
+  scan_last_el next_root next_par (idx + 1) rest
+
+abbrev pub apply_last_child : Nodes → List Bool → List Bool
+apply_last_child rows mask =
+  let res = scan_last_el None (none_indices (length rows)) 0 rows in
+  filter_last mask res.0 res.1 0 rows
+
+abbrev pub scan_has_child : List Bool → Nodes → List Bool
+scan_has_child has [] = has
+scan_has_child has (row ∷ rest) =
+  let next : List Bool = elim row.1 [
+      None ↦ has
+    | Some p ↦ cond (ltb p (length has)) (set has p true) has
+    ] in
+  scan_has_child next rest
+
+abbrev pub filter_empty : List Bool → List Bool → ℕ → Nodes → List Bool
+filter_empty _ _ _ [] = []
+filter_empty mask has_child idx (_ ∷ rest) =
+  (bit_at mask idx && not (bit_at has_child idx)) ∷ filter_empty mask has_child (idx + 1) rest
+
+abbrev pub apply_empty_pred : Nodes → List Bool → List Bool
+apply_empty_pred rows mask =
+  filter_empty mask (scan_has_child (false_mask (length rows)) rows) 0 rows
+
 abbrev pub apply_pred : Nodes → List Bool → StepPred → List Bool
 apply_pred rows mask pred = elim pred [
     Attr key op expected ↦ apply_attr_pred mask key op expected 0 rows
   | Position target ↦ apply_pos_pred mask target (length rows) 0 (zero_counts (length rows)) 0 rows
   | Last ↦ apply_last_pred rows mask
+  | FirstChild ↦ apply_first_child mask false (false_mask (length rows)) 0 rows
+  | LastChild ↦ apply_last_child rows mask
+  | OnlyChild ↦ apply_last_child rows (apply_first_child mask false (false_mask (length rows)) 0 rows)
+  | Empty ↦ apply_empty_pred rows mask
   ]
 
 abbrev pub apply_preds : Nodes → List Bool → Predicates → List Bool
@@ -1313,6 +1370,10 @@ abbrev pub ValidPred : StepPred → Type 0
 ValidPred (Attr key _ _) = ValidNCName key
 ValidPred (Position _) = ⊤
 ValidPred Last = ⊤
+ValidPred FirstChild = ⊤
+ValidPred LastChild = ⊤
+ValidPred OnlyChild = ⊤
+ValidPred Empty = ⊤
 
 abbrev pub ValidPreds : Predicates → Type 0
 ValidPreds [] = ⊤

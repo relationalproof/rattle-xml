@@ -969,10 +969,10 @@ fn compile_and_query_css_and_xpath() {
 
 #[test]
 fn compile_query_rejects_invalid_syntax() {
-    let bad_css: [&[u8]; 15] = [
+    let bad_css: [&[u8]; 16] = [
         b"", b"n ", b"n >", b"n +", b"n ~", b"+ n", b"~ n",
         b"n[", b"n[foo='bar]", b"n#", b"n.",
-        b"n, b", b":root", b"n:first-child", b"n\x00",
+        b"n, b", b":root", b"n:nth-child(2)", b"n:", b"n\x00",
     ];
     for s in bad_css {
         assert!(super::compile_css(s).is_none());
@@ -1436,4 +1436,25 @@ fn xpath_ns_positional_predicates() {
     assert!(hu.len() == 2 && hu[0] == 2 && hu[1] == 6);
     assert!(super::compile_xpath_ns(b"//b:item[-1]", &ns).is_none());
     assert!(super::compile_xpath_ns(b"//b:item[last(1)]", &ns).is_none());
+}
+
+#[test]
+fn css_structural_pseudo_classes() {
+    let doc = b"<r id='r'>text<!--c--><a id='1'/><b id='2'>hi</b><c id='3'><!--c--></c><f id='4'><g id='5'/></f></r>";
+    let Some(rows) = super::parse_dom(doc) else { panic!() };
+    let Some(fc) = super::query_css(&rows, None, b":first-child") else { panic!() };
+    assert!(fc.len() == 3 && fc[0] == 0 && fc[1] == 3 && fc[2] == 9);
+    let Some(lc) = super::query_css(&rows, None, b":last-child") else { panic!() };
+    assert!(lc.len() == 3 && lc[0] == 0 && lc[1] == 8 && lc[2] == 9);
+    let Some(oc) = super::query_css(&rows, None, b":only-child") else { panic!() };
+    assert!(oc.len() == 2 && oc[0] == 0 && oc[1] == 9);
+    let Some(em) = super::query_css(&rows, None, b":empty") else { panic!() };
+    assert!(em.len() == 2 && em[0] == 3 && em[1] == 9);
+    let Some(af) = super::query_css(&rows, None, b"r > a:first-child") else { panic!() };
+    assert!(af.len() == 1 && af[0] == 3);
+    let Some(bf) = super::query_css(&rows, None, b"r > b:first-child") else { panic!() };
+    assert!(bf.len() == 0);
+    assert!(super::compile_css(b"a:first-child-extra").is_none());
+    assert!(super::compile_css(b"a:first-child()").is_none());
+    assert!(super::compile_css(b"a:root").is_none());
 }

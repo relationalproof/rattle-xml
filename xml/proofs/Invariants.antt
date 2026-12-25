@@ -6,7 +6,7 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
-from Rattle.xml.crate.given use false_mask-given, zero_counts-given, none_indices-given, walk_tree-given, walk_sibling-given, apply_attr_pred-given, apply_pos_pred-given, scan_last-given, filter_last-given, apply_predicates-given, select-given, merge_masks-given, eval_steps-given, select_union-given
+from Rattle.xml.crate.given use false_mask-given, zero_counts-given, none_indices-given, walk_tree-given, walk_sibling-given, apply_attr_pred-given, apply_pos_pred-given, scan_last-given, filter_last-given, apply_first_child-given, scan_last_el-given, scan_has_child-given, filter_empty-given, apply_predicates-given, select-given, merge_masks-given, eval_steps-given, select_union-given
 from Rattle.xml.crate.given use parse_xpath_pos-given
 from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
@@ -192,6 +192,33 @@ filter_last = record {
   loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
     (now.out ++ specs.filter_last now.mask.now now.root_last now.par_last.now now.idx now.row-iterator ≡
       specs.filter_last now.mask.now now.root_last now.par_last.now 0 now.rows.now);
+}
+
+abbrev pub apply_first_child {𝓁} : apply_first_child-given {𝓁, _}
+apply_first_child = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_first_child now.mask.now now.root_seen now.par_seen now.idx now.row-iterator ≡
+      specs.apply_first_child now.mask.now false (specs.false_mask (length now.rows.now)) 0 now.rows.now);
+}
+
+abbrev pub scan_last_el {𝓁} : scan_last_el-given {𝓁, _}
+scan_last_el = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (specs.scan_last_el now.root_last now.par_last now.idx now.row-iterator ≡
+      specs.scan_last_el None (specs.none_indices (length now.rows.now)) 0 now.rows.now);
+}
+
+abbrev pub scan_has_child {𝓁} : scan_has_child-given {𝓁, _}
+scan_has_child = record {
+  loop-row = λ now. specs.scan_has_child now.has now.row-iterator ≡
+    specs.scan_has_child (specs.false_mask (length now.rows.now)) now.rows.now;
+}
+
+abbrev pub filter_empty {𝓁} : filter_empty-given {𝓁, _}
+filter_empty = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.filter_empty now.mask.now now.has_child.now now.idx now.row-iterator ≡
+      specs.filter_empty now.mask.now now.has_child.now 0 now.rows.now);
 }
 
 abbrev pub apply_predicates {𝓁} : apply_predicates-given {𝓁, _}
