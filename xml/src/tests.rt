@@ -1458,3 +1458,27 @@ fn css_structural_pseudo_classes() {
     assert!(super::compile_css(b"a:first-child()").is_none());
     assert!(super::compile_css(b"a:root").is_none());
 }
+
+#[test]
+fn xpath_predicate_functions() {
+    let doc = b"<r id='r'><a id='1' class='red hot'/><b id='2' class='redder'/><c id='3' class='infrared'/><d id='4'/></r>";
+    let Some(rows) = super::parse_dom(doc) else { panic!() };
+    let Some(c1) = super::query_xpath(&rows, None, b"//*[contains(@class, 'red')]") else { panic!() };
+    assert!(c1.len() == 3 && c1[0] == 1 && c1[1] == 2 && c1[2] == 3);
+    let Some(c0) = super::query_xpath(&rows, None, b"/r/*[contains(@class, '')]") else { panic!() };
+    assert!(c0.len() == 4);
+    let Some(s1) = super::query_xpath(&rows, None, b"//*[starts-with(@class, 'red')]") else { panic!() };
+    assert!(s1.len() == 2 && s1[0] == 1 && s1[1] == 2);
+    let Some(n1) = super::query_xpath(&rows, None, b"/r/*[not(@class)]") else { panic!() };
+    assert!(n1.len() == 1 && n1[0] == 4);
+    let Some(n2) = super::query_xpath(&rows, None, b"/r/*[not(@class='redder')]") else { panic!() };
+    assert!(n2.len() == 3 && n2[0] == 1 && n2[1] == 3 && n2[2] == 4);
+    let Some(n3) = super::query_xpath(&rows, None, b"/r/*[not(starts-with(@class, 'red'))]") else { panic!() };
+    assert!(n3.len() == 2 && n3[0] == 3 && n3[1] == 4);
+    let Some(n0) = super::query_xpath(&rows, None, b"/r/*[not(contains(@class, ''))]") else { panic!() };
+    assert!(n0.len() == 0);
+    // Reject malformed function predicates.
+    assert!(super::compile_xpath(b"//a[contains(@class)]").is_none());
+    assert!(super::compile_xpath(b"//a[not()]").is_none());
+    assert!(super::compile_xpath(b"//a[not(not(@class))]").is_none());
+}

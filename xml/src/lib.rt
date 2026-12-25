@@ -1122,6 +1122,8 @@ pub enum QueryAxis {
 #[derive(Drop)]
 pub enum StepPred {
     Attr(Vec<u8>, AttrOp, Vec<u8>),
+    NotAttr(Vec<u8>, AttrOp, Vec<u8>),
+    Always(bool),
     Position(usize),
     Last,
     FirstChild,
@@ -1304,6 +1306,34 @@ fn apply_attr_pred(rows: &[NodeRow], mask: &[bool], key: &[u8], op: AttrOp, expe
     for row in rows {
         let hit = bit_at(mask, idx) && matches_field(&row.3, key, op, expected);
         out.push(hit);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_not_attr_pred(rows: &[NodeRow], mask: &[bool], key: &[u8], op: AttrOp, expected: &[u8]) -> Vec<bool>
+    ensures { result ≡ specs.apply_not_attr_pred mask.now key.now op expected.now 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let hit = bit_at(mask, idx) && !matches_field(&row.3, key, op, expected);
+        out.push(hit);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_always_pred(rows: &[NodeRow], mask: &[bool], keep: bool) -> Vec<bool>
+    ensures { result ≡ specs.apply_always_pred mask.now keep 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let _ = row;
+        out.push(bit_at(mask, idx) && keep);
         idx += 1;
     }
     out
@@ -1533,6 +1563,10 @@ fn apply_predicates(rows: &[NodeRow], mut mask: Vec<bool>, preds: &Predicates) -
             StepPred::Attr(key, op, expected) => {
                 apply_attr_pred(rows, &mask, key.as_slice(), *op, expected.as_slice())
             }
+            StepPred::NotAttr(key, op, expected) => {
+                apply_not_attr_pred(rows, &mask, key.as_slice(), *op, expected.as_slice())
+            }
+            StepPred::Always(keep) => apply_always_pred(rows, &mask, *keep),
             StepPred::Position(target) => apply_pos_pred(rows, &mask, *target),
             StepPred::Last => apply_last_pred(rows, &mask),
             StepPred::FirstChild => apply_first_child(rows, &mask),
@@ -2510,6 +2544,68 @@ fn parse_xpath_pos(input: &[u8]) -> Option<(usize, &[u8])>
 }
 
 #[total]
+fn parse_xpath_str_fn(input: &[u8], op: AttrOp, negated: bool) -> Option<(StepPred, &[u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidPred t.0 ] }
+{
+    let (&lp, after_lp) = skip_space(input).split_first()?;
+    if lp != b'(' {
+        return None;
+    }
+    let (&at, after_at) = skip_space(after_lp).split_first()?;
+    if at != b'@' {
+        return None;
+    }
+    let (key, after_key) = query_name(after_at, false)?;
+    let (&comma, after_comma) = skip_space(after_key).split_first()?;
+    if comma != b',' {
+        return None;
+    }
+    let (val, after_val) = query_literal(skip_space(after_comma), false)?;
+    let (&rp, end) = skip_space(after_val).split_first()?;
+    if rp != b')' {
+        return None;
+    }
+    if val.len() == 0 {
+        return Some((StepPred::Always(!negated), end));
+    }
+    if negated {
+        Some((StepPred::NotAttr(clone_bytes(key), op, clone_bytes(val)), end))
+    } else {
+        Some((StepPred::Attr(clone_bytes(key), op, clone_bytes(val)), end))
+    }
+}
+
+#[total]
+fn parse_xpath_not_inner(input: &[u8]) -> Option<(StepPred, &[u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidPred t.0 ] }
+{
+    let rest = skip_space(input);
+    if rest.starts_with(b"contains") {
+        return parse_xpath_str_fn(rest.split_at(8).1, AttrOp::Substring, true);
+    }
+    if rest.starts_with(b"starts-with") {
+        return parse_xpath_str_fn(rest.split_at(11).1, AttrOp::Prefix, true);
+    }
+    let (&at, after_at) = rest.split_first()?;
+    if at != b'@' {
+        return None;
+    }
+    let (key, after_key) = query_name(after_at, false)?;
+    let after_key_sp = skip_space(after_key);
+    let (&delim, tail) = after_key_sp.split_first()?;
+    if delim == b')' {
+        return Some((StepPred::NotAttr(clone_bytes(key), AttrOp::Present, Vec::new()), after_key_sp));
+    }
+    if delim != b'=' {
+        return None;
+    }
+    let (val, after_val) = query_literal(skip_space(tail), false)?;
+    Some((StepPred::NotAttr(clone_bytes(key), AttrOp::Equal, clone_bytes(val)), after_val))
+}
+
+#[total]
 fn query_predicate(input: &[u8], css: bool) -> Option<(StepPred, &[u8])>
     ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
     ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidPred t.0 ] }
@@ -2540,6 +2636,38 @@ fn query_predicate(input: &[u8], css: bool) -> Option<(StepPred, &[u8])>
                     return None;
                 }
                 return Some((StepPred::Last, end));
+            }
+            if rest.starts_with(b"contains") {
+                let (pred, after_fn) = parse_xpath_str_fn(rest.split_at(8).1, AttrOp::Substring, false)?;
+                let (&close, end) = skip_space(after_fn).split_first()?;
+                if close != b']' {
+                    return None;
+                }
+                return Some((pred, end));
+            }
+            if rest.starts_with(b"starts-with") {
+                let (pred, after_fn) = parse_xpath_str_fn(rest.split_at(11).1, AttrOp::Prefix, false)?;
+                let (&close, end) = skip_space(after_fn).split_first()?;
+                if close != b']' {
+                    return None;
+                }
+                return Some((pred, end));
+            }
+            if rest.starts_with(b"not") {
+                let (&lp, after_lp) = skip_space(rest.split_at(3).1).split_first()?;
+                if lp != b'(' {
+                    return None;
+                }
+                let (pred, after_inner) = parse_xpath_not_inner(after_lp)?;
+                let (&rp, after_rp) = skip_space(after_inner).split_first()?;
+                if rp != b')' {
+                    return None;
+                }
+                let (&close, end) = skip_space(after_rp).split_first()?;
+                if close != b']' {
+                    return None;
+                }
+                return Some((pred, end));
             }
         }
         let (&at, after_at) = rest.split_first()?;

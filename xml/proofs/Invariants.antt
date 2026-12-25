@@ -6,7 +6,7 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
-from Rattle.xml.crate.given use false_mask-given, zero_counts-given, none_indices-given, walk_tree-given, walk_sibling-given, apply_attr_pred-given, apply_pos_pred-given, scan_last-given, filter_last-given, apply_first_child-given, scan_last_el-given, scan_has_child-given, filter_empty-given, apply_predicates-given, select-given, merge_masks-given, eval_steps-given, select_union-given
+from Rattle.xml.crate.given use false_mask-given, zero_counts-given, none_indices-given, walk_tree-given, walk_sibling-given, apply_attr_pred-given, apply_not_attr_pred-given, apply_always_pred-given, apply_pos_pred-given, scan_last-given, filter_last-given, apply_first_child-given, scan_last_el-given, scan_has_child-given, filter_empty-given, apply_predicates-given, select-given, merge_masks-given, eval_steps-given, select_union-given
 from Rattle.xml.crate.given use parse_xpath_pos-given
 from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
@@ -171,6 +171,20 @@ apply_attr_pred = record {
   loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
     (now.out ++ specs.apply_attr_pred now.mask.now now.key.now now.op now.expected.now now.idx now.row-iterator ≡
       specs.apply_attr_pred now.mask.now now.key.now now.op now.expected.now 0 now.rows.now);
+}
+
+abbrev pub apply_not_attr_pred {𝓁} : apply_not_attr_pred-given {𝓁, _}
+apply_not_attr_pred = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_not_attr_pred now.mask.now now.key.now now.op now.expected.now now.idx now.row-iterator ≡
+      specs.apply_not_attr_pred now.mask.now now.key.now now.op now.expected.now 0 now.rows.now);
+}
+
+abbrev pub apply_always_pred {𝓁} : apply_always_pred-given {𝓁, _}
+apply_always_pred = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_always_pred now.mask.now now.keep now.idx now.row-iterator ≡
+      specs.apply_always_pred now.mask.now now.keep 0 now.rows.now);
 }
 
 abbrev pub apply_pos_pred {𝓁} : apply_pos_pred-given {𝓁, _}

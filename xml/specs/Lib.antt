@@ -2,7 +2,7 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
 from Rattle.xml.types use AttrOp, Present, Equal, Word, Prefix, Suffix, Substring
 from Rattle.xml.types use QueryAxis, Child, Descendant, NextSibling, FollowingSibling
-from Rattle.xml.types use StepPred, Attr, Position, Last, FirstChild, LastChild, OnlyChild, Empty
+from Rattle.xml.types use StepPred, Attr, NotAttr, Always, Position, Last, FirstChild, LastChild, OnlyChild, Empty
 from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
 from Rattle.xml.types use NsStepPred, NsPosition, NsLast
 from Rattle.xml.types use NsAttr as NsPredAttr
@@ -816,6 +816,17 @@ apply_attr_pred mask key op expected idx (row ∷ rest) =
   (bit_at mask idx && matches_field key op expected row.3) ∷
     apply_attr_pred mask key op expected (idx + 1) rest
 
+abbrev pub apply_not_attr_pred : List Bool → List ℕ → AttrOp → List ℕ → ℕ → Nodes → List Bool
+apply_not_attr_pred _ _ _ _ _ [] = []
+apply_not_attr_pred mask key op expected idx (row ∷ rest) =
+  (bit_at mask idx && not (matches_field key op expected row.3)) ∷
+    apply_not_attr_pred mask key op expected (idx + 1) rest
+
+abbrev pub apply_always_pred : List Bool → Bool → ℕ → Nodes → List Bool
+apply_always_pred _ _ _ [] = []
+apply_always_pred mask keep idx (_ ∷ rest) =
+  (bit_at mask idx && keep) ∷ apply_always_pred mask keep (idx + 1) rest
+
 abbrev pub apply_pos_pred : List Bool → ℕ → ℕ → ℕ → List ℕ → ℕ → Nodes → List Bool
 apply_pos_pred _ _ _ _ _ _ [] = []
 apply_pos_pred mask target limit root_c par_c idx (row ∷ rest) =
@@ -919,6 +930,8 @@ apply_empty_pred rows mask =
 abbrev pub apply_pred : Nodes → List Bool → StepPred → List Bool
 apply_pred rows mask pred = elim pred [
     Attr key op expected ↦ apply_attr_pred mask key op expected 0 rows
+  | NotAttr key op expected ↦ apply_not_attr_pred mask key op expected 0 rows
+  | Always keep ↦ apply_always_pred mask keep 0 rows
   | Position target ↦ apply_pos_pred mask target (length rows) 0 (zero_counts (length rows)) 0 rows
   | Last ↦ apply_last_pred rows mask
   | FirstChild ↦ apply_first_child mask false (false_mask (length rows)) 0 rows
@@ -1368,6 +1381,8 @@ has_css_forbidden (b ∷ bs) = eqb b 92 || eqb b 10 || eqb b 13 || has_css_forbi
 
 abbrev pub ValidPred : StepPred → Type 0
 ValidPred (Attr key _ _) = ValidNCName key
+ValidPred (NotAttr key _ _) = ValidNCName key
+ValidPred (Always _) = ⊤
 ValidPred (Position _) = ⊤
 ValidPred Last = ⊤
 ValidPred FirstChild = ⊤

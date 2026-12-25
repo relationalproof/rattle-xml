@@ -7,8 +7,8 @@ from RattleGenerated.Prelude use Bool, List, None, Option, inl, inr, Some, [], c
   ◌++◌, ◌≡◌, ◌<◌, ◌≤◌, ◌⊎◌, ◌↔◌
 from Prim.Native.Nat use zero, suc
 from native.List use get_elem?, get_elem?-eq-none
-from Rattle.xml.specs use Nodes, Row, QueryStep, Predicates, bit_at, element_kind, false_mask, zero_counts, count_at, none_indices, opt_at, matches_row, next_par_on, next_root_on, prev_active, reachable, evaluate, evaluate_union, or_masks, positions, select, select_union, walk, walk_axis, walk_sibling, walk_step, apply_attr_pred, apply_pos_pred, scan_last, filter_last, apply_last_pred, apply_first_child, scan_last_el, apply_last_child, scan_has_child, filter_empty, apply_empty_pred, apply_pred, apply_preds
-from Rattle.xml.types use AttrOp, Child, Descendant, NextSibling, FollowingSibling, StepPred, Attr, Position, Last, FirstChild, LastChild, OnlyChild, Empty
+from Rattle.xml.specs use Nodes, Row, QueryStep, Predicates, bit_at, element_kind, false_mask, zero_counts, count_at, none_indices, opt_at, matches_row, next_par_on, next_root_on, prev_active, reachable, evaluate, evaluate_union, or_masks, positions, select, select_union, walk, walk_axis, walk_sibling, walk_step, apply_attr_pred, apply_not_attr_pred, apply_always_pred, apply_pos_pred, scan_last, filter_last, apply_last_pred, apply_first_child, scan_last_el, apply_last_child, scan_has_child, filter_empty, apply_empty_pred, apply_pred, apply_preds
+from Rattle.xml.types use AttrOp, Child, Descendant, NextSibling, FollowingSibling, StepPred, Attr, NotAttr, Always, Position, Last, FirstChild, LastChild, OnlyChild, Empty
 from std.Path use ap, sym, ◌∙◌
 from native.List use set
 
@@ -134,6 +134,18 @@ apply_attr_pred_len _ _ _ _ _ [] = refl
 apply_attr_pred_len mask key op expected idx (_ ∷ rows) =
   grind (apply_attr_pred_len mask key op expected (idx + 1) rows)
 
+apply_not_attr_pred_len : (mask : List Bool) (key : List ℕ) (op : AttrOp) (expected : List ℕ)
+  (idx : ℕ) (rows : Nodes) → length (apply_not_attr_pred mask key op expected idx rows) ≡ length rows
+apply_not_attr_pred_len _ _ _ _ _ [] = refl
+apply_not_attr_pred_len mask key op expected idx (_ ∷ rows) =
+  grind (apply_not_attr_pred_len mask key op expected (idx + 1) rows)
+
+apply_always_pred_len : (mask : List Bool) (keep : Bool) (idx : ℕ) (rows : Nodes) →
+  length (apply_always_pred mask keep idx rows) ≡ length rows
+apply_always_pred_len _ _ _ [] = refl
+apply_always_pred_len mask keep idx (_ ∷ rows) =
+  grind (apply_always_pred_len mask keep (idx + 1) rows)
+
 apply_pos_pred_len : (mask : List Bool) (target limit root_c : ℕ) (par_c : List ℕ)
   (idx : ℕ) (rows : Nodes) → length (apply_pos_pred mask target limit root_c par_c idx rows) ≡ length rows
 apply_pos_pred_len _ _ _ _ _ _ [] = refl
@@ -179,6 +191,8 @@ filter_empty_len mask has_child idx (_ ∷ rows) =
 apply_pred_len : (rows : Nodes) (mask : List Bool) (pred : StepPred) →
   length (apply_pred rows mask pred) ≡ length rows
 apply_pred_len rows mask (Attr key op expected) = apply_attr_pred_len mask key op expected 0 rows
+apply_pred_len rows mask (NotAttr key op expected) = apply_not_attr_pred_len mask key op expected 0 rows
+apply_pred_len rows mask (Always keep) = apply_always_pred_len mask keep 0 rows
 apply_pred_len rows mask (Position target) = apply_pos_pred_len mask target (length rows) 0 (zero_counts (length rows)) 0 rows
 apply_pred_len rows mask Last =
   let res = scan_last mask None (none_indices (length rows)) 0 rows in
@@ -288,6 +302,29 @@ apply_attr_pred_sub mask key op expected idx (_ ∷ rows) (suc i) found =
   let eq : idx + suc i ≡ idx + 1 + i = omega in
   rw eq (apply_attr_pred_sub mask key op expected (idx + 1) rows i found)
 
+apply_not_attr_pred_sub : (mask : List Bool) (key : List ℕ) (op : AttrOp) (expected : List ℕ)
+  (idx : ℕ) (rows : Nodes) (i : ℕ) →
+  get_elem? (apply_not_attr_pred mask key op expected idx rows) i ≡ Some true →
+  get_elem? mask (idx + i) ≡ Some true
+apply_not_attr_pred_sub _ _ _ _ _ [] _ found = absurd cc
+apply_not_attr_pred_sub mask key op expected idx (_ ∷ _) zero found =
+  let eq : idx + 0 ≡ idx = omega in
+  rw eq (bit_at_true mask idx (grind found))
+apply_not_attr_pred_sub mask key op expected idx (_ ∷ rows) (suc i) found =
+  let eq : idx + suc i ≡ idx + 1 + i = omega in
+  rw eq (apply_not_attr_pred_sub mask key op expected (idx + 1) rows i found)
+
+apply_always_pred_sub : (mask : List Bool) (keep : Bool) (idx : ℕ) (rows : Nodes) (i : ℕ) →
+  get_elem? (apply_always_pred mask keep idx rows) i ≡ Some true →
+  get_elem? mask (idx + i) ≡ Some true
+apply_always_pred_sub _ _ _ [] _ found = absurd cc
+apply_always_pred_sub mask keep idx (_ ∷ _) zero found =
+  let eq : idx + 0 ≡ idx = omega in
+  rw eq (bit_at_true mask idx (grind found))
+apply_always_pred_sub mask keep idx (_ ∷ rows) (suc i) found =
+  let eq : idx + suc i ≡ idx + 1 + i = omega in
+  rw eq (apply_always_pred_sub mask keep (idx + 1) rows i found)
+
 apply_pos_pred_sub : (mask : List Bool) (target limit root_c : ℕ) (par_c : List ℕ)
   (idx : ℕ) (rows : Nodes) (i : ℕ) →
   get_elem? (apply_pos_pred mask target limit root_c par_c idx rows) i ≡ Some true →
@@ -373,6 +410,12 @@ apply_pred_elements : (rows : Nodes) (mask : List Bool) (pred : StepPred) →
 apply_pred_elements rows mask (Attr key op expected) ok i hit =
   let z : 0 + i ≡ i = omega in
   ok i (rw z at (apply_attr_pred_sub mask key op expected 0 rows i hit))
+apply_pred_elements rows mask (NotAttr key op expected) ok i hit =
+  let z : 0 + i ≡ i = omega in
+  ok i (rw z at (apply_not_attr_pred_sub mask key op expected 0 rows i hit))
+apply_pred_elements rows mask (Always keep) ok i hit =
+  let z : 0 + i ≡ i = omega in
+  ok i (rw z at (apply_always_pred_sub mask keep 0 rows i hit))
 apply_pred_elements rows mask (Position target) ok i hit =
   let z : 0 + i ≡ i = omega in
   ok i (rw z at (apply_pos_pred_sub mask target (length rows) 0 (zero_counts (length rows)) 0 rows i hit))
