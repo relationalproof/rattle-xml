@@ -3,21 +3,25 @@ mod Namespaces ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, refl, take, true, ℕ, ⊤,
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, refl, take, true, ℕ, ⊤,
     ◌&&◌, ◌+◌, ◌-◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌<◌, ◌≤◌, ◌⊎◌, inl, inr
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, take_next, with_last
 from Rattle.core.specs.Traits.Cmp use list_eq
-from Rattle.xml.crate.proofs.Query use Contains, Ordered, exact, ordered
+from Rattle.xml.crate.proofs.Query use Contains, Ordered, bit_at_true, exact, ordered
 from Rattle.xml.crate.proofs.Serialize use rev_snoc, take_all
 from Rattle.xml.specs use
-    IsQName, Nodes, NsAbsent, NsAttr, NsAttrs, NsDistinct, NsFrame, NsNodes, NsQueryStep,
+    IsQName, Nodes, NsAbsent, NsAttr, NsAttrs, NsDistinct, NsFrame, NsNodes, NsPredicates, NsQueryStep,
     NsResolved, NsRow, NsValidAttrs, NsValidRow, NsValidRows, PopScopes, QNameSplit, Row,
-    ValidNCName, delimiter, element_kind, evaluate_ns, find_binding, has_ns_attr, lookup_prefix,
-    lookup_rev, matches_ns_row, opt_list_eq, pop_rev, positions, reachable, select_ns, walk_ns,
-    xml_prefix, xml_uri
+    ValidNCName, bit_at, count_at, delimiter, element_kind, evaluate_ns, find_binding, has_ns_attr, lookup_prefix,
+    lookup_rev, matches_ns_row, none_indices, opt_at, opt_list_eq, pop_rev, positions, reachable, select_ns, walk_ns,
+    walk_ns_step, xml_prefix, xml_uri, zero_counts,
+    apply_ns_attr_pred, apply_ns_pos_pred, scan_ns_last, filter_ns_last, apply_ns_last_pred,
+    apply_ns_pred, apply_ns_preds
+from Rattle.xml.types use AttrOp, NsMatch, NsStepPred, NsPosition, NsLast
+from Rattle.xml.types use NsAttr as NsStepAttr
 from RattleGenerated.Prelude use ◌↔◌
-from native.List use get_elem?, length-append
+from native.List use get_elem?, length-append, set
 from std.List use append-nil, append_assoc, reverse
 from std.Path use ap, subst, sym, ◌∙◌
 use Rattle.xml.crate.needs as needs
@@ -338,12 +342,62 @@ walk_ns_length first context prev step scope (row ∷ rows) =
   let ih = walk_ns_length first context prev step (scope ++ [ here ]) rows in
   grind
 
+apply_ns_attr_pred_len : (mask : List Bool) (ns : NsMatch) (local : List ℕ) (op : AttrOp) (expected : List ℕ)
+  (idx : ℕ) (rows : NsNodes) → length (apply_ns_attr_pred mask ns local op expected idx rows) ≡ length rows
+apply_ns_attr_pred_len _ _ _ _ _ _ [] = refl
+apply_ns_attr_pred_len mask ns local op expected idx (_ ∷ rows) =
+  grind (apply_ns_attr_pred_len mask ns local op expected (idx + 1) rows)
+
+apply_ns_pos_pred_len : (mask : List Bool) (target limit root_c : ℕ) (par_c : List ℕ)
+  (idx : ℕ) (rows : NsNodes) → length (apply_ns_pos_pred mask target limit root_c par_c idx rows) ≡ length rows
+apply_ns_pos_pred_len _ _ _ _ _ _ [] = refl
+apply_ns_pos_pred_len mask target limit root_c par_c idx (row ∷ rows) =
+  elim (bit_at mask idx) as (λ b. bit_at mask idx ≡ b → length (apply_ns_pos_pred mask target limit root_c par_c idx (row ∷ rows)) ≡ length (row ∷ rows)) [
+      false ↦ λ hb. grind (hb, apply_ns_pos_pred_len mask target limit root_c par_c (idx + 1) rows)
+    | true ↦ λ hb. elim row.1 as (λ o. row.1 ≡ o → length (apply_ns_pos_pred mask target limit root_c par_c idx (row ∷ rows)) ≡ length (row ∷ rows)) [
+        None ↦ λ ho. grind (hb, ho,
+          apply_ns_pos_pred_len mask target limit (root_c + 1) par_c (idx + 1) rows,
+          apply_ns_pos_pred_len mask target limit root_c par_c (idx + 1) rows)
+      | Some p ↦ λ ho. grind (hb, ho,
+          apply_ns_pos_pred_len mask target limit root_c (set par_c p (count_at par_c p + 1)) (idx + 1) rows,
+          apply_ns_pos_pred_len mask target limit root_c par_c (idx + 1) rows)
+      ] refl
+    ] refl
+
+filter_ns_last_len : (mask : List Bool) (root_last : Option ℕ) (par_last : List (Option ℕ))
+  (idx : ℕ) (rows : NsNodes) → length (filter_ns_last mask root_last par_last idx rows) ≡ length rows
+filter_ns_last_len _ _ _ _ [] = refl
+filter_ns_last_len mask root_last par_last idx (_ ∷ rows) =
+  grind (filter_ns_last_len mask root_last par_last (idx + 1) rows)
+
+apply_ns_pred_len : (rows : NsNodes) (mask : List Bool) (pred : NsStepPred) →
+  length (apply_ns_pred rows mask pred) ≡ length rows
+apply_ns_pred_len rows mask (NsStepAttr ns local op expected) =
+  apply_ns_attr_pred_len mask ns local op expected 0 rows
+apply_ns_pred_len rows mask (NsPosition target) =
+  apply_ns_pos_pred_len mask target (length rows) 0 (zero_counts (length rows)) 0 rows
+apply_ns_pred_len rows mask NsLast =
+  let res = scan_ns_last mask None (none_indices (length rows)) 0 rows in
+  filter_ns_last_len mask res.0 res.1 0 rows
+
+apply_ns_preds_len : (rows : NsNodes) (mask : List Bool) (preds : NsPredicates) →
+  length mask ≡ length rows → length (apply_ns_preds rows mask preds) ≡ length rows
+apply_ns_preds_len _ _ [] ok = ok
+apply_ns_preds_len rows mask (p ∷ ps) _ =
+  apply_ns_preds_len rows (apply_ns_pred rows mask p) ps (apply_ns_pred_len rows mask p)
+
+walk_ns_step_length : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : NsQueryStep)
+  (rows : NsNodes) → length (walk_ns_step first context prev step rows) ≡ length rows
+walk_ns_step_length first context prev step rows =
+  apply_ns_preds_len rows (walk_ns first context prev step [] rows) step.3
+    (walk_ns_length first context prev step [] rows)
+
 bounded_ns : (rows : NsNodes) (context : Option ℕ) (first : Bool) (prev : List Bool)
   (steps : List NsQueryStep) → length prev ≤ length rows →
   length (evaluate_ns rows context first prev steps) ≤ length rows
 bounded_ns _ _ _ _ [] ok = ok
 bounded_ns rows context first prev (step ∷ rest) _ =
-  bounded_ns rows context false _ rest (omega (walk_ns_length first context prev step [] rows))
+  bounded_ns rows context false _ rest (omega (walk_ns_step_length first context prev step rows))
 
 pub select_ns_ordered : (rows : NsNodes) (context : Option ℕ) (steps : List NsQueryStep) →
   Ordered 0 (select_ns rows context steps)
@@ -375,11 +429,93 @@ walk_ns_elements first context prev step scope (row ∷ rows) (suc i) found =
   let here = reachable first context prev step.0 scope row.1 in
   walk_ns_elements first context prev step (scope ++ [ here ]) rows i found
 
+apply_ns_attr_pred_sub : (mask : List Bool) (ns : NsMatch) (local : List ℕ) (op : AttrOp) (expected : List ℕ)
+  (idx : ℕ) (rows : NsNodes) (i : ℕ) →
+  get_elem? (apply_ns_attr_pred mask ns local op expected idx rows) i ≡ Some true →
+  get_elem? mask (idx + i) ≡ Some true
+apply_ns_attr_pred_sub _ _ _ _ _ _ [] _ found = absurd cc
+apply_ns_attr_pred_sub mask ns local op expected idx (_ ∷ _) zero found =
+  let eq : idx + 0 ≡ idx = omega in
+  rw eq (bit_at_true mask idx (grind found))
+apply_ns_attr_pred_sub mask ns local op expected idx (_ ∷ rows) (suc i) found =
+  let eq : idx + suc i ≡ idx + 1 + i = omega in
+  rw eq (apply_ns_attr_pred_sub mask ns local op expected (idx + 1) rows i found)
+
+apply_ns_pos_pred_sub : (mask : List Bool) (target limit root_c : ℕ) (par_c : List ℕ)
+  (idx : ℕ) (rows : NsNodes) (i : ℕ) →
+  get_elem? (apply_ns_pos_pred mask target limit root_c par_c idx rows) i ≡ Some true →
+  get_elem? mask (idx + i) ≡ Some true
+apply_ns_pos_pred_sub _ _ _ _ _ _ [] _ found = absurd cc
+apply_ns_pos_pred_sub mask target limit root_c par_c idx (row ∷ rows) zero found =
+  let eq : idx + 0 ≡ idx = omega in
+  rw eq (bit_at_true mask idx (elim (bit_at mask idx) as (λ b. bit_at mask idx ≡ b → b ≡ true) [
+      true ↦ λ _. refl
+    | false ↦ λ hb. absurd (grind (hb, found))
+    ] refl))
+apply_ns_pos_pred_sub mask target limit root_c par_c idx (row ∷ rows) (suc i) found =
+  let eq : idx + suc i ≡ idx + 1 + i = omega in
+  rw eq (elim (bit_at mask idx) as (λ b. bit_at mask idx ≡ b → get_elem? mask (idx + 1 + i) ≡ Some true) [
+      false ↦ λ hb. apply_ns_pos_pred_sub mask target limit root_c par_c (idx + 1) rows i (grind (hb, found))
+    | true ↦ λ hb. elim row.1 as (λ o. row.1 ≡ o → get_elem? mask (idx + 1 + i) ≡ Some true) [
+        None ↦ λ ho. elim (ltb root_c limit) as (λ c. ltb root_c limit ≡ c → get_elem? mask (idx + 1 + i) ≡ Some true) [
+            true ↦ λ hc. apply_ns_pos_pred_sub mask target limit (root_c + 1) par_c (idx + 1) rows i (grind (hb, ho, hc, found))
+          | false ↦ λ hc. apply_ns_pos_pred_sub mask target limit root_c par_c (idx + 1) rows i (grind (hb, ho, hc, found))
+          ] refl
+      | Some p ↦ λ ho. elim (ltb p (length par_c)) as (λ c1. ltb p (length par_c) ≡ c1 → get_elem? mask (idx + 1 + i) ≡ Some true) [
+            false ↦ λ hc1. apply_ns_pos_pred_sub mask target limit root_c par_c (idx + 1) rows i (grind (hb, ho, hc1, found))
+          | true ↦ λ hc1. elim (ltb (count_at par_c p) limit) as (λ c2. ltb (count_at par_c p) limit ≡ c2 → get_elem? mask (idx + 1 + i) ≡ Some true) [
+                true ↦ λ hc2. apply_ns_pos_pred_sub mask target limit root_c (set par_c p (count_at par_c p + 1)) (idx + 1) rows i (grind (hb, ho, hc1, hc2, found))
+              | false ↦ λ hc2. apply_ns_pos_pred_sub mask target limit root_c par_c (idx + 1) rows i (grind (hb, ho, hc1, hc2, found))
+              ] refl
+          ] refl
+      ] refl
+    ] refl)
+
+filter_ns_last_sub : (mask : List Bool) (root_last : Option ℕ) (par_last : List (Option ℕ))
+  (idx : ℕ) (rows : NsNodes) (i : ℕ) →
+  get_elem? (filter_ns_last mask root_last par_last idx rows) i ≡ Some true →
+  get_elem? mask (idx + i) ≡ Some true
+filter_ns_last_sub _ _ _ _ [] _ found = absurd cc
+filter_ns_last_sub mask root_last par_last idx (_ ∷ _) zero found =
+  let eq : idx + 0 ≡ idx = omega in
+  rw eq (bit_at_true mask idx (elim (bit_at mask idx) as (λ b. bit_at mask idx ≡ b → b ≡ true) [
+      true ↦ λ _. refl
+    | false ↦ λ hb. absurd (grind (hb, found))
+    ] refl))
+filter_ns_last_sub mask root_last par_last idx (_ ∷ rows) (suc i) found =
+  let eq : idx + suc i ≡ idx + 1 + i = omega in
+  rw eq (filter_ns_last_sub mask root_last par_last (idx + 1) rows i found)
+
+apply_ns_pred_elements : (rows : NsNodes) (mask : List Bool) (pred : NsStepPred) →
+  NsElements rows mask → NsElements rows (apply_ns_pred rows mask pred)
+apply_ns_pred_elements rows mask (NsStepAttr ns local op expected) ok i hit =
+  let z : 0 + i ≡ i = omega in
+  ok i (rw z at (apply_ns_attr_pred_sub mask ns local op expected 0 rows i hit))
+apply_ns_pred_elements rows mask (NsPosition target) ok i hit =
+  let z : 0 + i ≡ i = omega in
+  ok i (rw z at (apply_ns_pos_pred_sub mask target (length rows) 0 (zero_counts (length rows)) 0 rows i hit))
+apply_ns_pred_elements rows mask NsLast ok i hit =
+  let res = scan_ns_last mask None (none_indices (length rows)) 0 rows in
+  let z : 0 + i ≡ i = omega in
+  ok i (rw z at (filter_ns_last_sub mask res.0 res.1 0 rows i hit))
+
+apply_ns_preds_elements : (rows : NsNodes) (mask : List Bool) (preds : NsPredicates) →
+  NsElements rows mask → NsElements rows (apply_ns_preds rows mask preds)
+apply_ns_preds_elements _ _ [] ok = ok
+apply_ns_preds_elements rows mask (p ∷ ps) ok =
+  apply_ns_preds_elements rows (apply_ns_pred rows mask p) ps (apply_ns_pred_elements rows mask p ok)
+
+walk_ns_step_elements : (first : Bool) (context : Option ℕ) (prev : List Bool) (step : NsQueryStep)
+  (rows : NsNodes) → NsElements rows (walk_ns_step first context prev step rows)
+walk_ns_step_elements first context prev step rows =
+  apply_ns_preds_elements rows (walk_ns first context prev step [] rows) step.3
+    (walk_ns_elements first context prev step [] rows)
+
 elements_ns : (rows : NsNodes) (context : Option ℕ) (first : Bool) (prev : List Bool)
   (steps : List NsQueryStep) → NsElements rows prev → NsElements rows (evaluate_ns rows context first prev steps)
 elements_ns _ _ _ _ [] ok = ok
 elements_ns rows context first prev (step ∷ rest) _ =
-  elements_ns rows context false _ rest (walk_ns_elements first context prev step [] rows)
+  elements_ns rows context false _ rest (walk_ns_step_elements first context prev step rows)
 
 pub select_ns_elements : (rows : NsNodes) (context : Option ℕ) (steps : List NsQueryStep) (i : ℕ) →
   Contains i (select_ns rows context steps) →

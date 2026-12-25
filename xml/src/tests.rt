@@ -897,7 +897,7 @@ fn parse_dom_ns_rejects_violations() {
 
 #[test]
 fn select_ns_queries() {
-    use super::{AttrOp, NsMatch, select_ns};
+    use super::{AttrOp, NsMatch, NsStepPred, select_ns};
     let input = concat!(
         "<root xmlns='urn:a' xmlns:b='urn:b'>",
         "<item id='1' xml:lang='en'/>",
@@ -913,7 +913,7 @@ fn select_ns_queries() {
 
     // Match only urn:b item with b:tag='hot'.
     let mut b_filters = Vec::new();
-    b_filters.push((NsMatch::Uri(Vec::from(b"urn:b")), Vec::from(b"tag"), AttrOp::Equal, Vec::from(b"hot")));
+    b_filters.push(NsStepPred::NsAttr(NsMatch::Uri(Vec::from(b"urn:b")), Vec::from(b"tag"), AttrOp::Equal, Vec::from(b"hot")));
     let b_item = [(true, NsMatch::Uri(Vec::from(b"urn:b")), Vec::from(b"item"), b_filters)];
     let h2 = select_ns(&rows, None, &b_item);
     assert!(h2.len() == 1 && h2[0] == 2);
@@ -925,7 +925,7 @@ fn select_ns_queries() {
 
     // Match element with xml:lang='en'.
     let mut xml_filters = Vec::new();
-    xml_filters.push((
+    xml_filters.push(NsStepPred::NsAttr(
         NsMatch::Uri(Vec::from(b"http://www.w3.org/XML/1998/namespace")),
         Vec::from(b"lang"),
         AttrOp::Equal,
@@ -1242,10 +1242,10 @@ fn compile_xpath_ns_rejects_invalid() {
     ns.push((Vec::from(b"a"), Vec::from(b"urn:a")));
     ns.push((Vec::from(b"empty"), Vec::new()));
 
-    let bad: [&[u8]; 15] = [
+    let bad: [&[u8]; 16] = [
         b"", b"/", b"//", b"//unbound:item", b"//empty:item",
         b"//a:", b"//:item", b"//a:b:c", b"//a:*extra", b"//*:item",
-        b"//*[@unbound:x]", b"//*[@a:*]", b"//a:item[1]", b"//a:item|//b:item", b"//a:item\x00",
+        b"//*[@unbound:x]", b"//*[@a:*]", b"//a:item[-1]", b"//a:item[1a]", b"//a:item|//b:item", b"//a:item\x00",
     ];
     for p in bad {
         assert!(super::compile_xpath_ns(p, &ns).is_none());
@@ -1414,4 +1414,26 @@ fn canonical_xml_1_0() {
     assert!(super::canonicalize_xml(b"<r xmlns:p='urn:1' xmlns:q='urn:1' p:k='1' q:k='2'/>", false).is_none());
     assert!(super::canonicalize_xml(b"<?a:b x?><r/>", false).is_none());
     assert!(super::canonicalize_dom(&[], false).is_none());
+}
+
+#[test]
+fn xpath_ns_positional_predicates() {
+    let doc = b"<r xmlns='urn:a' xmlns:b='urn:b'><b:item id='1'/><b:item id='2' b:k='y'/><b:item id='3' b:k='y'/><g><b:item id='4' b:k='y'/><b:item id='5'/></g></r>";
+    let Some(rows) = super::parse_dom_ns(doc) else { panic!() };
+    let mut ns = Vec::new();
+    ns.push((Vec::from(b"a"), Vec::from(b"urn:a")));
+    ns.push((Vec::from(b"b"), Vec::from(b"urn:b")));
+
+    let Some(h1) = super::query_xpath_ns(&rows, None, b"//b:item[1]", &ns) else { panic!() };
+    assert!(h1.len() == 2 && h1[0] == 1 && h1[1] == 5);
+    let Some(hl) = super::query_xpath_ns(&rows, None, b"//b:item[last()]", &ns) else { panic!() };
+    assert!(hl.len() == 2 && hl[0] == 3 && hl[1] == 6);
+    let Some(hk1) = super::query_xpath_ns(&rows, None, b"//b:item[@b:k='y'][1]", &ns) else { panic!() };
+    assert!(hk1.len() == 2 && hk1[0] == 2 && hk1[1] == 5);
+    let Some(h1k) = super::query_xpath_ns(&rows, None, b"//b:item[1][@b:k='y']", &ns) else { panic!() };
+    assert!(h1k.len() == 1 && h1k[0] == 5);
+    let Some(hu) = super::query_xpath_ns(&rows, None, b"/a:r/b:item[2] | /a:r/a:g/b:item[last()]", &ns) else { panic!() };
+    assert!(hu.len() == 2 && hu[0] == 2 && hu[1] == 6);
+    assert!(super::compile_xpath_ns(b"//b:item[-1]", &ns).is_none());
+    assert!(super::compile_xpath_ns(b"//b:item[last(1)]", &ns).is_none());
 }

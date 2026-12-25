@@ -1982,9 +1982,19 @@ pub enum NsMatch {
 /// Attribute filter: (namespace matcher, local name, comparison, operand).
 pub type NsFilters = Vec<(NsMatch, Vec<u8>, AttrOp, Vec<u8>)>;
 
+/// Predicate applied to a namespace-aware query step, evaluated left-to-right.
+#[derive(Drop)]
+pub enum NsStepPred {
+    NsAttr(NsMatch, Vec<u8>, AttrOp, Vec<u8>),
+    NsPosition(usize),
+    NsLast,
+}
+
+pub type NsPredicates = Vec<NsStepPred>;
+
 /// Descendant (true) or child (false), namespace matcher, local name (empty for *),
-/// and a conjunction of attribute filters.
-pub type NsQueryStep = (bool, NsMatch, Vec<u8>, NsFilters);
+/// and ordered predicates (attribute tests or positions).
+pub type NsQueryStep = (bool, NsMatch, Vec<u8>, NsPredicates);
 
 #[total]
 fn matches_ns(actual: &Option<Vec<u8>>, expected: &NsMatch) -> bool
@@ -2015,7 +2025,7 @@ fn matches_ns_field(attrs: &NsAttrs, ns: &NsMatch, local: &[u8], op: AttrOp, exp
 }
 
 #[total]
-fn matches_ns_filters(attrs: &NsAttrs, filters: &NsFilters) -> bool
+pub fn matches_ns_filters(attrs: &NsAttrs, filters: &NsFilters) -> bool
     ensures { result ≡ specs.matches_ns_filters attrs.now filters.now }
 {
     for test in filters.as_slice() {
@@ -2033,12 +2043,161 @@ fn matches_ns_row(row: &NsNodeRow, step: &NsQueryStep) -> bool
     matches!(&row.0, NodeKind::Element)
         && matches_ns(&row.2, &step.1)
         && (step.2.len() == 0 || row.3.as_slice() == step.2.as_slice())
-        && matches_ns_filters(&row.4, &step.3)
 }
 
 #[total]
-fn walk_ns(rows: &[NsNodeRow], context: Option<usize>, first: bool,
-           prev: &[bool], step: &NsQueryStep) -> Vec<bool>
+fn apply_ns_attr_pred(
+    rows: &[NsNodeRow],
+    mask: &[bool],
+    ns: &NsMatch,
+    local: &[u8],
+    op: AttrOp,
+    expected: &[u8],
+) -> Vec<bool>
+    ensures { result ≡ specs.apply_ns_attr_pred mask.now ns.now local.now op expected.now 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let hit = bit_at(mask, idx) && matches_ns_field(&row.4, ns, local, op, expected);
+        out.push(hit);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_ns_pos_pred(rows: &[NsNodeRow], mask: &[bool], target: usize) -> Vec<bool>
+    ensures {
+        result ≡ specs.apply_ns_pos_pred mask.now target (length rows.now) 0
+            (specs.zero_counts (length rows.now)) 0 rows.now
+    }
+{
+    let limit = rows.len();
+    let mut par_c = zero_counts(limit);
+    let mut root_c: usize = 0;
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        if bit_at(mask, idx) {
+            match row.1 {
+                None => {
+                    if root_c < limit {
+                        root_c += 1;
+                        out.push(root_c == target);
+                    } else {
+                        out.push(false);
+                    }
+                }
+                Some(p) => {
+                    if p < par_c.len() {
+                        let cur = count_at(&par_c, p);
+                        if cur < limit {
+                            let next = cur + 1;
+                            par_c[p] = next;
+                            out.push(next == target);
+                        } else {
+                            out.push(false);
+                        }
+                    } else {
+                        out.push(false);
+                    }
+                }
+            }
+        } else {
+            out.push(false);
+        }
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn scan_ns_last(rows: &[NsNodeRow], mask: &[bool]) -> (Option<usize>, Vec<Option<usize>>)
+    ensures {
+        result ≡ specs.scan_ns_last mask.now None (specs.none_indices (length rows.now)) 0 rows.now
+    }
+{
+    let mut par_last = none_indices(rows.len());
+    let mut root_last: Option<usize> = None;
+    let mut idx: usize = 0;
+    for row in rows {
+        if bit_at(mask, idx) {
+            match row.1 {
+                None => {
+                    root_last = Some(idx);
+                }
+                Some(p) => {
+                    if p < par_last.len() {
+                        par_last[p] = Some(idx);
+                    }
+                }
+            }
+        }
+        idx += 1;
+    }
+    (root_last, par_last)
+}
+
+#[total]
+fn filter_ns_last(
+    rows: &[NsNodeRow],
+    mask: &[bool],
+    root_last: Option<usize>,
+    par_last: &[Option<usize>],
+) -> Vec<bool>
+    ensures { result ≡ specs.filter_ns_last mask.now root_last par_last.now 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let hit = if bit_at(mask, idx) {
+            match row.1 {
+                None => match root_last {
+                    Some(k) => k == idx,
+                    None => false,
+                },
+                Some(p) => match opt_at(par_last, p) {
+                    Some(k) => k == idx,
+                    None => false,
+                },
+            }
+        } else {
+            false
+        };
+        out.push(hit);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_ns_last_pred(rows: &[NsNodeRow], mask: &[bool]) -> Vec<bool>
+    ensures { result ≡ specs.apply_ns_last_pred rows.now mask.now }
+{
+    let (root_last, par_last) = scan_ns_last(rows, mask);
+    filter_ns_last(rows, mask, root_last, &par_last)
+}
+
+#[total]
+fn apply_ns_predicates(rows: &[NsNodeRow], mut mask: Vec<bool>, preds: &NsPredicates) -> Vec<bool>
+    ensures { result ≡ specs.apply_ns_preds rows.now mask preds.now }
+{
+    for pred in preds.as_slice() {
+        mask = match pred {
+            NsStepPred::NsAttr(ns, local, op, expected) => {
+                apply_ns_attr_pred(rows, &mask, ns, local.as_slice(), *op, expected.as_slice())
+            }
+            NsStepPred::NsPosition(target) => apply_ns_pos_pred(rows, &mask, *target),
+            NsStepPred::NsLast => apply_ns_last_pred(rows, &mask),
+        };
+    }
+    mask
+}
+
+#[total]
+fn walk_ns_base(rows: &[NsNodeRow], context: Option<usize>, first: bool,
+                prev: &[bool], step: &NsQueryStep) -> Vec<bool>
     ensures { result ≡ specs.walk_ns first context prev.now step.now [] rows.now }
 {
     let mut scope = Vec::new();
@@ -2049,6 +2208,15 @@ fn walk_ns(rows: &[NsNodeRow], context: Option<usize>, first: bool,
         hits.push(inside && matches_ns_row(row, step));
     }
     hits
+}
+
+#[total]
+fn walk_ns(rows: &[NsNodeRow], context: Option<usize>, first: bool,
+           prev: &[bool], step: &NsQueryStep) -> Vec<bool>
+    ensures { result ≡ specs.walk_ns_step first context prev.now step.now rows.now }
+{
+    let base = walk_ns_base(rows, context, first, prev, step);
+    apply_ns_predicates(rows, base, &step.3)
 }
 
 /// Evaluate a namespace-aware compiled path in document order.
@@ -2633,11 +2801,37 @@ fn xpath_ns_qname<'a>(
 fn xpath_ns_predicate<'a>(
     input: &'a [u8],
     bindings: &[(Vec<u8>, Vec<u8>)],
-) -> Option<((NsMatch, Vec<u8>, AttrOp, Vec<u8>), &'a [u8])>
+) -> Option<(NsStepPred, &'a [u8])>
     ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
-    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidNsFilter bindings.now t.0 ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidNsPred bindings.now t.0 ] }
 {
     let rest = skip_space(input);
+    if let Some((&first, _)) = rest.split_first() {
+        if b'0' <= first && first <= b'9' {
+            let (pos, after_pos) = parse_xpath_pos(rest)?;
+            let (&close, end) = skip_space(after_pos).split_first()?;
+            if close != b']' {
+                return None;
+            }
+            return Some((NsStepPred::NsPosition(pos), end));
+        }
+        if rest.starts_with(b"last") {
+            let after_last = skip_space(rest.split_at(4).1);
+            let (&lp, after_lp) = after_last.split_first()?;
+            if lp != b'(' {
+                return None;
+            }
+            let (&rp, after_rp) = skip_space(after_lp).split_first()?;
+            if rp != b')' {
+                return None;
+            }
+            let (&close, end) = skip_space(after_rp).split_first()?;
+            if close != b']' {
+                return None;
+            }
+            return Some((NsStepPred::NsLast, end));
+        }
+    }
     let (&at, after_at) = rest.split_first()?;
     if at != b'@' {
         return None;
@@ -2646,7 +2840,7 @@ fn xpath_ns_predicate<'a>(
     let after_key_sp = skip_space(after_key);
     let (&delim, tail) = after_key_sp.split_first()?;
     if delim == b']' {
-        return Some(((ns, local, AttrOp::Present, Vec::new()), tail));
+        return Some((NsStepPred::NsAttr(ns, local, AttrOp::Present, Vec::new()), tail));
     }
     if delim != b'=' {
         return None;
@@ -2656,7 +2850,7 @@ fn xpath_ns_predicate<'a>(
     if close != b']' {
         return None;
     }
-    Some(((ns, local, AttrOp::Equal, clone_bytes(value)), end))
+    Some((NsStepPred::NsAttr(ns, local, AttrOp::Equal, clone_bytes(value)), end))
 }
 
 #[total]

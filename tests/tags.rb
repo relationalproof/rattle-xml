@@ -419,6 +419,11 @@ ns_xpath_cases = [
   [ns_sub, "Some(3)", "c:*[@c:tag]", ns_map],
   [ns_qdom, "None", "//a:item | //b:item", ns_map],
   [ns_qdom, "None", "//sub/item | //sub/c:item", ns_map],
+  [ns_qdom, "None", "//b:item[1]", ns_map],
+  [ns_qdom, "None", "//b:item[2]", ns_map],
+  [ns_qdom, "None", "//b:item[last()]", ns_map],
+  [ns_qdom, "None", "//b:item[@b:tag][1]", ns_map],
+  [ns_qdom, "None", "//b:item[2][@b:tag]", ns_map],
 ]
 ns_xpath_checks = ns_xpath_cases.map do |ctx, ctx_rt, expr, map|
   expected_locals = ctx.xpath(expr, map).map { |el| [el.name, el["id"] || ""] }

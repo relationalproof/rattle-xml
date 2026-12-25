@@ -10,7 +10,7 @@ from Rattle.xml.crate.given use false_mask-given, zero_counts-given, none_indice
 from Rattle.xml.crate.given use parse_xpath_pos-given
 from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
-from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, walk_ns-given, select_ns-given, eval_ns_steps-given, select_ns_union-given
+from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, apply_ns_attr_pred-given, apply_ns_pos_pred-given, scan_ns_last-given, filter_ns_last-given, apply_ns_predicates-given, walk_ns_base-given, select_ns-given, eval_ns_steps-given, select_ns_union-given
 from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_forbidden-given, query_step-given, compile_query-given
 from Rattle.xml.crate.given use find_top_level-given, trim_end_space-given, compile_css_list-given, compile_xpath_union-given
 from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given, compile_xpath_ns_union-given
@@ -318,8 +318,42 @@ matches_ns_filters = record {
     specs.matches_ns_filters now.attrs.now now.filters.now;
 }
 
-abbrev pub walk_ns {𝓁} : walk_ns-given {𝓁, _}
-walk_ns = record {
+abbrev pub apply_ns_attr_pred {𝓁} : apply_ns_attr_pred-given {𝓁, _}
+apply_ns_attr_pred = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_ns_attr_pred now.mask.now now.ns.now now.local.now now.op now.expected.now now.idx now.row-iterator ≡
+      specs.apply_ns_attr_pred now.mask.now now.ns.now now.local.now now.op now.expected.now 0 now.rows.now);
+}
+
+abbrev pub apply_ns_pos_pred {𝓁} : apply_ns_pos_pred-given {𝓁, _}
+apply_ns_pos_pred = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_ns_pos_pred now.mask.now now.target now.limit now.root_c now.par_c now.idx now.row-iterator ≡
+      specs.apply_ns_pos_pred now.mask.now now.target now.limit 0 (specs.zero_counts now.limit) 0 now.rows.now);
+}
+
+abbrev pub scan_ns_last {𝓁} : scan_ns_last-given {𝓁, _}
+scan_ns_last = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (specs.scan_ns_last now.mask.now now.root_last now.par_last now.idx now.row-iterator ≡
+      specs.scan_ns_last now.mask.now None (specs.none_indices (length now.rows.now)) 0 now.rows.now);
+}
+
+abbrev pub filter_ns_last {𝓁} : filter_ns_last-given {𝓁, _}
+filter_ns_last = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.filter_ns_last now.mask.now now.root_last now.par_last.now now.idx now.row-iterator ≡
+      specs.filter_ns_last now.mask.now now.root_last now.par_last.now 0 now.rows.now);
+}
+
+abbrev pub apply_ns_predicates {𝓁} : apply_ns_predicates-given {𝓁, _}
+apply_ns_predicates = record {
+  loop-pred = λ now. specs.apply_ns_preds now.rows.now now.mask now.pred-iterator ≡
+    specs.apply_ns_preds now.rows.now now.args.mask now.preds.now;
+}
+
+abbrev pub walk_ns_base {𝓁} : walk_ns_base-given {𝓁, _}
+walk_ns_base = record {
   loop-row = λ now. now.hits ++
     specs.walk_ns now.first now.context now.prev.now now.step.now now.scope now.row-iterator ≡
     specs.walk_ns now.first now.context now.prev.now now.step.now [] now.rows.now;
@@ -391,7 +425,7 @@ lookup_ns_binding = record {
 abbrev pub xpath_ns_step {𝓁} : xpath_ns_step-given {𝓁, _}
 xpath_ns_step = record {
   ns_filters = λ now. (length now.rest.now < length now.input.now) ×
-    specs.ValidNsFilters now.bindings.now now.filters;
+    specs.ValidNsPreds now.bindings.now now.filters;
   ns_filters-measure = λ now. length now.rest;
 }
 

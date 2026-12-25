@@ -35,6 +35,9 @@ def main():
         if baseline_c14n.returncode:
             raise SystemExit(baseline_c14n.stdout)
         cases = [
+            ("xml/src/lib.rt", "let base = walk_ns_base(rows, context, first, prev, step);\n    apply_ns_predicates(rows, base, &step.3)",
+             "let base = walk_ns_base(rows, context, first, prev, step);\n    base",
+             "xml/src/lib.rt", "walk_ns"),
             ("xml_c14n/src/main.rt", "Ok(false) => 1,", "Ok(false) => 0,",
              "xml_c14n/proofs/Lib.antt", "ok_w.value-is"),
             ("xml_c14n/src/main.rt", "write_all(&output)?;\n    Ok(true)",
@@ -51,11 +54,11 @@ def main():
             ("xml/src/lib.rt", "let decls = build_c14n_ns_decls(scopes, &parent_default, &default_ns, &bindings)?;\n            scopes.push((i, default_ns, bindings));",
              "let decls = build_c14n_ns_decls(scopes, &parent_default, &default_ns, &bindings)?;\n            scopes.push((nodes.len(), default_ns, bindings));",
              "xml/proofs/Canonical.antt", "scope_bounds_snoc"),
-            ("xml/src/lib.rt", "let next = cur + 1;\n                            par_c[p] = next;\n                            out.push(next == target);",
-             "let next = cur + 1;\n                            par_c[p] = next;\n                            out.push(cur == target);",
+            ("xml/src/lib.rt", "fn apply_pos_pred(rows: &[NodeRow], mask: &[bool], target: usize) -> Vec<bool>\n    ensures {\n        result ≡ specs.apply_pos_pred mask.now target (length rows.now) 0\n            (specs.zero_counts (length rows.now)) 0 rows.now\n    }\n{\n    let limit = rows.len();\n    let mut par_c = zero_counts(limit);\n    let mut root_c: usize = 0;",
+             "fn apply_pos_pred(rows: &[NodeRow], mask: &[bool], target: usize) -> Vec<bool>\n    ensures {\n        result ≡ specs.apply_pos_pred mask.now target (length rows.now) 0\n            (specs.zero_counts (length rows.now)) 0 rows.now\n    }\n{\n    let limit = rows.len();\n    let mut par_c = zero_counts(limit);\n    let mut root_c: usize = 1;",
              "xml/src/lib.rt", "apply_pos_pred"),
-            ("xml/src/lib.rt", "Some(p) => {\n                    if p < par_last.len() {\n                        par_last[p] = Some(idx);",
-             "Some(p) => {\n                    if p < par_last.len() {\n                        par_last[p] = None;",
+            ("xml/src/lib.rt", "fn scan_last(rows: &[NodeRow], mask: &[bool]) -> (Option<usize>, Vec<Option<usize>>)\n    ensures {\n        result ≡ specs.scan_last mask.now None (specs.none_indices (length rows.now)) 0 rows.now\n    }\n{\n    let mut par_last = none_indices(rows.len());\n    let mut root_last: Option<usize> = None;",
+             "fn scan_last(rows: &[NodeRow], mask: &[bool]) -> (Option<usize>, Vec<Option<usize>>)\n    ensures {\n        result ≡ specs.scan_last mask.now None (specs.none_indices (length rows.now)) 0 rows.now\n    }\n{\n    let mut par_last = none_indices(rows.len());\n    let mut root_last: Option<usize> = Some(0);",
              "xml/src/lib.rt", "scan_last"),
             ("xml/src/lib.rt", "par_on[p] = if adjacent { active } else { cur || active };",
              "par_on[p] = if adjacent { cur || active } else { active };",

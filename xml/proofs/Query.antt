@@ -238,7 +238,7 @@ walk_axis_elements first context prev step rows = elim step.0 as (λ a. Elements
   | FollowingSibling ↦ walk_sibling_elements false first context prev (FollowingSibling, step.1, step.2) false (false_mask (length rows)) 0 rows
   ]
 
-bit_at_true : (mask : List Bool) (i : ℕ) → bit_at mask i ≡ true → get_elem? mask i ≡ Some true
+pub bit_at_true : (mask : List Bool) (i : ℕ) → bit_at mask i ≡ true → get_elem? mask i ≡ Some true
 bit_at_true mask i h = elim (get_elem? mask i) as (λ r. get_elem? mask i ≡ r → get_elem? mask i ≡ Some true) [
     None ↦ λ eq. absurd (grind (eq, h))
   | Some true ↦ λ eq. eq

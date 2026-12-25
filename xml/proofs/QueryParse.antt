@@ -10,8 +10,8 @@ from Rattle.xml.specs use
     Predicates, QueryStep, ValidPred, ValidPreds, ValidNCName,
     ValidQueryStep, ValidQuerySteps, delimiter,
     ValidCssBranches, ValidXPathBranches, ValidNsXPathBranches,
-    NsFilters, NsQueryStep, ValidNsFilter, ValidNsFilters, ValidNsQueryStep, ValidNsQuerySteps
-from Rattle.xml.types use AttrOp, Equal, Present, Word, NsMatch, StepPred, Attr
+    NsPredicates, NsQueryStep, ValidNsPred, ValidNsPreds, ValidNsQueryStep, ValidNsQuerySteps
+from Rattle.xml.types use AttrOp, Equal, Present, Word, NsMatch, StepPred, Attr, NsStepPred
 from native.List use length-append
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
@@ -157,11 +157,10 @@ compile_query-steps-preserved known =
      (valid_steps_snoc known.steps.steps known.in_ok-step.field-0.0 known.steps.invariant.1 vs))
 
 -- 4. Namespace-aware XPath compilation
-valid_ns_filters_snoc : (bs : List (List ℕ × List ℕ)) (fs : NsFilters)
-  (f : NsMatch × List ℕ × AttrOp × List ℕ) →
-  ValidNsFilters bs fs → ValidNsFilter bs f → ValidNsFilters bs (fs ++ [ f ])
-valid_ns_filters_snoc _ [] _ _ ok = (ok, tt)
-valid_ns_filters_snoc bs (hd ∷ tl) f good ok = (good.0, valid_ns_filters_snoc bs tl f good.1 ok)
+valid_ns_preds_snoc : (bs : List (List ℕ × List ℕ)) (fs : NsPredicates) (f : NsStepPred) →
+  ValidNsPreds bs fs → ValidNsPred bs f → ValidNsPreds bs (fs ++ [ f ])
+valid_ns_preds_snoc _ [] _ _ ok = (ok, tt)
+valid_ns_preds_snoc bs (hd ∷ tl) f good ok = (good.0, valid_ns_preds_snoc bs tl f good.1 ok)
 
 valid_ns_steps_snoc : (bs : List (List ℕ × List ℕ)) (ss : List NsQueryStep) (s : NsQueryStep) →
   ValidNsQuerySteps bs ss → ValidNsQueryStep bs s → ValidNsQuerySteps bs (ss ++ [ s ])
@@ -176,8 +175,8 @@ xpath_ns_step-ns_filters-preserved known =
   let prog = rw known.in_ok-pred.is at known.xpath_ns_predicate-pred.ensures.progress in
   let vf = rw known.in_ok-pred.is at known.xpath_ns_predicate-pred.ensures.valid in
   (omega only (prog, tail_lt, known.skip_space-rest.ensures.bound, known.ns_filters.invariant.0),
-   subst (ValidNsFilters known.args.bindings.now) (sym known.push.ensures.value)
-     (valid_ns_filters_snoc known.args.bindings.now known.ns_filters.filters
+   subst (ValidNsPreds known.args.bindings.now) (sym known.push.ensures.value)
+     (valid_ns_preds_snoc known.args.bindings.now known.ns_filters.filters
        known.in_ok-pred.field-0.0 known.ns_filters.invariant.1 vf))
 
 pub compile_xpath_ns-returns-then-len-eq0 {𝓁} : needs.compile_xpath_ns-returns-then-len-eq0-goal {𝓁}

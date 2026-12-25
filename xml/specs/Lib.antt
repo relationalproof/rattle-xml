@@ -4,6 +4,8 @@ from Rattle.xml.types use AttrOp, Present, Equal, Word, Prefix, Suffix, Substrin
 from Rattle.xml.types use QueryAxis, Child, Descendant, NextSibling, FollowingSibling
 from Rattle.xml.types use StepPred, Attr, Position, Last
 from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
+from Rattle.xml.types use NsStepPred, NsPosition, NsLast
+from Rattle.xml.types use NsAttr as NsPredAttr
 from Rattle.xml.types use XmlEvent, StartElement, EndElement, EmptyElement, Characters, CDataSection, CommentEvent, PiEvent
 from Rattle.xml.types use PullResult, Event, NeedMore, Eof, Error
 from Rattle.core.specs.Traits.Cmp use list_eq
@@ -1187,14 +1189,80 @@ matches_ns_filters _ [] = true
 matches_ns_filters attrs (test ∷ rest) =
   matches_ns_field test.0 test.1 test.2 test.3 attrs && matches_ns_filters attrs rest
 
+abbrev pub NsPredicates : Type 0
+NsPredicates = List NsStepPred
+
 abbrev pub NsQueryStep : Type 0
-NsQueryStep = Bool × NsMatch × List ℕ × NsFilters
+NsQueryStep = Bool × NsMatch × List ℕ × NsPredicates
 
 abbrev pub matches_ns_row : NsRow → NsQueryStep → Bool
 matches_ns_row row step = element_kind row.0 &&
   matches_ns row.2 step.1 &&
-  (eqb (length step.2) 0 || list_eq eqb row.3 step.2) &&
-  matches_ns_filters row.4 step.3
+  (eqb (length step.2) 0 || list_eq eqb row.3 step.2)
+
+abbrev pub apply_ns_attr_pred : List Bool → NsMatch → List ℕ → AttrOp → List ℕ → ℕ → NsNodes → List Bool
+apply_ns_attr_pred _ _ _ _ _ _ [] = []
+apply_ns_attr_pred mask ns local op expected idx (row ∷ rest) =
+  (bit_at mask idx && matches_ns_field ns local op expected row.4) ∷
+    apply_ns_attr_pred mask ns local op expected (idx + 1) rest
+
+abbrev pub apply_ns_pos_pred : List Bool → ℕ → ℕ → ℕ → List ℕ → ℕ → NsNodes → List Bool
+apply_ns_pos_pred _ _ _ _ _ _ [] = []
+apply_ns_pos_pred mask target limit root_c par_c idx (row ∷ rest) =
+  cond (bit_at mask idx)
+    (elim row.1 [
+        None ↦ cond (ltb root_c limit)
+          (eqb (root_c + 1) target ∷ apply_ns_pos_pred mask target limit (root_c + 1) par_c (idx + 1) rest)
+          (false ∷ apply_ns_pos_pred mask target limit root_c par_c (idx + 1) rest)
+      | Some p ↦ cond (ltb p (length par_c))
+          (let cur = count_at par_c p in
+           cond (ltb cur limit)
+             (eqb (cur + 1) target ∷ apply_ns_pos_pred mask target limit root_c (set par_c p (cur + 1)) (idx + 1) rest)
+             (false ∷ apply_ns_pos_pred mask target limit root_c par_c (idx + 1) rest))
+          (false ∷ apply_ns_pos_pred mask target limit root_c par_c (idx + 1) rest)
+      ])
+    (false ∷ apply_ns_pos_pred mask target limit root_c par_c (idx + 1) rest)
+
+abbrev pub scan_ns_last : List Bool → Option ℕ → List (Option ℕ) → ℕ → NsNodes → Option ℕ × List (Option ℕ)
+scan_ns_last _ root_last par_last _ [] = (root_last, par_last)
+scan_ns_last mask root_last par_last idx (row ∷ rest) =
+  let next_root = cond (bit_at mask idx)
+    (elim row.1 [ None ↦ Some idx | Some _ ↦ root_last ])
+    root_last in
+  let next_par = cond (bit_at mask idx)
+    (elim row.1 [
+        None ↦ par_last
+      | Some p ↦ cond (ltb p (length par_last)) (set par_last p (Some idx)) par_last
+      ])
+    par_last in
+  scan_ns_last mask next_root next_par (idx + 1) rest
+
+abbrev pub filter_ns_last : List Bool → Option ℕ → List (Option ℕ) → ℕ → NsNodes → List Bool
+filter_ns_last _ _ _ _ [] = []
+filter_ns_last mask root_last par_last idx (row ∷ rest) =
+  let hit = cond (bit_at mask idx)
+    (elim row.1 [
+        None ↦ elim root_last [ None ↦ false | Some k ↦ eqb k idx ]
+      | Some p ↦ elim (opt_at par_last p) [ None ↦ false | Some k ↦ eqb k idx ]
+      ])
+    false in
+  hit ∷ filter_ns_last mask root_last par_last (idx + 1) rest
+
+abbrev pub apply_ns_last_pred : NsNodes → List Bool → List Bool
+apply_ns_last_pred rows mask =
+  let res = scan_ns_last mask None (none_indices (length rows)) 0 rows in
+  filter_ns_last mask res.0 res.1 0 rows
+
+abbrev pub apply_ns_pred : NsNodes → List Bool → NsStepPred → List Bool
+apply_ns_pred rows mask pred = elim pred [
+    NsPredAttr ns local op expected ↦ apply_ns_attr_pred mask ns local op expected 0 rows
+  | NsPosition target ↦ apply_ns_pos_pred mask target (length rows) 0 (zero_counts (length rows)) 0 rows
+  | NsLast ↦ apply_ns_last_pred rows mask
+  ]
+
+abbrev pub apply_ns_preds : NsNodes → List Bool → NsPredicates → List Bool
+apply_ns_preds _ mask [] = mask
+apply_ns_preds rows mask (p ∷ ps) = apply_ns_preds rows (apply_ns_pred rows mask p) ps
 
 abbrev pub walk_ns : Bool → Option ℕ → List Bool → NsQueryStep → List Bool → NsNodes → List Bool
 walk_ns _ _ _ _ _ [] = []
@@ -1202,10 +1270,14 @@ walk_ns first context prev step scope (row ∷ rest) =
   let inside = reachable first context prev step.0 scope row.1 in
   (inside && matches_ns_row row step) ∷ walk_ns first context prev step (scope ++ [ inside ]) rest
 
+abbrev pub walk_ns_step : Bool → Option ℕ → List Bool → NsQueryStep → NsNodes → List Bool
+walk_ns_step first context prev step rows =
+  apply_ns_preds rows (walk_ns first context prev step [] rows) step.3
+
 abbrev pub evaluate_ns : NsNodes → Option ℕ → Bool → List Bool → List NsQueryStep → List Bool
 evaluate_ns _ _ _ prev [] = prev
 evaluate_ns rows context first prev (step ∷ rest) =
-  evaluate_ns rows context false (walk_ns first context prev step [] rows) rest
+  evaluate_ns rows context false (walk_ns_step first context prev step rows) rest
 
 abbrev pub select_ns : NsNodes → Option ℕ → List NsQueryStep → List ℕ
 select_ns rows context steps = positions 0 (evaluate_ns rows context true [] steps)
@@ -1317,13 +1389,15 @@ ValidNsMatch _ _ NoNs = ⊤
 ValidNsMatch bindings _ (Uri uri) =
   (p : List ℕ) × ValidNCName p × (lookup_ns_binding bindings p ≡ Some uri)
 
-abbrev pub ValidNsFilter : List (List ℕ × List ℕ) → (NsMatch × List ℕ × AttrOp × List ℕ) → Type 0
-ValidNsFilter bindings f =
-  ValidNsMatch bindings false f.0 × ValidNCName f.1
+abbrev pub ValidNsPred : List (List ℕ × List ℕ) → NsStepPred → Type 0
+ValidNsPred bindings (NsPredAttr ns local _ _) =
+  ValidNsMatch bindings false ns × ValidNCName local
+ValidNsPred _ (NsPosition _) = ⊤
+ValidNsPred _ NsLast = ⊤
 
-abbrev pub ValidNsFilters : List (List ℕ × List ℕ) → NsFilters → Type 0
-ValidNsFilters _ [] = ⊤
-ValidNsFilters bindings (f ∷ fs) = ValidNsFilter bindings f × ValidNsFilters bindings fs
+abbrev pub ValidNsPreds : List (List ℕ × List ℕ) → NsPredicates → Type 0
+ValidNsPreds _ [] = ⊤
+ValidNsPreds bindings (p ∷ ps) = ValidNsPred bindings p × ValidNsPreds bindings ps
 
 abbrev pub ValidNsQueryStep : List (List ℕ × List ℕ) → NsQueryStep → Type 0
 ValidNsQueryStep bindings step =
@@ -1331,7 +1405,7 @@ ValidNsQueryStep bindings step =
   (step.2 ≡ [] ⊎ ValidNCName step.2) ×
   (step.1 ≡ AnyNs → step.2 ≡ []) ×
   (step.1 ≡ NoNs → ValidNCName step.2) ×
-  ValidNsFilters bindings step.3
+  ValidNsPreds bindings step.3
 
 abbrev pub ValidNsQuerySteps : List (List ℕ × List ℕ) → List NsQueryStep → Type 0
 ValidNsQuerySteps _ [] = ⊤
