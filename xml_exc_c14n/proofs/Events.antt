@@ -1,0 +1,162 @@
+-- What one more read or write does to the syscall log of `xml_exc_c14n`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.xml_exc_c14n.specs use
+    EndsWithEof, HasFailed, OkIo, OnlyIo, Stopped, WroteZero, has_succeeded, is_io
+from Rattle.std.specs.System.Io use
+    Exchange, Reads, StartsWith, Writes, bytes_in, bytes_out, bytes_read, count_of, decode,
+    is_transfer
+from Rattle.std.specs.Lemmas.Io use
+    all_and_one_more, append_assoc, append_nothing, count_is, is_a_read, is_a_write, or_true,
+    read_adds_input, read_adds_no_output, take-drop, write_adds_no_input, write_adds_output
+from Rattle.std.types use io-Errno
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Options use all
+from native.List use drop, length, replicate, take
+from std.Bool use false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub as_error : ℕ → Result ℕ io-Errno
+as_error error = Err (record { field-0 = error })
+
+pub take_take_le : {A : Type 0} (m n : ℕ) (xs : List A) → m ≤ n → take m (take n xs) ≡ take m xs
+take_take_le zero _ _ _ = refl
+take_take_le (suc _) zero _ le = absurd (omega only le)
+take_take_le (suc _) (suc _) [] _ = refl
+take_take_le (suc m) (suc n) (x ∷ xs) le = ap (x ∷◌) (take_take_le m n xs (omega only le))
+
+pub len_take_le : {A : Type 0} (n : ℕ) (xs : List A) → length (take n xs) ≤ n
+len_take_le zero _ = omega
+len_take_le (suc _) [] = omega
+len_take_le (suc n) (_ ∷ xs) = omega only (len_take_le n xs)
+
+pub len_take_eq : {A : Type 0} (n : ℕ) (xs : List A) → n ≤ length xs → length (take n xs) ≡ n
+len_take_eq zero _ _ = refl
+len_take_eq (suc _) [] le = absurd (omega only le)
+len_take_eq (suc n) (_ ∷ xs) le = ap suc (len_take_eq n xs (omega only le))
+
+pub drop_len_lt : (count : ℕ) (bytes : List ℕ) → 0 < count → 0 < length bytes →
+  length (drop count bytes) < length bytes
+drop_len_lt zero _ gt0 _ = absurd (omega only gt0)
+drop_len_lt (suc _) [] _ nonempty = absurd (omega only nonempty)
+drop_len_lt (suc zero) (_ ∷ _) _ _ = omega
+drop_len_lt (suc (suc k)) (_ ∷ rest) _ _ =
+  let cases : (length rest ≡ 0) ⊎ (0 < length rest) = omega in
+  elim cases [
+    | inl z ↦ elim rest as (λ xs. length xs ≡ 0 → length (drop (suc k) xs) < suc (length xs)) [
+        | [] ↦ λ _. omega
+        | _ ∷ _ ↦ λ bad. absurd (omega only bad)
+      ] z
+    | inr p ↦ omega only (drop_len_lt (suc k) rest omega p)
+  ]
+
+mod _ (io after : List Exchange) where
+  still_io : (call : Exchange)
+      → io ++ [ call ] ≡ after
+      → is_io call ≡ true
+      → all is_io after ≡ all is_io io
+  still_io call is_next ok =
+      ap (all is_io) (sym is_next) ∙ all_and_one_more is_io io call ok
+
+  still_succeeding : {count : ℕ} (call : Exchange)
+      → io ++ [ call ] ≡ after
+      → call.result ≡ pos count
+      → all has_succeeded after ≡ all has_succeeded io
+  still_succeeding call is_next answered =
+      ap (all has_succeeded) (sym is_next)
+      ∙ all_and_one_more has_succeeded io call
+          λ i. has_succeeded (record call { result = answered i })
+
+  reading_is_io : {size : ℕ} (it : Reads 0 size io after) → is_io it.call ≡ true
+  reading_is_io it = ap (◌|| is_transfer "write" 1 it.call) (is_a_read it)
+
+  writing_is_io : {bytes : List ℕ} (it : Writes 1 bytes io after) → is_io it.call ≡ true
+  writing_is_io it = ap (is_transfer "read" 0 it.call ||◌) (is_a_write it) ∙ or_true _
+
+  pub read_only_io : {size : ℕ} → OnlyIo io → Reads 0 size io after → OnlyIo after
+  read_only_io before it = still_io it.call it.is_next (reading_is_io it) ∙ before
+
+  pub write_only_io : {bytes : List ℕ} → OnlyIo io → Writes 1 bytes io after → OnlyIo after
+  write_only_io before it = still_io it.call it.is_next (writing_is_io it) ∙ before
+
+  mod _ (result : Result ℕ io-Errno) where
+    abbrev pub Outcome : (IfOk : ℕ → Type 0) → Type 0
+    Outcome IfOk =
+        ((count : ℕ) × (result ≡ Ok count) × IfOk count)
+        ⊎ ((error : io-Errno) × (result ≡ Err error) × HasFailed after)
+
+    by_answer : (IfOk : ℕ → Type 0) (call : Exchange) (answer : ℤ)
+        → io ++ [ call ] ≡ after
+        → is_io call ≡ true
+        → call.result ≡ answer
+        → result ≡ decode Ok as_error answer
+        → ((count : ℕ) → call.result ≡ pos count → IfOk count)
+        → Outcome IfOk
+    by_answer _ _ (pos count) _ _ answered is if_ok = inl (count, is, if_ok count answered)
+    by_answer _ call (negsuc error) is_next ok answered is _ =
+        inr (_, is, (io, call, is_next, (ok, error, answered)))
+
+    pub was_read : (size : ℕ) (buffer : List ℕ)
+        → OkIo io
+        → (it : Reads 0 size io after) × StartsWith buffer it.call
+          × (result ≡ decode Ok as_error it.call.result)
+        → Outcome λ count.
+            OkIo after ×
+            (bytes_in 0 after ≡ bytes_in 0 io ++ take count buffer) ×
+            (bytes_out 1 after ≡ bytes_out 1 io) ×
+            (count ≡ 0 → EndsWithEof after)
+    was_read _ buffer before (it, starts, is) =
+        by_answer _ it.call it.call.result it.is_next (reading_is_io it) refl is λ count answered.
+          let chunk_eq : bytes_read it.call ≡ take count buffer =
+              sym starts ∙ ap (λ n. take n buffer) (count_is it.call count answered) in
+          ((read_only_io before.0 it, still_succeeding it.call it.is_next answered ∙ before.1),
+           read_adds_input it ∙ ap (bytes_in 0 io ++◌) chunk_eq,
+           read_adds_no_output it 1 ∙ append_nothing (bytes_out 1 io),
+           λ is_zero. (io, it.call, it.is_next, (is_a_read it, answered ∙ ap pos is_zero)))
+
+    pub was_written : (chunk : List ℕ)
+        → OkIo io
+        → (it : Writes 1 chunk io after) × (result ≡ decode Ok as_error it.call.result)
+        → Outcome λ count.
+            OkIo after ×
+            (bytes_in 0 after ≡ bytes_in 0 io) ×
+            (bytes_out 1 after ≡ bytes_out 1 io ++ take count chunk) ×
+            (count ≤ length chunk)
+    was_written chunk before (it, is) =
+        by_answer _ it.call it.call.result it.is_next (writing_is_io it) refl is λ count answered.
+          let cnt_eq : count_of it.call ≡ count = count_is it.call count answered in
+          ((write_only_io before.0 it, still_succeeding it.call it.is_next answered ∙ before.1),
+           write_adds_no_input it 0 ∙ append_nothing (bytes_in 0 io),
+           write_adds_output it ∙ ap (λ n. bytes_out 1 io ++ take n chunk) cnt_eq,
+           subst (λ n. n ≤ length chunk) cnt_eq it.at_most)
+
+  pub wrote_zero : (chunk : List ℕ)
+      → (it : Writes 1 chunk io after)
+      → it.call.result ≡ pos 0
+      → WroteZero after
+  wrote_zero _ it answered =
+      (io, it.call, it.is_next, (is_a_write it, answered))
+
+pub stopped_after_failure : {calls : List Exchange} → HasFailed calls → Stopped calls
+stopped_after_failure = inl
+
+pub stopped_after_zero : {calls : List Exchange} → WroteZero calls → Stopped calls
+stopped_after_zero = inr
+
+pub ok_answer : (answer : ℤ) (count : ℕ)
+    → decode Ok as_error answer ≡ Ok count
+    → answer ≡ pos count
+ok_answer (pos n) count eq = ap pos (cc only eq)
+ok_answer (negsuc _) _ eq = absurd cc
+
+pub empty_if_no_length : (bytes : List ℕ) → length bytes ≡ 0 → bytes ≡ []
+empty_if_no_length [] _ = refl
+empty_if_no_length (_ ∷ _) empty = absurd omega
+
+pub length-replicate : (count byte : ℕ) → length (replicate count byte) ≡ count
+unfolding replicate
+length-replicate zero _ = refl
+length-replicate (suc count) byte = ap suc (length-replicate count byte)

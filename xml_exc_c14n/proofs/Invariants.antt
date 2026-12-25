@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, [], ℕ, ◌++◌, ◌≡◌
+from Rattle.xml_exc_c14n.crate.given use append_chunk-given, read_all-given, write_all-given
+from Rattle.xml_exc_c14n.specs use OkIo
+from Rattle.std.specs.System.Io use bytes_in, bytes_out
+from native.List use length
+
+abbrev pub append_chunk {𝓁} : append_chunk-given {𝓁, _}
+append_chunk = record {
+  loop-byte = λ now. now.out.old ++ now.byte-iterator ≡ now.args.out.old ++ now.bytes.now;
+}
+
+abbrev pub write_all {𝓁} : write_all-given {𝓁, _}
+write_all = record {
+  write = λ now.
+    OkIo now.io.now ×
+    (bytes_in 0 now.io.now ≡ bytes_in 0 now.io.old) ×
+    (bytes_out 1 now.io.now ++ now.bytes.now ≡ bytes_out 1 now.io.old ++ now.args.bytes.now);
+}
+
+abbrev pub read_all {𝓁} : read_all-given {𝓁, _}
+read_all = record {
+  read = λ now.
+    OkIo now.io.now ×
+    (length now.buffer ≡ 8192) ×
+    (now.input ≡ bytes_in 0 now.io.now) ×
+    (bytes_out 1 now.io.now ≡ []);
+}

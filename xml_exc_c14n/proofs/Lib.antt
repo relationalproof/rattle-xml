@@ -1,0 +1,207 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Events
+mod Guarantee
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing, take-drop
+from Rattle.std.specs.System.Io use bytes_in, bytes_out
+from RattleStatements.Proofs.OwnCalls use own_steps
+from Rattle.xml.specs use CanonicalXml
+from Rattle.xml_exc_c14n.crate.needs use canonicalize-needs, main-needs, read_all-needs, write_all-needs
+from Rattle.xml_exc_c14n.crate.proofs.Events use
+    drop_len_lt, empty_if_no_length, len_take_eq, len_take_le, length-replicate, ok_answer,
+    read_only_io, stopped_after_failure, stopped_after_zero, take_take_le,
+    was_read, was_written, write_only_io, wrote_zero
+from RattleIntegers.Integer use pos
+from native.List use drop, length, take
+from std.List use append-nil, []
+from std.Logic use inl, inr
+from RattleGenerated.Prelude use Some, false, ◌++◌, ◌<◌, ◌≤◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub write_all {𝓁} : write_all-needs {𝓁}
+write_all = record {
+  write-init = λ known. (known.requires.io, refl, refl);
+  split_at-chunk-requires = λ known. omega;
+  write-written-requires = λ known.
+    elim known.if-len-gt8192.branch [
+      | inl big ↦
+          let eq8192 : length known.if-len-gt8192.chunk.now ≡ 8192 =
+              ap (λ r. length r.now) big.chunk-is ∙
+              ap length big.split_at-chunk.ensures.front ∙
+              len_take_eq 8192 known.write.bytes.now (omega only (big.if-len-gt8192.is, known.len-2.ensures.value)) in
+          record { plain = tt; io = omega only eq8192 }
+      | inr small ↦
+          record {
+            plain = tt;
+            io = omega only (ap (λ r. length r.now) small.chunk-is,
+              small.if-len-gt8192.is, known.len-2.ensures.value, known.write-test.is, known.len.ensures.value);
+          }
+    ];
+  write-written-always = λ known. own_steps λ _. write_only_io _ _ known.write.invariant.0.0;
+  returns-in_err-written = λ known.
+    elim (was_written _ _ known.write-written.result known.if-len-gt8192.chunk.now known.write.invariant.0 known.write-written.ensures.io) [
+      | inl (_, is, _) ↦ absurd cc
+      | inr (_, _, has_failed) ↦ record { plain = tt; io = stopped_after_failure has_failed }
+    ];
+  returns-then-written-eq0 = λ known.
+    elim (was_written _ _ known.write-written.result known.if-len-gt8192.chunk.now known.write.invariant.0 known.write-written.ensures.io) [
+      | inl (count, is, _) ↦
+          let answered : known.write-written.ensures.io.0.call.result ≡ pos count =
+              ok_answer _ count (sym known.write-written.ensures.io.1 ∙ is) in
+          let same : count ≡ known.in_ok-written.field-0 = cc in
+          let is_zero : count ≡ 0 = same ∙ known.if-written-eq0.is in
+          record {
+            plain = tt;
+            io = stopped_after_zero
+              (wrote_zero _ _ known.if-len-gt8192.chunk.now known.write-written.ensures.io.0
+                (answered ∙ ap pos is_zero));
+          }
+      | inr (_, is, _) ↦ absurd cc
+    ];
+  split_at-bytes-requires = λ known.
+    elim (was_written _ _ known.write-written.result known.if-len-gt8192.chunk.now known.write.invariant.0 known.write-written.ensures.io) [
+      | inl (count, is, (_, _, _, le_chunk)) ↦
+          let same : count ≡ known.in_ok-written.field-0 = cc in
+          elim known.if-len-gt8192.branch [
+            | inl big ↦
+                let chunk_le : length known.if-len-gt8192.chunk.now ≤ length known.write.bytes.now =
+                    omega only (ap (λ r. length r.now) big.chunk-is, ap length big.split_at-chunk.ensures.front,
+                      len_take_le 8192 known.write.bytes.now, big.if-len-gt8192.is, known.len-2.ensures.value) in
+                omega only (same, le_chunk, chunk_le)
+            | inr small ↦
+                omega only (same, le_chunk, ap (λ r. length r.now) small.chunk-is)
+          ]
+      | inr (_, is, _) ↦ absurd cc
+    ];
+  write-preserved = λ known.
+    elim (was_written _ _ known.write-written.result known.if-len-gt8192.chunk.now known.write.invariant.0 known.write-written.ensures.io) [
+      | inl (count, is, (ok_after, in_eq, out_eq, le_chunk)) ↦
+          let same : count ≡ known.in_ok-written.field-0 = cc in
+          let take_eq : take count known.if-len-gt8192.chunk.now ≡ take count known.write.bytes.now =
+              elim known.if-len-gt8192.branch [
+                | inl big ↦
+                    let c_eq : known.if-len-gt8192.chunk.now ≡ take 8192 known.write.bytes.now =
+                        ap (λ r. r.now) big.chunk-is ∙ big.split_at-chunk.ensures.front in
+                    let count_le_8192 : count ≤ 8192 =
+                        omega only (le_chunk, ap length c_eq, len_take_le 8192 known.write.bytes.now) in
+                    ap (take count) c_eq ∙ take_take_le count 8192 known.write.bytes.now count_le_8192
+                | inr small ↦
+                    ap (take count) (ap (λ r. r.now) small.chunk-is)
+              ] in
+          let rest_eq : known.split_at-bytes.result.1.now ≡ drop count known.write.bytes.now =
+              known.split_at-bytes.ensures.rest ∙ ap (λ n. drop n known.write.bytes.now) (sym same) in
+          let out_inv : bytes_out 1 known.write-written.io ++ known.split_at-bytes.result.1.now ≡
+              bytes_out 1 known.io.old ++ known.args.bytes.now =
+              ap (◌++ known.split_at-bytes.result.1.now) (out_eq ∙ ap (bytes_out 1 known.write.io ++◌) take_eq) ∙
+              ap (λ r. (bytes_out 1 known.write.io ++ take count known.write.bytes.now) ++ r) rest_eq ∙
+              append_assoc (bytes_out 1 known.write.io) (take count known.write.bytes.now) (drop count known.write.bytes.now) ∙
+              ap (bytes_out 1 known.write.io ++◌) (take-drop count known.write.bytes.now) ∙
+              known.write.invariant.2 in
+          (ok_after, in_eq ∙ known.write.invariant.1, out_inv)
+      | inr (_, is, _) ↦ absurd cc
+    ];
+  returns = λ known.
+    let empty_rem : known.write.bytes.now ≡ [] =
+        empty_if_no_length known.write.bytes.now (omega only (known.write-test.is, known.len.ensures.value)) in
+    let out_done : bytes_out 1 known.write.io ≡ bytes_out 1 known.io.old ++ known.args.bytes.now =
+        sym (append_nothing (bytes_out 1 known.write.io)) ∙
+        ap (bytes_out 1 known.write.io ++◌) (sym empty_rem) ∙
+        known.write.invariant.2 in
+    record { plain = tt; io = (known.write.invariant.0, known.write.invariant.1, out_done) };
+}
+
+pub read_all {𝓁} : read_all-needs {𝓁}
+read_all = record {
+  read-init = λ known.
+    (known.requires.io.0,
+     length-replicate 8192 0,
+     known.new-input.ensures.value ∙ sym known.requires.io.1,
+     known.requires.io.2);
+  read-count-requires = λ known. record { plain = tt; io = omega known.read.invariant.1 };
+  read-count-always = λ known. own_steps λ _. read_only_io _ _ known.read.invariant.0.0;
+  returns-in_err-count = λ known.
+    elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.read.invariant.0 known.read-count.ensures.io) [
+      | inl (_, is, _) ↦ absurd cc
+      | inr (_, _, has_failed) ↦ record { plain = tt; io = stopped_after_failure has_failed }
+    ];
+  returns-then-count-eq0 = λ known.
+    elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.read.invariant.0 known.read-count.ensures.io) [
+      | inl (count, is, (ok_after, in_eq, out_eq, eof)) ↦
+          let same : count ≡ known.in_ok-count.field-0 = cc in
+          let z : count ≡ 0 = same ∙ known.if-count-eq0.is in
+          let in_same : known.read.input ≡ bytes_in 0 known.read-count.io =
+              known.read.invariant.2 ∙
+              sym (append_nothing (bytes_in 0 known.read.io)) ∙
+              sym (ap (λ n. bytes_in 0 known.read.io ++ take n known.borrow-read.new) z) ∙
+              sym in_eq in
+          record { plain = tt; io = (eof z, ok_after, in_same, out_eq ∙ known.read.invariant.3) }
+      | inr (_, is, _) ↦ absurd cc
+    ];
+  split_at-requires = λ known. grind;
+  read-preserved = λ known.
+    elim (was_read _ _ known.read-count.result _ known.borrow-read.new known.read.invariant.0 known.read-count.ensures.io) [
+      | inl (count, is, (ok_after, in_eq, out_eq, _)) ↦
+          let same : count ≡ known.in_ok-count.field-0 = cc in
+          let buf_len = known.read-count.ensures.plain.same_length ∙ known.read.invariant.1 in
+          let in_next : known.borrow-append_chunk.new ≡ bytes_in 0 known.read-count.io =
+              known.append_chunk.ensures.value ∙
+              ap (◌++ known.split_at.result.0.now) known.read.invariant.2 ∙
+              ap (bytes_in 0 known.read.io ++◌) (known.split_at.ensures.front ∙ ap (λ n. take n known.borrow-read.new) (sym same)) ∙
+              sym in_eq in
+          (ok_after, buf_len, in_next, out_eq ∙ known.read.invariant.3)
+      | inr (_, is, _) ↦ absurd cc
+    ];
+}
+
+pub canonicalize {𝓁} : canonicalize-needs {𝓁}
+canonicalize = record {
+  read_all-input-requires = λ known. record { plain = tt; io = known.requires.io };
+  read_all-input-always = λ _ _ ok. ok;
+  returns-in_err-input = λ known.
+    record { plain = tt; io = rw known.in_err-input.is at known.read_all-input.ensures.io };
+  returns-else-canonicalize_exc_xml = λ known.
+    let read_ok = rw known.in_ok-input.is at known.read_all-input.ensures.io in
+    record { plain = tt; io = (read_ok.0, read_ok.1, read_ok.3) };
+  write_all-requires = λ known.
+    let read_ok = rw known.in_ok-input.is at known.read_all-input.ensures.io in
+    record { plain = tt; io = read_ok.1 };
+  write_all-always = λ _ _ ok. ok;
+  returns-in_err-write_all = λ known.
+    record { plain = tt; io = rw known.in_err-write_all.is at known.write_all.ensures.io };
+  returns = λ known.
+    let read_ok = rw known.in_ok-input.is at known.read_all-input.ensures.io in
+    let wrote_ok = rw known.in_ok-write_all.is at known.write_all.ensures.io in
+    let c14n_ok = rw known.in-Some.is at known.canonicalize_exc_xml-output.ensures.value in
+    let in_eq : known.deref.result.now ≡ bytes_in 0 known.write_all.io =
+        known.deref.ensures.value ∙ read_ok.2 ∙ sym wrote_ok.1 in
+    let out_eq : known.in-Some.field-0 ≡ bytes_out 1 known.write_all.io =
+        sym known.deref-3.ensures.value ∙
+        sym (ap (◌++ known.deref-3.result.now) read_ok.3) ∙
+        sym wrote_ok.2 in
+    let final_c14n : CanonicalXml (bytes_in 0 known.write_all.io) false (Some (bytes_out 1 known.write_all.io)) =
+        subst (λ i. CanonicalXml i false (Some (bytes_out 1 known.write_all.io))) in_eq
+          (subst (λ o. CanonicalXml known.deref.result.now false (Some o)) out_eq c14n_ok) in
+    record { plain = tt; io = (wrote_ok.0, final_c14n) };
+}
+
+pub main {𝓁} : main-needs {𝓁}
+main = record {
+  canonicalize-requires = λ _. record { plain = tt; io = ((refl, refl), refl, refl) };
+  canonicalize-always = λ _ _ ok. ok;
+  returns = λ known _ ends. rw (only_own ends) (elim known.match-canonicalize.branch [
+    | inl ok_w ↦
+        let ok_io = rw ok_w.in-Ok.is at known.canonicalize.ensures.io in
+        elim ok_w.if-canonicalize.branch [
+          | inl t_w ↦ record { plain = tt; io = inl (ok_w.value-is ∙ t_w.value-is, rw t_w.if-canonicalize.is at ok_io) }
+          | inr f_w ↦ record { plain = tt; io = inr (inl (ok_w.value-is ∙ f_w.value-is, rw f_w.if-canonicalize.is at ok_io)) }
+        ]
+    | inr err_w ↦
+        record { plain = tt; io = inr (inr (err_w.value-is, rw err_w.in-Err.is at known.canonicalize.ensures.io)) }
+  ]);
+}

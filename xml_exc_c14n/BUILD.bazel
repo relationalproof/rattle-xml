@@ -1,0 +1,9 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "xml_exc_c14n",
+    deps = [
+        "//xml",
+        "@rattle//library/std",
+    ],
+)
