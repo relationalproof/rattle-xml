@@ -516,3 +516,93 @@ canonicalize_empty wc _ (scopes, mid, trace, _) =
   where
     go : (k : ℕ) (s : List NsFrame) (m : List ℕ) → C14nTrace [] wc k s true m → k ≡ 0 → ⊥
     go _ _ _ (c14n_step _ _ _ _ _ _ _ _ lt _) _ = absurd (omega only lt)
+
+-- 8. Exclusive Canonical XML 1.0 (xml-exc-c14n)
+pub add_exc_prefix-returns {𝓁} : needs.add_exc_prefix-returns-goal {𝓁}
+add_exc_prefix-returns known =
+  let eq = rw known.in-Some-insert_c14n_ns.is at known.insert_c14n_ns-next.ensures.value in
+  let eq' = rw known.deref-2.ensures.value at eq in
+  subst SortedDecls (sym known.end-decls)
+    (insert_c14n_ns_sorted known.args.decls.old
+      (known.clone_bytes.result, known.clone_bytes-2.result)
+      known.in-Some-insert_c14n_ns.field-0 known.requires (sym eq'))
+
+pub canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
+canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_node-returns-then-eq-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-then-eq-clause-bounds-goal {𝓁}
+canonicalize_exc_node-returns-then-eq-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-then-is_none-clause-bounds-goal {𝓁}
+canonicalize_exc_node-returns-then-is_none-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-in_err-decls-clause-bounds-goal {𝓁}
+canonicalize_exc_node-returns-in_err-decls-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
+canonicalize_exc_node-returns-in_err-attrs-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_node-returns-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-clause-bounds-goal {𝓁}
+canonicalize_exc_node-returns-clause-bounds known =
+  let base = known.close_c14n_until.ensures.bounds in
+  elim known.match-row.branch [
+    | inl el ↦
+        subst (λ xs. ScopeBounds xs (length known.args.nodes.now))
+          (sym (known.end-scopes ∙ el.scopes-is ∙ el.push.ensures.value))
+          (scope_bounds_snoc _ (length known.args.nodes.now) _ base known.requires.0)
+    | inr (inl t) ↦ rw (known.end-scopes ∙ t.scopes-is) base
+    | inr (inr (inl c)) ↦ rw (known.end-scopes ∙ c.scopes-is) base
+    | inr (inr (inr (inl cm))) ↦ rw (known.end-scopes ∙ cm.scopes-is) base
+    | inr (inr (inr (inr pi))) ↦ rw (known.end-scopes ∙ pi.scopes-is) base
+  ]
+
+pub canonicalize_exc_dom-exc_c14n-init {𝓁} : needs.canonicalize_exc_dom-exc_c14n-init-goal {𝓁}
+canonicalize_exc_dom-exc_c14n-init known =
+  (omega,
+   rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
+   rw (known.new-scopes.ensures.value, known.new-out.ensures.value) c14n_init)
+
+pub canonicalize_exc_dom-exc_c14n-preserved {𝓁} : needs.canonicalize_exc_dom-exc_c14n-preserved-goal {𝓁}
+canonicalize_exc_dom-exc_c14n-preserved known =
+  let lt : known.exc_c14n.i < length known.args.nodes.now =
+      omega only (known.exc_c14n-test.is, known.len.ensures.value) in
+  let step = rw known.in-Some.is at known.canonicalize_exc_node-seen.ensures.value in
+  (omega only (lt, known.i.is),
+   known.canonicalize_exc_node-seen.ensures.bounds,
+   subst (λ k. C14nTrace known.args.nodes.now known.args.with_comments k known.borrow-canonicalize_exc_node.new known.in-Some.field-0 known.borrow-canonicalize_exc_node-3.new)
+     (sym known.i.is)
+     (c14n_step known.exc_c14n.i known.exc_c14n.scopes known.exc_c14n.root_seen known.exc_c14n.out
+       known.in-Some.field-0 known.borrow-canonicalize_exc_node.new known.borrow-canonicalize_exc_node-3.new
+       known.exc_c14n.invariant.2 lt step))
+
+pub canonicalize_exc_dom-returns {𝓁} : needs.canonicalize_exc_dom-returns-goal {𝓁}
+canonicalize_exc_dom-returns known =
+  let done_i : known.exc_c14n.i ≡ length known.args.nodes.now =
+      omega only (known.exc_c14n.invariant.0, known.exc_c14n-test.is, known.len.ensures.value) in
+  let trace : C14nTrace known.args.nodes.now known.args.with_comments (length known.args.nodes.now)
+      known.exc_c14n.scopes true known.exc_c14n.out =
+      rw (done_i, known.if-not-root_seen.is) at known.exc_c14n.invariant.2 in
+  let (final, closes) = close_c14n_rev_none known.args.nodes.now (reverse known.exc_c14n.scopes) known.exc_c14n.out in
+  let closed : close_c14n_rev known.args.nodes.now (reverse known.exc_c14n.scopes) None known.exc_c14n.out ≡
+      Some ([], known.borrow-close_c14n_until-2.new) =
+      elim known.close_c14n_until.result as (λ b. known.close_c14n_until.result ≡ b →
+        close_c14n_rev known.args.nodes.now (reverse known.exc_c14n.scopes) None known.exc_c14n.out ≡
+          Some ([], known.borrow-close_c14n_until-2.new)) [
+        | false ↦ λ eq. absurd (cc only (closes, rw eq at known.close_c14n_until.ensures.value))
+        | true ↦ λ eq.
+            let got = rw eq at known.close_c14n_until.ensures.value in
+            let same : ◌≡◌ {A = List NsFrame × List ℕ} ([], final) (reverse known.borrow-close_c14n_until.new, known.borrow-close_c14n_until-2.new) =
+                cc only (closes, got) in
+            got ∙ ap Some (ap (λ p. (p.0, known.borrow-close_c14n_until-2.new)) (sym same))
+      ] refl in
+  (known.exc_c14n.scopes, known.exc_c14n.out, trace, closed)

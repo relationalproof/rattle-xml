@@ -1482,3 +1482,44 @@ fn xpath_predicate_functions() {
     assert!(super::compile_xpath(b"//a[not()]").is_none());
     assert!(super::compile_xpath(b"//a[not(not(@class))]").is_none());
 }
+
+#[test]
+fn exclusive_canonical_xml_1_0() {
+    let empty_inc: [Vec<u8>; 0] = [];
+    // Unused namespaces omitted; utilized namespaces rendered at first utilizing element.
+    let Some(e0) = super::canonicalize_exc_xml(
+        b"<r xmlns:a='urn:a' xmlns:b='urn:b'><a:x b:k='1'/><y/></r>",
+        &empty_inc,
+        false,
+    ) else { panic!() };
+    assert!(e0.as_slice() == b"<r><a:x xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" b:k=\"1\"></a:x><y></y></r>");
+
+    // InclusiveNamespaces PrefixList forces specified bound prefixes to render early.
+    let inc_b = [Vec::from(b"b")];
+    let Some(e1) = super::canonicalize_exc_xml(
+        b"<r xmlns:a='urn:a' xmlns:b='urn:b'><a:x/><y/></r>",
+        &inc_b,
+        false,
+    ) else { panic!() };
+    assert!(e1.as_slice() == b"<r xmlns:b=\"urn:b\"><a:x xmlns:a=\"urn:a\"></a:x><y></y></r>");
+
+    // #default inclusive prefix vs deferred default unbinding.
+    let doc_def = b"<r xmlns='urn:def' xmlns:a='urn:a'><a:x xmlns=''><b/></a:x></r>";
+    let Some(e2) = super::canonicalize_exc_xml(doc_def, &empty_inc, false) else { panic!() };
+    assert!(e2.as_slice() == b"<r xmlns=\"urn:def\"><a:x xmlns:a=\"urn:a\"><b xmlns=\"\"></b></a:x></r>");
+    let inc_def = [Vec::from(b"#default")];
+    let Some(e3) = super::canonicalize_exc_xml(doc_def, &inc_def, false) else { panic!() };
+    assert!(e3.as_slice() == b"<r xmlns=\"urn:def\"><a:x xmlns=\"\" xmlns:a=\"urn:a\"><b></b></a:x></r>");
+
+    // Comments preserved when with_comments = true.
+    let Some(e4) = super::canonicalize_exc_xml(
+        b"<!--c1--><r xmlns:a='urn:a' xmlns:b='urn:b'><!--c2--><a:x/></r><!--c3-->",
+        &empty_inc,
+        true,
+    ) else { panic!() };
+    assert!(e4.as_slice() == b"<!--c1-->\n<r><!--c2--><a:x xmlns:a=\"urn:a\"></a:x></r>\n<!--c3-->");
+
+    // Rejects invalid XML and namespace errors.
+    assert!(super::canonicalize_exc_xml(b"<a:b/>", &empty_inc, false).is_none());
+    assert!(super::canonicalize_exc_dom(&[], &empty_inc, false).is_none());
+}

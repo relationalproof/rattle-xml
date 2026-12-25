@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use Bool, Option, None, Some, eqb, false, true, List, [], cond, drop, length, take, usize_bits, ℕ, ◌+◌, ◌-◌, ◌++◌, ◌^◌, ◌≡◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, Option, None, Some, eqb, false, true, List, [], cond, drop, length, take, usize_bits, ℕ, ⊤, ◌+◌, ◌-◌, ◌++◌, ◌^◌, ◌≡◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
@@ -15,7 +15,7 @@ from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_f
 from Rattle.xml.crate.given use find_top_level-given, trim_end_space-given, compile_css_list-given, compile_xpath_union-given
 from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given, compile_xpath_ns_union-given
 from Rattle.xml.crate.given use tag_ready-given, impl-StreamParser-next_event-given, parse_events-given
-from Rattle.xml.crate.given use escape_c14n_text-given, escape_c14n_attribute-given, bytes_cmp-given, insert_c14n_ns-given, insert_c14n_attr-given, validate_raw_attrs-given, build_c14n_ns_decls-given, build_c14n_attrs-given, append_c14n_decls-given, append_c14n_attrs-given, close_c14n_until-given, canonicalize_dom-given
+from Rattle.xml.crate.given use escape_c14n_text-given, escape_c14n_attribute-given, bytes_cmp-given, insert_c14n_ns-given, insert_c14n_attr-given, validate_raw_attrs-given, build_c14n_ns_decls-given, build_c14n_attrs-given, append_c14n_decls-given, append_c14n_attrs-given, close_c14n_until-given, canonicalize_dom-given, trim_rendered-given, build_exc_ns_decls-given, canonicalize_exc_dom-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 from std.List use reverse
 use Rattle.xml.specs as specs
@@ -644,4 +644,24 @@ canonicalize_dom = record {
     specs.ScopeBounds now.scopes (length now.nodes.now) ×
     specs.C14nTrace now.nodes.now now.with_comments now.i now.scopes now.root_seen now.out;
   c14n-measure = λ now. length now.nodes - now.i;
+}
+
+abbrev pub trim_rendered {𝓁} : trim_rendered-given {𝓁, _}
+trim_rendered = record {
+  trim_r = λ _. ⊤;
+  trim_r-measure = λ now. length now.rendered;
+}
+
+abbrev pub build_exc_ns_decls {𝓁} : build_exc_ns_decls-given {𝓁, _}
+build_exc_ns_decls = record {
+  exc_attrs = λ now. specs.SortedDecls now.decls;
+  exc_inc = λ now. specs.SortedDecls now.decls;
+}
+
+abbrev pub canonicalize_exc_dom {𝓁} : canonicalize_exc_dom-given {𝓁, _}
+canonicalize_exc_dom = record {
+  exc_c14n = λ now. (now.i ≤ length now.nodes.now) ×
+    specs.ScopeBounds now.scopes (length now.nodes.now) ×
+    specs.C14nTrace now.nodes.now now.with_comments now.i now.scopes now.root_seen now.out;
+  exc_c14n-measure = λ now. length now.nodes - now.i;
 }
