@@ -28,7 +28,7 @@ ns_src = "<r xmlns='urn:a' xmlns:b='urn:b' plain='1' b:tag='root' xml:lang='en'>
   "<item id='3'/>" +
   "<b:item id='4' xmlns:b='urn:c' b:tag='shadow'/>" +
   "</sub>" +
-  "<b:item id='5'/>" +
+  "<b:item id='5'>leaf<!--c-->end</b:item>" +
   "<?pi data?>" +
   "</r>"
 ns_doc = RattleXML.parse_ns(ns_src)
@@ -80,6 +80,13 @@ raise "xpath_ns pos 2" unless ns_doc.xpath("//b:item[2]", ns_map).map { |n| n.at
 raise "xpath_ns last" unless ns_doc.xpath("//b:item[last()]", ns_map).map { |n| n.attr(nil, "id") } == ["5"]
 raise "xpath_ns attr+pos" unless ns_doc.xpath("//b:item[@b:tag][1]", ns_map).map { |n| n.attr(nil, "id") } == ["2"]
 raise "xpath_ns pos+attr miss" unless ns_doc.xpath("//b:item[2][@b:tag]", ns_map).empty?
+raise "xpath_ns contains" unless ns_doc.xpath("//b:item[contains(@b:tag, 'cold')]", ns_map).map { |n| n.attr(nil, "id") } == ["2"]
+raise "xpath_ns starts-with" unless ns_doc.xpath("//b:item[starts-with(@b:tag, 'hot')]", ns_map).map { |n| n.attr(nil, "id") } == ["2"]
+raise "xpath_ns not attr" unless ns_doc.xpath("//b:item[not(@b:tag)]", ns_map).map { |n| n.attr(nil, "id") } == ["5"]
+raise "xpath_ns not attr eq" unless ns_doc.xpath("//b:item[not(@b:tag='hot cold')]", ns_map).map { |n| n.attr(nil, "id") } == ["5"]
+raise "xpath_ns text" unless ns_doc.xpath("//b:item[text()]", ns_map).map { |n| n.attr(nil, "id") } == ["5"]
+raise "xpath_ns text eq" unless ns_doc.xpath("//b:item[text()='end']", ns_map).map { |n| n.attr(nil, "id") } == ["5"]
+raise "xpath_ns not text" unless ns_doc.xpath("//b:item[not(text())]", ns_map).map { |n| n.attr(nil, "id") } == ["2"]
 begin
   ns_doc.xpath("//missing:item", ns_map)
   raise "accepted unbound XPath prefix"

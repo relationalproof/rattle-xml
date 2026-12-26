@@ -50,8 +50,8 @@ fn index(value: Value) -> RubyResult<Option<usize>> {
     }
 }
 
-// Keep the row numbering of the frozen Ruby tree. Text and other leaf
-// payloads need not be copied for element queries.
+// Keep the row numbering of the frozen Ruby tree. Text and CDATA payloads
+// are preserved for XPath text() predicates; comments and PIs keep empty payloads.
 fn project<'a>(heap: &Heap<'a>, id: usize) -> RubyResult<xml::Nodes> {
     let mut nodes = Vec::new();
     for &row in heap.array_items(id) {
@@ -60,17 +60,26 @@ fn project<'a>(heap: &Heap<'a>, id: usize) -> RubyResult<xml::Nodes> {
             return Err("invalid XML node");
         };
         let owner = index(owner)?;
-        if !matches!(kind, Value::Symbol("element")) {
-            nodes.push((xml::NodeKind::TextNode, owner, Vec::new(), Vec::new()));
-            continue;
+        match kind {
+            Value::Symbol("element") => {
+                let mut attrs = Vec::new();
+                for &attr in heap.array_items(fields) {
+                    let Value::Array(pair) = attr else { return Err("invalid XML attribute"); };
+                    let [key, value] = *heap.array_items(pair) else { return Err("invalid XML field"); };
+                    attrs.push((heap.raw(key)?.to_vec(), heap.raw(value)?.to_vec()));
+                }
+                nodes.push((xml::NodeKind::Element, owner, heap.raw(payload)?.to_vec(), attrs));
+            }
+            Value::Symbol("text") => {
+                nodes.push((xml::NodeKind::TextNode, owner, heap.raw(payload)?.to_vec(), Vec::new()));
+            }
+            Value::Symbol("cdata") => {
+                nodes.push((xml::NodeKind::CDataNode, owner, heap.raw(payload)?.to_vec(), Vec::new()));
+            }
+            _ => {
+                nodes.push((xml::NodeKind::CommentNode, owner, Vec::new(), Vec::new()));
+            }
         }
-        let mut attrs = Vec::new();
-        for &attr in heap.array_items(fields) {
-            let Value::Array(pair) = attr else { return Err("invalid XML attribute"); };
-            let [key, value] = *heap.array_items(pair) else { return Err("invalid XML field"); };
-            attrs.push((heap.raw(key)?.to_vec(), heap.raw(value)?.to_vec()));
-        }
-        nodes.push((xml::NodeKind::Element, owner, heap.raw(payload)?.to_vec(), attrs));
     }
     Ok(nodes)
 }
@@ -205,27 +214,36 @@ fn project_ns<'a>(heap: &Heap<'a>, id: usize) -> RubyResult<xml::NsNodes> {
             return Err("invalid XML ns node");
         };
         let owner = index(owner)?;
-        if !matches!(kind, Value::Symbol("element")) {
-            nodes.push((xml::NodeKind::TextNode, owner, None, Vec::new(), Vec::new()));
-            continue;
+        match kind {
+            Value::Symbol("element") => {
+                let ns_uri = match ns_val {
+                    Value::Nil => None,
+                    v => Some(heap.raw(v)?.to_vec()),
+                };
+                let mut attrs = Vec::new();
+                for &attr in heap.array_items(fields) {
+                    let Value::Array(triple) = attr else { return Err("invalid XML ns attribute"); };
+                    let [a_ns, a_local, a_val] = *heap.array_items(triple) else {
+                        return Err("invalid XML ns field");
+                    };
+                    let a_ns_uri = match a_ns {
+                        Value::Nil => None,
+                        v => Some(heap.raw(v)?.to_vec()),
+                    };
+                    attrs.push((a_ns_uri, heap.raw(a_local)?.to_vec(), heap.raw(a_val)?.to_vec()));
+                }
+                nodes.push((xml::NodeKind::Element, owner, ns_uri, heap.raw(local_val)?.to_vec(), attrs));
+            }
+            Value::Symbol("text") => {
+                nodes.push((xml::NodeKind::TextNode, owner, None, heap.raw(local_val)?.to_vec(), Vec::new()));
+            }
+            Value::Symbol("cdata") => {
+                nodes.push((xml::NodeKind::CDataNode, owner, None, heap.raw(local_val)?.to_vec(), Vec::new()));
+            }
+            _ => {
+                nodes.push((xml::NodeKind::CommentNode, owner, None, Vec::new(), Vec::new()));
+            }
         }
-        let ns_uri = match ns_val {
-            Value::Nil => None,
-            v => Some(heap.raw(v)?.to_vec()),
-        };
-        let mut attrs = Vec::new();
-        for &attr in heap.array_items(fields) {
-            let Value::Array(triple) = attr else { return Err("invalid XML ns attribute"); };
-            let [a_ns, a_local, a_val] = *heap.array_items(triple) else {
-                return Err("invalid XML ns field");
-            };
-            let a_ns_uri = match a_ns {
-                Value::Nil => None,
-                v => Some(heap.raw(v)?.to_vec()),
-            };
-            attrs.push((a_ns_uri, heap.raw(a_local)?.to_vec(), heap.raw(a_val)?.to_vec()));
-        }
-        nodes.push((xml::NodeKind::Element, owner, ns_uri, heap.raw(local_val)?.to_vec(), attrs));
     }
     Ok(nodes)
 }

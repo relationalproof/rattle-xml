@@ -42,7 +42,10 @@ compare(doc, false, ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b", 
   "//*[contains(@class, 'red')]", "//*[contains(@class, '')]", "//*[starts-with(@class, 'red')]",
   "//*[starts-with(@class, '')]", "//*[not(@class)]", "//*[not(@class='redder')]",
   "//*[not(contains(@class, 'red'))]", "//*[not(starts-with(@class, 'red'))]",
-  "//*[not(contains(@class, ''))]", "//a[contains(@class, 'red')][last()]"])
+  "//*[not(contains(@class, ''))]", "//a[contains(@class, 'red')][last()]",
+  "//*[text()]", "//*[text()='A']", "//*[text()='D']", "//*[contains(text(), 'A')]",
+  "//*[contains(text(), 'D')]", "//*[starts-with(text(), 'B')]", "//*[not(text())]",
+  "//*[not(text()='B')]", "//*[not(contains(text(), 'A'))]", "//a[contains(text(), '')]"])
 branch = doc.root.element_children.first
 compare(branch, true, ["a", "*", "#one", "#five", "a b", "a > b", "b", "a + b", "a ~ b"])
 compare(branch, false, ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b",
