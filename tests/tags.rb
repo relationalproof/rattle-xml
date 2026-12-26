@@ -550,6 +550,47 @@ tests << <<~RT
   }
 RT
 
+# Differential Subtree Canonical XML 1.0 & Exclusive Subtree C14N checks against Nokogiri / libxml2.
+subtree_c14n_cases = [
+  ["<root xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b' xml:lang='en' xml:space='preserve' xml:id='r0'><wrap xml:lang='fr'><sub a:k='1' xmlns:c='urn:c'>hi<!--cm--><child xmlns='' b:k='2'/></sub></wrap></root>", "//*[local-name()='sub']", []],
+  ["<root xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b' xml:lang='en' xml:id='r0'><wrap xml:lang='fr'><sub a:k='1'>hi<!--cm--><child xmlns='' b:k='2'/></sub></wrap></root>", "//*[local-name()='sub']", ["b"]],
+  ["<root xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b' xml:lang='en'><wrap xml:lang='fr'><sub a:k='1'>hi<child xmlns='' b:k='2'/></sub></wrap></root>", "//*[local-name()='sub']", ["b", "#default"]],
+  ["<root xmlns='urn:def' xmlns:a='urn:a'><mid xmlns=''><sub xml:lang='de'><a:child/></sub></mid></root>", "//*[local-name()='sub']", []],
+  ["<root xmlns='urn:def' xmlns:a='urn:a'><mid xmlns=''><sub xml:lang='de'><child/></sub></mid></root>", "//*[local-name()='sub']", ["#default"]],
+  ["<root xmlns:p='urn:p' xml:lang='ja' xml:base='http://example.org/'><sub p:x='1'><!--c--><p:leaf/></sub></root>", "//*[local-name()='sub']", ["p"]],
+]
+subtree_c14n_checks = subtree_c14n_cases.flat_map do |sample, xpath, inc|
+  doc = Nokogiri::XML(sample) { |cfg| cfg.strict.nonet }
+  target = doc.at_xpath(xpath)
+  raise "Missing subtree target for #{xpath}" unless target
+  inc_arg = inc.empty? ? nil : inc
+  inc_setup = inc.map { |p| "inc.push(Vec::from(#{bytes(p)}));" }.join(" ")
+  [false, true].map do |wc|
+    exp_inc = target.canonicalize(Nokogiri::XML::XML_C14N_1_0, nil, wc)
+    exp_exc = target.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, inc_arg, wc)
+    <<~CHECK
+      {
+          let Some(rows) = xml::parse_dom(#{bytes(sample)}) else { panic!() };
+          let Some(hits) = xml::query_xpath(&rows, None, b"//sub") else { panic!() };
+          assert!(hits.len() == 1);
+          let idx = hits[0];
+          let Some(got_inc) = xml::canonicalize_subtree_dom(&rows, idx, #{wc}) else { panic!() };
+          assert!(got_inc.as_slice() == #{bytes(exp_inc)});
+          let mut inc: Vec<Vec<u8>> = Vec::new();
+          #{inc_setup}
+          let Some(got_exc) = xml::canonicalize_exc_subtree_dom(&rows, idx, &inc, #{wc}) else { panic!() };
+          assert!(got_exc.as_slice() == #{bytes(exp_exc)});
+      }
+    CHECK
+  end
+end
+tests << <<~RT
+  #[test]
+  fn subtree_canonical_xml_matches_nokogiri() {
+      #{subtree_c14n_checks.join("\n")}
+  }
+RT
+
 Dir.mktmpdir("reader_", ROOT) do |dir|
   Dir.mkdir(File.join(dir, "src"))
   Dir.mkdir(File.join(dir, "proofs"))
@@ -570,4 +611,4 @@ Dir.mktmpdir("reader_", ROOT) do |dir|
 end
 puts "PASS Nokogiri #{Nokogiri::VERSION} matched #{count} events, #{attributes} attributes and #{invalid.size} rejections"
 puts "PASS matched #{nodes} DOM content nodes and #{outcomes.length} token sequences (#{outcomes.count("1")} accepted, all serialized and round-tripped)"
-puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_xpath_cases.length} namespaced XPaths, #{ns_cases.length} XML Namespaces 1.0 cases, #{c14n_checks.length} C14N 1.0 outputs, #{exc_c14n_checks.length} Exclusive C14N 1.0 outputs, and #{samples.length} 1-byte streaming docs"
+puts "PASS matched #{plans.length} compiled two-step paths, #{query_total} CSS/XPath strings, #{ns_xpath_cases.length} namespaced XPaths, #{ns_cases.length} XML Namespaces 1.0 cases, #{c14n_checks.length} C14N 1.0 outputs, #{exc_c14n_checks.length} Exclusive C14N 1.0 outputs, #{subtree_c14n_checks.length} Subtree C14N/ExcC14N outputs, and #{samples.length} 1-byte streaming docs"

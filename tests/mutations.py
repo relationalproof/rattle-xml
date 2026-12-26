@@ -52,6 +52,18 @@ def main():
             rules = dest / bin_dir / "BUILD.bazel"
             rules.write_text(rules.read_text().replace('"//xml"', f'"//{dest.name}/xml"'))
         cases = [
+            ("xml/src/lib.rt",
+             'if prefix.len() == 0 || prefix == b"xml" || has_key(rendered_bindings, prefix) {',
+             'if prefix.len() == 0 || has_key(rendered_bindings, prefix) {',
+             "xml/proofs/Canonical.antt", "add_exc_prefix"),
+            ("xml/src/lib.rt",
+             "cur_in = top != root_idx;\n        }\n    }",
+             "cur_in = top == root_idx;\n        }\n    }",
+             "xml/proofs/Canonical.antt", "known.if-cur_in.cur_in"),
+            ("xml/src/lib.rt",
+             "                scopes.push((i, default_ns, bindings));\n                let (opt_prefix, local) = split_qname(name)?;\n                if opt_prefix.is_none() && local == b\"xmlns\" {\n                    return None;\n                }\n                if let Some(prefix) = opt_prefix {\n                    if lookup_prefix(scopes, prefix).is_none() {\n                        return None;\n                    }\n                }\n                let decls = build_subtree_ns_decls(scopes)?;",
+             "                scopes.push((nodes.len(), default_ns, bindings));\n                let (opt_prefix, local) = split_qname(name)?;\n                if opt_prefix.is_none() && local == b\"xmlns\" {\n                    return None;\n                }\n                if let Some(prefix) = opt_prefix {\n                    if lookup_prefix(scopes, prefix).is_none() {\n                        return None;\n                    }\n                }\n                let decls = build_subtree_ns_decls(scopes)?;",
+             "xml/proofs/Canonical.antt", "canonicalize_subtree_node"),
             ("xml/src/lib.rt", "fn filter_text_hits(rows: &[NodeRow], mask: &[bool], hits: &[bool], negated: bool) -> Vec<bool>\n    ensures { result ≡ specs.filter_text_hits mask.now hits.now negated 0 rows.now }\n{\n    let mut out = Vec::new();\n    let mut idx: usize = 0;\n    for row in rows {\n        let _ = row;\n        let matched = bit_at(hits, idx);\n        let keep = if negated { !matched } else { matched };",
              "fn filter_text_hits(rows: &[NodeRow], mask: &[bool], hits: &[bool], negated: bool) -> Vec<bool>\n    ensures { result ≡ specs.filter_text_hits mask.now hits.now negated 0 rows.now }\n{\n    let mut out = Vec::new();\n    let mut idx: usize = 0;\n    for row in rows {\n        let _ = row;\n        let matched = bit_at(hits, idx);\n        let keep = if negated { matched } else { !matched };",
              "xml/src/lib.rt", "filter_text_hits"),
