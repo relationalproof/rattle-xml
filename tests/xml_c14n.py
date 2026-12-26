@@ -10,9 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = ROOT / "bazel-bin/xml_c14n/xml_c14n"
 
 
-def run_c14n(data: bytes):
+def run_c14n(data: bytes, *flags: str):
     return subprocess.run(
-        [BIN],
+        [BIN, *flags],
         input=data,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -159,6 +159,68 @@ class XmlC14nTests(unittest.TestCase):
         self.assertEqual(stderr, b"")
         self.assertEqual(counts, [19, 15])
         self.assertEqual(returns, [4, 0])
+
+    def test_with_comments_flags(self):
+        doc = b"<?pi a?><!--c1--><r><!--c2--><a/></r><!--c3-->"
+        stripped = b"<?pi a?>\n<r><a></a></r>"
+        kept = b"<?pi a?>\n<!--c1-->\n<r><!--c2--><a></a></r>\n<!--c3-->"
+
+        res_default = run_c14n(doc)
+        self.assertEqual(res_default.returncode, 0)
+        self.assertEqual(res_default.stdout, stripped)
+        self.assertEqual(res_default.stderr, b"")
+
+        for flag in ("--with-comments", "-c"):
+            res = run_c14n(doc, flag)
+            self.assertEqual(res.returncode, 0, msg=f"failed with {flag}")
+            self.assertEqual(res.stdout, kept, msg=f"mismatch with {flag}")
+            self.assertEqual(res.stderr, b"")
+
+    def test_exclusive_and_inclusive_prefix_flags(self):
+        doc = b"<r xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b'><!--c--><a:x xmlns='' b:k='1'><child/></a:x></r>"
+        exc_plain = b'<r xmlns="urn:def"><a:x xmlns:a="urn:a" xmlns:b="urn:b" b:k="1"><child xmlns=""></child></a:x></r>'
+        exc_comments = b'<r xmlns="urn:def"><!--c--><a:x xmlns:a="urn:a" xmlns:b="urn:b" b:k="1"><child xmlns=""></child></a:x></r>'
+        doc_inc = b"<r xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b'><a:x xmlns=''><child/></a:x></r>"
+        exc_b_def = b'<r xmlns="urn:def" xmlns:b="urn:b"><a:x xmlns="" xmlns:a="urn:a"><child></child></a:x></r>'
+
+        for flag in ("--exclusive", "-e"):
+            res = run_c14n(doc, flag)
+            self.assertEqual(res.returncode, 0, msg=f"failed with {flag}")
+            self.assertEqual(res.stdout, exc_plain, msg=f"mismatch with {flag}")
+            self.assertEqual(res.stderr, b"")
+
+        for flags in (("--exclusive", "--with-comments"), ("-e", "-c")):
+            res = run_c14n(doc, *flags)
+            self.assertEqual(res.returncode, 0, msg=f"failed with {flags}")
+            self.assertEqual(res.stdout, exc_comments, msg=f"mismatch with {flags}")
+            self.assertEqual(res.stderr, b"")
+
+        for flags in (
+            ("--exclusive", "--inclusive-prefix", "b", "--inclusive-prefix", "#default"),
+            ("-e", "-p", "b", "-p", "#default"),
+        ):
+            res = run_c14n(doc_inc, *flags)
+            self.assertEqual(res.returncode, 0, msg=f"failed with {flags}")
+            self.assertEqual(res.stdout, exc_b_def, msg=f"mismatch with {flags}")
+            self.assertEqual(res.stderr, b"")
+
+    def test_invalid_cli_args_return_exit_2_without_output(self):
+        bad_invocations = [
+            ("--bogus",),
+            ("positional",),
+            ("-p",),
+            ("--inclusive-prefix",),
+            ("-e", "-p"),
+            ("--exclusive", "--inclusive-prefix"),
+            ("-p", "b"),
+            ("--inclusive-prefix", "b"),
+            ("-c", "-p", "b"),
+        ]
+        for flags in bad_invocations:
+            res = run_c14n(b"<r/>", *flags)
+            self.assertEqual(res.returncode, 2, msg=f"expected exit 2 for {flags}")
+            self.assertEqual(res.stdout, b"", msg=f"unexpected stdout for {flags}")
+            self.assertEqual(res.stderr, b"", msg=f"unexpected stderr for {flags}")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,12 @@
-//! Canonicalizes UTF-8 XML 1.0 from stdin to stdout in W3C Canonical XML 1.0 (C14N 1.0).
+//! Canonicalizes UTF-8 XML 1.0 from stdin to stdout in W3C Canonical XML 1.0 (C14N 1.0)
+//! or W3C Exclusive Canonical XML 1.0 (xml-exc-c14n).
+//! Flags: `--with-comments` / `-c`, `--exclusive` / `-e`, `--inclusive-prefix <p>` / `-p <p>`.
 //! Exit 0: valid XML canonicalized to stdout; Exit 1: invalid XML or namespace error
-//! (nothing written to stdout); Exit 2: read(2) or write(2) I/O error.
+//! (nothing written to stdout); Exit 2: invalid CLI arguments (zero syscalls) or I/O error.
 
 #![never_panics]
 
+use std::env;
 use std::io::{self, Errno};
 
 const INPUT: u32 = 0;
@@ -61,7 +64,44 @@ fn read_all() -> Result<Vec<u8>, Errno>
     }
 }
 
-fn canonicalize() -> Result<bool, Errno>
+fn parse_args() -> Option<(bool, bool, Vec<Vec<u8>>)> {
+    let mut argv = env::args();
+    let _ = argv.next_bytes();
+    let mut with_comments = false;
+    let mut exclusive = false;
+    let mut saw_prefix = false;
+    let mut inclusive_prefixes = Vec::new();
+    'argv: loop {
+        let Some(arg) = argv.next_bytes() else {
+            break;
+        };
+        if arg == b"--with-comments" || arg == b"-c" {
+            with_comments = true;
+        } else if arg == b"--exclusive" || arg == b"-e" {
+            exclusive = true;
+        } else if arg == b"--inclusive-prefix" || arg == b"-p" {
+            let Some(prefix) = argv.next_bytes() else {
+                return None;
+            };
+            let mut owned = Vec::new();
+            append_chunk(&mut owned, prefix);
+            inclusive_prefixes.push(owned);
+            saw_prefix = true;
+        } else {
+            return None;
+        }
+    }
+    if saw_prefix && !exclusive {
+        return None;
+    }
+    Some((with_comments, exclusive, inclusive_prefixes))
+}
+
+fn canonicalize(
+    with_comments: bool,
+    exclusive: bool,
+    inclusive_prefixes: &[Vec<u8>],
+) -> Result<bool, Errno>
     requires io { specs.OkIo io.old × (specs.bytes_in 0 io.old ≡ []) × (specs.bytes_out 1 io.old ≡ []) }
     always io { specs.Own specs.OnlyIo io.log }
     ensures io {
@@ -72,7 +112,12 @@ fn canonicalize() -> Result<bool, Errno>
     }
 {
     let input = read_all()?;
-    let Some(output) = xml::canonicalize_xml(&input, false) else {
+    let opt_output = if exclusive {
+        xml::canonicalize_exc_xml(&input, inclusive_prefixes, with_comments)
+    } else {
+        xml::canonicalize_xml(&input, with_comments)
+    };
+    let Some(output) = opt_output else {
         return Ok(false);
     };
     write_all(&output)?;
@@ -84,7 +129,10 @@ fn main() -> u8
     always io { specs.Own specs.OnlyIo io.log }
     ensures io { specs.Exits result (specs.all_calls io.log) }
 {
-    match canonicalize() {
+    let Some((with_comments, exclusive, inclusive_prefixes)) = parse_args() else {
+        return 2;
+    };
+    match canonicalize(with_comments, exclusive, &inclusive_prefixes) {
         Ok(true) => 0,
         Ok(false) => 1,
         Err(_) => 2,

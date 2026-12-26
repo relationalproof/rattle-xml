@@ -9,7 +9,7 @@ from Rattle.std.specs.Lemmas.Claims use only_own
 from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing, take-drop
 from Rattle.std.specs.System.Io use bytes_in, bytes_out
 from RattleStatements.Proofs.OwnCalls use own_steps
-from Rattle.xml.specs use CanonicalXml
+from Rattle.xml.specs use CanonicalXml, ExcCanonicalXml
 from Rattle.xml_c14n.crate.needs use canonicalize-needs, main-needs, read_all-needs, write_all-needs
 from Rattle.xml_c14n.crate.proofs.Events use
     drop_len_lt, empty_if_no_length, len_take_eq, len_take_le, length-replicate, ok_answer,
@@ -165,7 +165,7 @@ canonicalize = record {
   read_all-input-always = λ _ _ ok. ok;
   returns-in_err-input = λ known.
     record { plain = tt; io = rw known.in_err-input.is at known.read_all-input.ensures.io };
-  returns-else-canonicalize_xml = λ known.
+  returns-else-opt_output = λ known.
     let read_ok = rw known.in_ok-input.is at known.read_all-input.ensures.io in
     record { plain = tt; io = (read_ok.0, read_ok.1, read_ok.3) };
   write_all-requires = λ known.
@@ -177,21 +177,35 @@ canonicalize = record {
   returns = λ known.
     let read_ok = rw known.in_ok-input.is at known.read_all-input.ensures.io in
     let wrote_ok = rw known.in_ok-write_all.is at known.write_all.ensures.io in
-    let c14n_ok = rw known.in-Some.is at known.canonicalize_xml-output.ensures.value in
-    let in_eq : known.deref.result.now ≡ bytes_in 0 known.write_all.io =
-        known.deref.ensures.value ∙ read_ok.2 ∙ sym wrote_ok.1 in
     let out_eq : known.in-Some.field-0 ≡ bytes_out 1 known.write_all.io =
         sym known.deref-2.ensures.value ∙
         sym (ap (◌++ known.deref-2.result.now) read_ok.3) ∙
         sym wrote_ok.2 in
-    let final_c14n : CanonicalXml (bytes_in 0 known.write_all.io) false (Some (bytes_out 1 known.write_all.io)) =
-        subst (λ i. CanonicalXml i false (Some (bytes_out 1 known.write_all.io))) in_eq
-          (subst (λ o. CanonicalXml known.deref.result.now false (Some o)) out_eq c14n_ok) in
-    record { plain = tt; io = (wrote_ok.0, final_c14n) };
+    record {
+      plain = tt;
+      io = (wrote_ok.0, elim known.if-exclusive.branch [
+        | inl exc_w ↦
+            let in_eq : exc_w.deref.result.now ≡ bytes_in 0 known.write_all.io =
+                exc_w.deref.ensures.value ∙ read_ok.2 ∙ sym wrote_ok.1 in
+            let c14n_ok = rw (sym (sym known.in-Some.is ∙ exc_w.opt_output-is)) at exc_w.canonicalize_exc_xml-opt_output.ensures.value in
+            inr (known.args.inclusive_prefixes.now, known.args.with_comments,
+              subst (λ i. ExcCanonicalXml i known.args.inclusive_prefixes.now known.args.with_comments (Some (bytes_out 1 known.write_all.io))) in_eq
+                (subst (λ o. ExcCanonicalXml exc_w.deref.result.now known.args.inclusive_prefixes.now known.args.with_comments (Some o)) out_eq c14n_ok))
+        | inr inc_w ↦
+            let in_eq : inc_w.deref-else-exclusive.result.now ≡ bytes_in 0 known.write_all.io =
+                inc_w.deref-else-exclusive.ensures.value ∙ read_ok.2 ∙ sym wrote_ok.1 in
+            let c14n_ok = rw (sym (sym known.in-Some.is ∙ inc_w.opt_output-is)) at inc_w.canonicalize_xml-opt_output.ensures.value in
+            inl (known.args.with_comments,
+              subst (λ i. CanonicalXml i known.args.with_comments (Some (bytes_out 1 known.write_all.io))) in_eq
+                (subst (λ o. CanonicalXml inc_w.deref-else-exclusive.result.now known.args.with_comments (Some o)) out_eq c14n_ok))
+      ]);
+    };
 }
 
 pub main {𝓁} : main-needs {𝓁}
 main = record {
+  returns-else-parse_args = λ _ _ ends.
+    rw (only_own ends) (record { plain = tt; io = inr (inr (refl, inr refl)) });
   canonicalize-requires = λ _. record { plain = tt; io = ((refl, refl), refl, refl) };
   canonicalize-always = λ _ _ ok. ok;
   returns = λ known _ ends. rw (only_own ends) (elim known.match-canonicalize.branch [
@@ -202,6 +216,6 @@ main = record {
           | inr f_w ↦ record { plain = tt; io = inr (inl (ok_w.value-is ∙ f_w.value-is, rw f_w.if-canonicalize.is at ok_io)) }
         ]
     | inr err_w ↦
-        record { plain = tt; io = inr (inr (err_w.value-is, rw err_w.in-Err.is at known.canonicalize.ensures.io)) }
+        record { plain = tt; io = inr (inr (err_w.value-is, inl (rw err_w.in-Err.is at known.canonicalize.ensures.io))) }
   ]);
 }

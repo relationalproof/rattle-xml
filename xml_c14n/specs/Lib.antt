@@ -1,6 +1,6 @@
 -- What `xml_c14n` claims of its Linux syscalls and W3C Canonical XML 1.0 output.
 
-from Rattle.xml.specs use CanonicalXml
+from Rattle.xml.specs use CanonicalXml, ExcCanonicalXml
 from Prim.Native.Nat use ℕ
 pub from Rattle.std.specs.System.Io use Own, all_calls, bytes_in, bytes_out
 from Rattle.std.specs.System.Io use Exchange, is_transfer
@@ -40,6 +40,10 @@ abbrev pub WroteZero : List Exchange → Type 0
 WroteZero calls =
     EndsWith calls λ last. (is_transfer "write" 1 last ≡ true) × (last.result ≡ pos 0)
 
+-- Bad CLI flags/arguments stopped execution before making any syscall or stdout write.
+abbrev pub BadArgs : List Exchange → Type 0
+BadArgs calls = calls ≡ []
+
 -- Execution stopped after a failed read/write or after a zero-byte write.
 abbrev pub Stopped : List Exchange → Type 0
 Stopped calls = HasFailed calls ⊎ WroteZero calls
@@ -57,10 +61,13 @@ WroteAll before payload after =
     (bytes_out 1 after ≡ bytes_out 1 before ++ payload)
 
 -- Exit 0: stdin reached EOF, and the exact bytes written to stdout are the
--- formally verified W3C Canonical XML 1.0 form of the exact bytes read from stdin.
+-- formally verified W3C Canonical XML 1.0 or Exclusive Canonical XML 1.0 form of stdin.
 abbrev pub CanonicalOk : List Exchange → Type 0
 CanonicalOk calls =
-    OkIo calls × CanonicalXml (bytes_in 0 calls) false (Some (bytes_out 1 calls))
+    OkIo calls ×
+    (((wc : Bool) × CanonicalXml (bytes_in 0 calls) wc (Some (bytes_out 1 calls)))
+     ⊎ ((prefixes : List (List ℕ)) × (wc : Bool) ×
+        ExcCanonicalXml (bytes_in 0 calls) prefixes wc (Some (bytes_out 1 calls))))
 
 -- Exit 1: stdin reached EOF cleanly, nothing was written to stdout.
 abbrev pub InvalidXml : List Exchange → Type 0
@@ -71,4 +78,4 @@ abbrev pub Exits : (status : ℕ) → List Exchange → Type 0
 Exits status calls =
     ((status ≡ 0) × CanonicalOk calls)
     ⊎ ((status ≡ 1) × InvalidXml calls)
-    ⊎ ((status ≡ 2) × Stopped calls)
+    ⊎ ((status ≡ 2) × (Stopped calls ⊎ BadArgs calls))

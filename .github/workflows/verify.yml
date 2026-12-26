@@ -117,11 +117,18 @@ jobs:
           test -f bazel-bin/xml_c14n/xml_c14n.verdict
           cmp bazel-bin/xml_c14n/xml_c14n.verdict bazel-bin/xml_c14n/xml_c14n
           printf '%s' "<r b='2' a='1'/>" | ./bazel-bin/xml_c14n/xml_c14n | cmp - <(printf '%s' '<r a="1" b="2"></r>')
+          printf '%s' "<!--c--><r/>" | ./bazel-bin/xml_c14n/xml_c14n --with-comments | cmp - <(printf '%s\n%s' '<!--c-->' '<r></r>')
+          printf '%s' "<r xmlns:a='urn:a' xmlns:b='urn:b'><a:c/></r>" | ./bazel-bin/xml_c14n/xml_c14n --exclusive -p b | cmp - <(printf '%s' '<r xmlns:b="urn:b"><a:c xmlns:a="urn:a"></a:c></r>')
           set +e
           printf '%s' '<a:b/>' | ./bazel-bin/xml_c14n/xml_c14n
           status=$?
           set -e
           test "$status" -eq 1
+          set +e
+          printf '%s' '<r/>' | ./bazel-bin/xml_c14n/xml_c14n --bogus
+          status=$?
+          set -e
+          test "$status" -eq 2
           test -f bazel-bin/xml_exc_c14n/xml_exc_c14n.verdict
           cmp bazel-bin/xml_exc_c14n/xml_exc_c14n.verdict bazel-bin/xml_exc_c14n/xml_exc_c14n
           printf '%s' "<r xmlns:a='urn:a' xmlns:b='urn:b'><a:c/></r>" | ./bazel-bin/xml_exc_c14n/xml_exc_c14n | cmp - <(printf '%s' '<r><a:c xmlns:a="urn:a"></a:c></r>')
