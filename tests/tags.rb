@@ -314,7 +314,10 @@ xpath_root_queries = ["*", "r", "/r", "/r/*", "//a", "//a//b", "/r/a/b", ".//b",
   "//*[contains(@class, 'red')]", "//*[contains(@class, '')]", "//*[starts-with(@class, 'red')]",
   "//*[starts-with(@class, '')]", "//*[not(@class)]", "//*[not(@class='redder')]",
   "//*[not(contains(@class, 'red'))]", "//*[not(starts-with(@class, 'red'))]",
-  "//*[not(contains(@class, ''))]", "//a[contains(@class, 'red')][last()]"]
+  "//*[not(contains(@class, ''))]", "//a[contains(@class, 'red')][last()]",
+  "//*[text()]", "//*[text()='A']", "//*[text()='D']", "//*[contains(text(), 'A')]",
+  "//*[contains(text(), 'D')]", "//*[starts-with(text(), 'B')]", "//*[not(text())]",
+  "//*[not(text()='B')]", "//*[not(contains(text(), 'A'))]", "//a[contains(text(), '')]"]
 css_branch_queries = ["a", "*", "#one", "#five", "a b", "a > b", "b", "a + b", "a ~ b"]
 xpath_branch_queries = ["b", "./b", ".//b", "//b", "/r/b", "a/b", ".//*", ".//a", "a//b",
   ".//b[1]", ".//b[last()]", "./*[1]", "./*[last()]"]
@@ -401,9 +404,9 @@ tests.concat(stream_checks)
 
 # Compare namespace-aware XPath string queries against Nokogiri 1.19.7.
 ns_query_doc = "<r xmlns='urn:a' xmlns:b='urn:b' plain='1' b:tag='root' xml:lang='en'>" \
-               "<item id='1'/><b:item id='2' b:tag='hot'/>" \
+               "<item id='1'/><b:item id='2' b:tag='hot coal'/>" \
                "<sub xmlns=''><item id='3'/><b:item id='4' xmlns:b='urn:c' b:tag='shadow'/></sub>" \
-               "<b:item id='5'/></r>"
+               "<b:item id='5'>leaf<!--c-->end</b:item></r>"
 ns_qdom = Nokogiri::XML(ns_query_doc) { |cfg| cfg.strict.nonet }
 ns_sub = ns_qdom.root.element_children[2]
 ns_map = { "a" => "urn:a", "b" => "urn:b", "c" => "urn:c" }
@@ -414,7 +417,7 @@ ns_xpath_cases = [
   [ns_qdom, "None", "//c:item", ns_map],
   [ns_qdom, "None", "//b:*", ns_map],
   [ns_qdom, "None", "//*", ns_map],
-  [ns_qdom, "None", "//b:item[@b:tag=\"hot\"]", ns_map],
+  [ns_qdom, "None", "//b:item[@b:tag=\"hot coal\"]", ns_map],
   [ns_qdom, "None", "//*[@xml:lang=\"en\"]", {}],
   [ns_qdom, "None", "//a:r[@plain=\"1\"]/b:item[@id]", ns_map],
   [ns_qdom, "None", "//sub/item", ns_map],
@@ -430,6 +433,18 @@ ns_xpath_cases = [
   [ns_qdom, "None", "//b:item[last()]", ns_map],
   [ns_qdom, "None", "//b:item[@b:tag][1]", ns_map],
   [ns_qdom, "None", "//b:item[2][@b:tag]", ns_map],
+  [ns_qdom, "None", "//b:item[contains(@b:tag, 'coal')]", ns_map],
+  [ns_qdom, "None", "//b:item[starts-with(@b:tag, 'hot')]", ns_map],
+  [ns_qdom, "None", "//b:item[contains(@b:tag, '')]", ns_map],
+  [ns_qdom, "None", "//b:item[not(@b:tag)]", ns_map],
+  [ns_qdom, "None", "//b:item[not(@b:tag='hot coal')]", ns_map],
+  [ns_qdom, "None", "//b:item[not(contains(@b:tag, 'hot'))]", ns_map],
+  [ns_qdom, "None", "//b:item[text()]", ns_map],
+  [ns_qdom, "None", "//b:item[text()='end']", ns_map],
+  [ns_qdom, "None", "//b:item[contains(text(), 'leaf')]", ns_map],
+  [ns_qdom, "None", "//b:item[contains(text(), 'end')]", ns_map],
+  [ns_qdom, "None", "//b:item[not(text())]", ns_map],
+  [ns_qdom, "None", "//b:item[starts-with(text(), 'l')]", ns_map],
 ]
 ns_xpath_checks = ns_xpath_cases.map do |ctx, ctx_rt, expr, map|
   expected_locals = ctx.xpath(expr, map).map { |el| [el.name, el["id"] || ""] }

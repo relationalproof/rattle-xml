@@ -52,6 +52,15 @@ def main():
             rules = dest / bin_dir / "BUILD.bazel"
             rules.write_text(rules.read_text().replace('"//xml"', f'"//{dest.name}/xml"'))
         cases = [
+            ("xml/src/lib.rt", "fn filter_text_hits(rows: &[NodeRow], mask: &[bool], hits: &[bool], negated: bool) -> Vec<bool>\n    ensures { result ≡ specs.filter_text_hits mask.now hits.now negated 0 rows.now }\n{\n    let mut out = Vec::new();\n    let mut idx: usize = 0;\n    for row in rows {\n        let _ = row;\n        let matched = bit_at(hits, idx);\n        let keep = if negated { !matched } else { matched };",
+             "fn filter_text_hits(rows: &[NodeRow], mask: &[bool], hits: &[bool], negated: bool) -> Vec<bool>\n    ensures { result ≡ specs.filter_text_hits mask.now hits.now negated 0 rows.now }\n{\n    let mut out = Vec::new();\n    let mut idx: usize = 0;\n    for row in rows {\n        let _ = row;\n        let matched = bit_at(hits, idx);\n        let keep = if negated { matched } else { !matched };",
+             "xml/src/lib.rt", "filter_text_hits"),
+            ("xml/src/lib.rt", "let hit = bit_at(mask, idx) && !matches_ns_field(&row.4, ns, local, op, expected);",
+             "let hit = bit_at(mask, idx) && matches_ns_field(&row.4, ns, local, op, expected);",
+             "xml/src/lib.rt", "apply_ns_not_attr_pred"),
+            ("xml/src/lib.rt", "fn apply_ns_always_pred(rows: &[NsNodeRow], mask: &[bool], keep: bool) -> Vec<bool>\n    ensures { result ≡ specs.apply_ns_always_pred mask.now keep 0 rows.now }\n{\n    let mut out = Vec::new();\n    let mut idx: usize = 0;\n    for row in rows {\n        let _ = row;\n        out.push(bit_at(mask, idx) && keep);",
+             "fn apply_ns_always_pred(rows: &[NsNodeRow], mask: &[bool], keep: bool) -> Vec<bool>\n    ensures { result ≡ specs.apply_ns_always_pred mask.now keep 0 rows.now }\n{\n    let mut out = Vec::new();\n    let mut idx: usize = 0;\n    for row in rows {\n        let _ = row;\n        out.push(bit_at(mask, idx) && !keep);",
+             "xml/src/lib.rt", "apply_ns_always_pred"),
             ("xml_exc_c14n/src/main.rt", "Ok(false) => 1,", "Ok(false) => 0,",
              "xml_exc_c14n/proofs/Lib.antt", "ok_w.value-is"),
             ("xml_exc_c14n/src/main.rt", "write_all(&output)?;\n    Ok(true)",
