@@ -9,13 +9,19 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use
     at_back, at_bound, at_front, at_take, take_next, with_last
 from Rattle.xml.crate.proofs.Serialize use rev_snoc, take_all
 from Rattle.xml.specs use
-    Absent, AllAttrGt, AllDeclGt, C14nAttr, C14nStep, C14nTrace, Canonicalized, CloseC14nUntil,
-    Fields, Nodes, NsFrame, Row, ScopeBounds, SortedC14nAttrs, SortedDecls, Valid, ValidFields,
-    ValidName, ValidNCName, bytes_cmp, c14n_attr_bytes, c14n_attrs_bytes, c14n_comment_bytes,
-    c14n_decl_bytes, c14n_decls_bytes, c14n_init, c14n_pi_bytes, c14n_step, close_c14n_rev,
-    close_tag, escape_c14n_attr, escape_c14n_text, has_key, insert_c14n_attr, insert_c14n_ns,
-    pair_cmp
-from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself
+    Absent, AllAttrGt, AllDeclGt, AllExcAllowed, C14nAttr, C14nStep, C14nTrace, Canonicalized,
+    CloseC14nUntil, CloseSubtreeUntil, ExcC14nStep, ExcC14nTrace, ExcDeclAllowed,
+    ExcSubtreeC14nStep, ExcSubtreeC14nTrace, Fields, HasAttrPrefix, HasIncPrefix, Nodes, NsFrame,
+    Row, ScopeBounds, SortedC14nAttrs, SortedDecls, SubtreeC14nStep, SubtreeC14nTrace, Valid,
+    ValidFields, ValidNCName, ValidName, bytes_cmp, c14n_attr_bytes, c14n_attrs_bytes,
+    c14n_comment_bytes, c14n_decl_bytes, c14n_decls_bytes, c14n_init, c14n_pi_bytes, c14n_step,
+    close_c14n_rev, close_subtree_rev, close_tag, escape_c14n_attr, escape_c14n_text, exc_c14n_init,
+    exc_c14n_step, exc_sub_init, exc_sub_step, has_key, insert_c14n_attr, insert_c14n_ns,
+    opt_prefix_bytes, pair_cmp, sub_c14n_init, sub_c14n_step, xml_prefix, xmlns_colon,
+    xmlns_prefix
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Sequences.Search use starts_with
+from Rattle.core.specs.Traits.Cmp use list_eq
 from native.List use get_elem?, length-append
 from std.List use append-nil, append_assoc, reverse
 from std.Path use ap, subst, sym, ◌∙◌
@@ -518,14 +524,149 @@ canonicalize_empty wc _ (scopes, mid, trace, _) =
     go _ _ _ (c14n_step _ _ _ _ _ _ _ _ lt _) _ = absurd (omega only lt)
 
 -- 8. Exclusive Canonical XML 1.0 (xml-exc-c14n)
+all_exc_insert : (ep : List ℕ) (fs : Fields) (inc : List (List ℕ))
+  (xs : List (List ℕ × List ℕ)) (item : List ℕ × List ℕ) (out : List (List ℕ × List ℕ)) →
+  AllExcAllowed ep fs inc xs → ExcDeclAllowed ep fs inc item →
+  insert_c14n_ns xs item ≡ Some out → AllExcAllowed ep fs inc out
+all_exc_insert _ _ _ [] item out _ ok eq =
+  let same : out ≡ [ item ] = cc only eq in
+  rw same (ok, tt)
+all_exc_insert ep fs inc (hd ∷ tl) item out (h_hd, h_tl) ok eq =
+  elim (bytes_cmp_trichotomy item.0 hd.0) [
+    | inl c0 ↦
+        let same : out ≡ item ∷ hd ∷ tl = grind only (c0, eq) in
+        rw same (ok, (h_hd, h_tl))
+    | inr (inl c1) ↦ absurd (grind only (c1, eq))
+    | inr (inr c2) ↦
+        elim (insert_c14n_ns tl item) as (λ r. insert_c14n_ns tl item ≡ r → AllExcAllowed ep fs inc out) [
+          | None ↦ λ hr. absurd (grind only (c2, hr, eq))
+          | Some rest ↦ λ hr.
+              let same : out ≡ hd ∷ rest = grind only (c2, hr, eq) in
+              rw same (h_hd, all_exc_insert ep fs inc tl item rest h_tl ok hr)
+        ] refl
+  ]
+
+get_elem_has_inc_prefix : (k : ℕ) (xs : List (List ℕ)) (p : List ℕ) →
+  get_elem? xs k ≡ Some p → HasIncPrefix p xs
+get_elem_has_inc_prefix zero [] _ h = absurd (cc only h)
+get_elem_has_inc_prefix zero (x ∷ _) p h = inl (cc only h)
+get_elem_has_inc_prefix (suc k) [] _ h = absurd (cc only h)
+get_elem_has_inc_prefix (suc k) (_ ∷ xs) p h = inr (get_elem_has_inc_prefix k xs p h)
+
+get_elem_has_attr_prefix : (k : ℕ) (fs : Fields) (p local : List ℕ) (pair : List ℕ × List ℕ) →
+  get_elem? fs k ≡ Some pair →
+  not (list_eq eqb pair.0 xmlns_prefix) ≡ true →
+  not (starts_with eqb pair.0 xmlns_colon) ≡ true →
+  pair.0 ≡ p ++ 58 ∷ local →
+  HasAttrPrefix p fs
+get_elem_has_attr_prefix zero [] _ _ _ h _ _ _ = absurd (cc only h)
+get_elem_has_attr_prefix zero (hd ∷ _) _ local pair h n1 n2 eq =
+  let same : pair ≡ hd = cc only h in
+  inl (rw same at n1, rw same at n2, local, rw same at eq)
+get_elem_has_attr_prefix (suc k) [] _ _ _ h _ _ _ = absurd (cc only h)
+get_elem_has_attr_prefix (suc k) (_ ∷ fs) p local pair h n1 n2 eq =
+  inr (get_elem_has_attr_prefix k fs p local pair h n1 n2 eq)
+
+pub has_prefix_entry-returns-then-eq {𝓁} : needs.has_prefix_entry-returns-then-eq-goal {𝓁}
+has_prefix_entry-returns-then-eq known _ =
+  let eq : known.as_slice.result.now ≡ known.args.target.now =
+      same_if_list_eq eqb known.as_slice.result.now known.args.target.now
+        (grind only (known.eq.ensures.value, known.if-eq.is)) (λ x y ok. grind) in
+  let hit : get_elem? known.args.prefixes.now known.has_pfx.k ≡ Some known.args.target.now =
+      known.element-prefixes.is ∙ ap Some (sym known.as_slice.ensures.value ∙ eq) in
+  get_elem_has_inc_prefix known.has_pfx.k known.args.prefixes.now known.args.target.now hit
+
 pub add_exc_prefix-returns {𝓁} : needs.add_exc_prefix-returns-goal {𝓁}
 add_exc_prefix-returns known =
   let eq = rw known.in-Some-insert_c14n_ns.is at known.insert_c14n_ns-next.ensures.value in
   let eq' = rw known.deref-2.ensures.value at eq in
-  subst SortedDecls (sym known.end-decls)
-    (insert_c14n_ns_sorted known.args.decls.old
-      (known.clone_bytes.result, known.clone_bytes-2.result)
-      known.in-Some-insert_c14n_ns.field-0 known.requires (sym eq'))
+  let sorted : SortedDecls known.args.decls.new =
+      subst SortedDecls (sym known.end-decls)
+        (insert_c14n_ns_sorted known.args.decls.old
+          (known.clone_bytes.result, known.clone_bytes-2.result)
+          known.in-Some-insert_c14n_ns.field-0 known.requires (sym eq')) in
+  let item_eq : (known.args.prefix.now, known.in-Some.field-0) ≡ (known.clone_bytes.result, known.clone_bytes-2.result) =
+      grind only (known.clone_bytes.ensures.value, known.clone_bytes-2.ensures.value, known.as_slice-2.ensures.value) in
+  let ins : insert_c14n_ns known.args.decls.old (known.args.prefix.now, known.in-Some.field-0) ≡ Some known.args.decls.new =
+      ap (insert_c14n_ns known.args.decls.old) item_eq ∙ sym eq' ∙ ap Some (sym known.end-decls) in
+  let nxml : known.args.prefix.now ≢ xml_prefix =
+      λ bad. grind only (bad, known.if-eq.is, known.eq.ensures.value) in
+  let pos : 0 < length known.args.prefix.now = omega only (known.if-len-eq0.is, known.len.ensures.value) in
+  (sorted, inr (known.in-Some.field-0, pos, nxml, ins))
+
+exc_step_keep : (ep : List ℕ) (fs : Fields) (inc : List (List ℕ))
+  (old new : List (List ℕ × List ℕ)) (p : List ℕ) →
+  SortedDecls new →
+  AllExcAllowed ep fs inc old →
+  ((new ≡ old) ⊎ ((uri : List ℕ) × (0 < length p) × (p ≢ xml_prefix) × (insert_c14n_ns old (p, uri) ≡ Some new))) →
+  ((ep ≡ p) ⊎ HasAttrPrefix p fs ⊎ HasIncPrefix p inc) →
+  SortedDecls new × AllExcAllowed ep fs inc new
+exc_step_keep _ _ _ _ _ _ sorted all (inl eq) _ = (sorted, subst (AllExcAllowed _ _ _) (sym eq) all)
+exc_step_keep ep fs inc old new p sorted all (inr (uri, pos, nxml, ins)) mem =
+  let item_ok : ExcDeclAllowed ep fs inc (p, uri) =
+      grind only (pos, nxml, mem) in
+  (sorted, all_exc_insert ep fs inc old (p, uri) new all item_ok ins)
+
+pub build_exc_ns_decls-exc_attrs-preserved {𝓁} : needs.build_exc_ns_decls-exc_attrs-preserved-goal {𝓁}
+build_exc_ns_decls-exc_attrs-preserved known =
+  let step : SortedDecls known.exc_attrs.decls ×
+      AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now known.exc_attrs.decls =
+      (known.exc_attrs.invariant.1, known.exc_attrs.invariant.2) in
+  let next_inv : SortedDecls known.after-if-not-eq.decls ×
+      AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now known.after-if-not-eq.decls =
+      elim known.after-if-not-eq.branch [
+        | inl not_xmlns ↦
+            elim not_xmlns.after-match-attr_prefix.branch [
+              | inl some_w ↦
+                  let (uri_eq, local_eq) : (known.args.fields.now ≡ known.args.fields.now) × ⊤ = (refl, tt) in
+                  let qn = rw some_w.in-Some-attr_prefix.is at (rw not_xmlns.in_ok-attr_prefix.is at not_xmlns.split_qname-attr_prefix.ensures.value) in
+                  let p_eq = some_w.add_exc_prefix-in-Some.ensures.value in
+                  let attr_hit : HasAttrPrefix some_w.in-Some-attr_prefix.field-0.now known.args.fields.now =
+                      get_elem_has_attr_prefix known.exc_attrs.k known.args.fields.now
+                        some_w.in-Some-attr_prefix.field-0.now not_xmlns.in_ok-attr_prefix.field-0.1.now
+                        known.element-fields.value known.element-fields.is
+                        (grind only (known.eq.ensures.value, not_xmlns.if-not-eq.is, known.as_slice-key.ensures.value))
+                        (grind only (not_xmlns.starts_with.ensures.value, not_xmlns.if-not-starts_with.is, known.as_slice-key.ensures.value))
+                        (sym known.as_slice-key.ensures.value ∙ qn.2) in
+                  let kept = exc_step_keep known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now
+                      known.exc_attrs.decls some_w.borrow-add_exc_prefix-in-Some.new some_w.in-Some-attr_prefix.field-0.now
+                      p_eq.0 step.1 p_eq.1 (inr (inl attr_hit)) in
+                  subst (λ ds. SortedDecls ds × AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now ds)
+                    (sym (not_xmlns.decls-is ∙ some_w.decls-is)) kept
+              | inr none_w ↦
+                  subst (λ ds. SortedDecls ds × AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now ds)
+                    (sym (not_xmlns.decls-is ∙ none_w.decls-is)) step
+            ]
+        | inr is_xmlns ↦
+            subst (λ ds. SortedDecls ds × AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now ds)
+              (sym is_xmlns.decls-is) step
+      ] in
+  (omega only (known.exc_attrs-test.is, known.len-5.ensures.value, known.k.is), next_inv.0, next_inv.1)
+
+pub build_exc_ns_decls-exc_inc-preserved {𝓁} : needs.build_exc_ns_decls-exc_inc-preserved-goal {𝓁}
+build_exc_ns_decls-exc_inc-preserved known =
+  let step : SortedDecls known.exc_inc.decls ×
+      AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now known.exc_inc.decls =
+      (known.exc_inc.invariant.1, known.exc_inc.invariant.2) in
+  let next_inv : SortedDecls known.if-not-eq-2.decls ×
+      AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now known.if-not-eq-2.decls =
+      elim known.if-not-eq-2.branch [
+        | inl add_w ↦
+            let inc_hit : HasIncPrefix known.as_slice-p.result.now known.args.inclusive_prefixes.now =
+                get_elem_has_inc_prefix known.exc_inc.m known.args.inclusive_prefixes.now
+                  known.as_slice-p.result.now
+                  (known.element-inclusive_prefixes.is ∙ ap Some (sym known.as_slice-p.ensures.value)) in
+            let p_eq = add_w.add_exc_prefix-then-not-eq.ensures.value in
+            let kept = exc_step_keep known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now
+                known.exc_inc.decls add_w.borrow-add_exc_prefix-then-not-eq.new known.as_slice-p.result.now
+                p_eq.0 step.1 p_eq.1 (inr (inr inc_hit)) in
+            subst (λ ds. SortedDecls ds × AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now ds)
+              (sym add_w.decls-is) kept
+        | inr skip_w ↦
+            subst (λ ds. SortedDecls ds × AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now ds)
+              (sym skip_w.decls-is) step
+      ] in
+  (omega only (known.exc_inc-test.is, known.len-6.ensures.value, known.m.is), next_inv.0, next_inv.1)
 
 pub canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
 canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds known =
@@ -570,7 +711,7 @@ pub canonicalize_exc_dom-exc_c14n-init {𝓁} : needs.canonicalize_exc_dom-exc_c
 canonicalize_exc_dom-exc_c14n-init known =
   (omega,
    rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
-   rw (known.new-scopes.ensures.value, known.new-out.ensures.value) c14n_init)
+   rw (known.new-scopes.ensures.value, known.new-out.ensures.value) exc_c14n_init)
 
 pub canonicalize_exc_dom-exc_c14n-preserved {𝓁} : needs.canonicalize_exc_dom-exc_c14n-preserved-goal {𝓁}
 canonicalize_exc_dom-exc_c14n-preserved known =
@@ -579,9 +720,9 @@ canonicalize_exc_dom-exc_c14n-preserved known =
   let step = rw known.in-Some.is at known.canonicalize_exc_node-seen.ensures.value in
   (omega only (lt, known.i.is),
    known.canonicalize_exc_node-seen.ensures.bounds,
-   subst (λ k. C14nTrace known.args.nodes.now known.args.with_comments k known.borrow-canonicalize_exc_node.new known.in-Some.field-0 known.borrow-canonicalize_exc_node-3.new)
+   subst (λ k. ExcC14nTrace known.args.nodes.now known.args.inclusive_prefixes.now known.args.with_comments k known.borrow-canonicalize_exc_node.new known.in-Some.field-0 known.borrow-canonicalize_exc_node-3.new)
      (sym known.i.is)
-     (c14n_step known.exc_c14n.i known.exc_c14n.scopes known.exc_c14n.root_seen known.exc_c14n.out
+     (exc_c14n_step known.exc_c14n.i known.exc_c14n.scopes known.exc_c14n.root_seen known.exc_c14n.out
        known.in-Some.field-0 known.borrow-canonicalize_exc_node.new known.borrow-canonicalize_exc_node-3.new
        known.exc_c14n.invariant.2 lt step))
 
@@ -589,8 +730,8 @@ pub canonicalize_exc_dom-returns {𝓁} : needs.canonicalize_exc_dom-returns-goa
 canonicalize_exc_dom-returns known =
   let done_i : known.exc_c14n.i ≡ length known.args.nodes.now =
       omega only (known.exc_c14n.invariant.0, known.exc_c14n-test.is, known.len.ensures.value) in
-  let trace : C14nTrace known.args.nodes.now known.args.with_comments (length known.args.nodes.now)
-      known.exc_c14n.scopes true known.exc_c14n.out =
+  let trace : ExcC14nTrace known.args.nodes.now known.args.inclusive_prefixes.now known.args.with_comments
+      (length known.args.nodes.now) known.exc_c14n.scopes true known.exc_c14n.out =
       rw (done_i, known.if-not-root_seen.is) at known.exc_c14n.invariant.2 in
   let (final, closes) = close_c14n_rev_none known.args.nodes.now (reverse known.exc_c14n.scopes) known.exc_c14n.out in
   let closed : close_c14n_rev known.args.nodes.now (reverse known.exc_c14n.scopes) None known.exc_c14n.out ≡
@@ -606,3 +747,361 @@ canonicalize_exc_dom-returns known =
             got ∙ ap Some (ap (λ p. (p.0, known.borrow-close_c14n_until-2.new)) (sym same))
       ] refl in
   (known.exc_c14n.scopes, known.exc_c14n.out, trace, closed)
+
+-- 9. Subtree Canonical XML 1.0 and Exclusive Subtree Canonical XML 1.0
+pub collect_scope_decls-loop-pair-preserved {𝓁} : needs.collect_scope_decls-loop-pair-preserved-goal {𝓁}
+collect_scope_decls-loop-pair-preserved known =
+  elim known.after-if-not-eq.branch [
+    | inl add_w ↦
+        let eq = rw (add_w.in_ok-decls.is, add_w.deref-then-not-has_c14n_ns.ensures.value) at add_w.insert_c14n_ns-decls.ensures.value in
+        subst SortedDecls (sym add_w.decls-is)
+          (insert_c14n_ns_sorted known.loop-pair.decls
+            (add_w.clone_bytes.result, add_w.clone_bytes-then-not-has_c14n_ns.result)
+            add_w.in_ok-decls.field-0 known.loop-pair.invariant (sym eq))
+    | inr skip_w ↦
+        subst SortedDecls (sym skip_w.decls-is) known.loop-pair.invariant
+  ]
+
+pub inherit_xml_attrs_from-loop-pair-preserved {𝓁} : needs.inherit_xml_attrs_from-loop-pair-preserved-goal {𝓁}
+inherit_xml_attrs_from-loop-pair-preserved known =
+  elim known.if-starts_with.branch [
+    | inl xml_w ↦
+        elim xml_w.after-if-is_ncname.branch [
+          | inl add_w ↦
+              let eq = rw (add_w.in_ok-attrs.is, add_w.deref-then-not-has_c14n_attr.ensures.value) at add_w.insert_c14n_attr-attrs.ensures.value in
+              subst SortedC14nAttrs (sym (xml_w.attrs-is ∙ add_w.attrs-is))
+                (insert_c14n_attr_sorted known.loop-pair.attrs
+                  (add_w.clone_bytes.result, add_w.clone_bytes-then-not-has_c14n_attr.result, add_w.clone_bytes-then-not-has_c14n_attr-2.result, add_w.clone_bytes-then-not-has_c14n_attr-3.result)
+                  add_w.in_ok-attrs.field-0 known.loop-pair.invariant (sym eq))
+          | inr skip_w ↦
+              subst SortedC14nAttrs (sym (xml_w.attrs-is ∙ skip_w.attrs-is)) known.loop-pair.invariant
+        ]
+    | inr other_w ↦
+        subst SortedC14nAttrs (sym other_w.attrs-is) known.loop-pair.invariant
+  ]
+
+pub close_subtree_until-returns-then-top-owner {𝓁} : needs.close_subtree_until-returns-then-top-owner-goal {𝓁}
+close_subtree_until-returns-then-top-owner known =
+  let sc = known.close_sub.scopes in
+  let top = known.element-value.value in
+  let nonempty : 0 < length sc = omega only (known.close_sub-test.is, known.len.ensures.value) in
+  let at_last : get_elem? sc (length sc - 1) ≡ Some top =
+      cc only (known.element-value.is, known.deref-top.ensures.value, known.len-2.ensures.value) in
+  let split : sc ≡ take (length sc - 1) sc ++ [ top ] =
+      with_last sc (length sc - 1) (omega only nonempty) at_last in
+  let rev_eq : reverse sc ≡ top ∷ reverse (take (length sc - 1) sc) =
+      ap reverse split ∙ rev_snoc (take (length sc - 1) sc) top in
+  let step : close_subtree_rev known.args.nodes.now (reverse sc) known.args.target known.args.root_idx
+      known.close_sub.cur_in known.close_sub.out ≡
+      Some (reverse sc, known.close_sub.cur_in, known.close_sub.out) =
+      ap (λ r. close_subtree_rev known.args.nodes.now r known.args.target known.args.root_idx
+        known.close_sub.cur_in known.close_sub.out) rev_eq ∙
+      ap (λ t. close_subtree_rev known.args.nodes.now (top ∷ reverse (take (length sc - 1) sc)) t
+        known.args.root_idx known.close_sub.cur_in known.close_sub.out) known.in-Some.is ∙
+      grind only (known.if-top-owner.is, rev_eq) in
+  let end_pair : ◌≡◌ {A = List NsFrame × List ℕ} (sc, known.close_sub.out) (known.args.scopes.new, known.args.out.new) =
+      cc only (known.end-scopes, known.end-out) in
+  sym known.close_sub.invariant.1 ∙ step ∙ ap (λ p. Some (reverse p.0, known.close_sub.cur_in, p.1)) end_pair
+
+pub close_subtree_until-close_sub-preserved {𝓁} : needs.close_subtree_until-close_sub-preserved-goal {𝓁}
+close_subtree_until-close_sub-preserved known =
+  let sc = known.close_sub.scopes in
+  let top = known.element-value.value in
+  let nonempty : 0 < length sc = omega only (known.close_sub-test.is, known.len.ensures.value) in
+  let at_last : get_elem? sc (length sc - 1) ≡ Some top =
+      cc only (known.element-value.is, known.deref-top.ensures.value, known.len-2.ensures.value) in
+  let split : sc ≡ take (length sc - 1) sc ++ [ top ] =
+      with_last sc (length sc - 1) (omega only nonempty) at_last in
+  let rev_eq : reverse sc ≡ top ∷ reverse (take (length sc - 1) sc) =
+      ap reverse split ∙ rev_snoc (take (length sc - 1) sc) top in
+  let bounds_next : ScopeBounds known.borrow-pop.new (length known.args.nodes.now) =
+      λ k frame hit.
+        let taken : get_elem? (take (length sc - 1) sc) k ≡ Some frame =
+            rw known.pop.ensures.rest at hit in
+        let lt : k < length (take (length sc - 1) sc) = at_bound _ k taken in
+        let in_old : get_elem? sc k ≡ Some frame =
+            sym (at_take sc (length sc - 1) k (omega only (lt, len_take_le (length sc - 1) sc))) ∙ taken in
+        known.close_sub.invariant.0 k frame in_old in
+  let out_inv : ◌≡◌ {A = List ℕ × Bool} (known.if-cur_in.out, known.if-cur_in.cur_in)
+      (cond known.close_sub.cur_in (known.close_sub.out ++ close_tag known.args.nodes.now top.0) known.close_sub.out,
+       cond known.close_sub.cur_in (cond (eqb top.0 known.args.root_idx) false true) false) =
+      elim known.if-cur_in.branch [
+        | inl emit_w ↦
+            let out_eq : emit_w.borrow-push.new ≡ known.close_sub.out ++ close_tag known.args.nodes.now top.0 =
+                grind (append_assoc, emit_w.append_bytes.ensures.value, emit_w.append_bytes-then-cur_in.ensures.value,
+                  emit_w.push.ensures.value, emit_w.as_slice.ensures.value, emit_w.element-nodes.is) in
+            grind only (emit_w.if-cur_in.is, emit_w.out-is, emit_w.cur_in-is, emit_w.cur_in.is, out_eq)
+        | inr skip_w ↦
+            grind only (skip_w.if-cur_in.is, skip_w.out-is, skip_w.cur_in-is)
+      ] in
+  let step : close_subtree_rev known.args.nodes.now (reverse sc) known.args.target known.args.root_idx
+      known.close_sub.cur_in known.close_sub.out ≡
+      close_subtree_rev known.args.nodes.now (reverse known.borrow-pop.new) known.args.target known.args.root_idx
+        known.if-cur_in.cur_in known.if-cur_in.out =
+      ap (λ r. close_subtree_rev known.args.nodes.now r known.args.target known.args.root_idx
+        known.close_sub.cur_in known.close_sub.out) rev_eq ∙
+      elim known.after-match-target.branch [
+        | inl some_w ↦
+            ap (λ t. close_subtree_rev known.args.nodes.now (top ∷ reverse (take (length sc - 1) sc)) t
+              known.args.root_idx known.close_sub.cur_in known.close_sub.out) some_w.in-Some.is ∙
+            grind only (some_w.if-top-owner.is, some_w.in-Some.is, known.pop.ensures.rest, out_inv)
+        | inr none_w ↦
+            ap (λ t. close_subtree_rev known.args.nodes.now (top ∷ reverse (take (length sc - 1) sc)) t
+              known.args.root_idx known.close_sub.cur_in known.close_sub.out) none_w.in-None.is ∙
+            grind only (none_w.in-None.is, known.pop.ensures.rest, out_inv)
+      ] in
+  (bounds_next, sym step ∙ known.close_sub.invariant.1)
+
+pub canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-then-eq-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-eq-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-then-eq-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-is_none-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-then-is_none-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-decls-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-in_err-decls-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-build_subtree_attrs-attrs-requires {𝓁} : needs.canonicalize_subtree_node-build_subtree_attrs-attrs-requires-goal {𝓁}
+canonicalize_subtree_node-build_subtree_attrs-attrs-requires known =
+  let pushed : ScopeBounds known.borrow-push.new (length known.args.nodes.now) =
+      subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym known.push.ensures.value)
+        (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0) in
+  let pos : 0 < length known.borrow-push.new =
+      omega only (ap length known.push.ensures.value, length-append known.borrow-close_subtree_until-2.new [ _ ]) in
+  (rw known.deref-then-i-root_idx-2.ensures.value pos,
+   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym known.deref-then-i-root_idx-2.ensures.value) pushed)
+
+pub canonicalize_subtree_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-in_err-attrs-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-then-mid_in.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-then-eq-2-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-eq-2-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-then-eq-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-then-mid_in.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-then-is_none-2-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-is_none-2-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-then-is_none-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-then-mid_in.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-then-mid_in.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-else-mid_in.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-then-eq-3-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-eq-3-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-then-eq-3-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-else-mid_in.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-then-is_none-3-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-is_none-3-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-then-is_none-3-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-else-mid_in.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-else-mid_in.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_subtree_node-returns-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-clause-bounds-goal {𝓁}
+canonicalize_subtree_node-returns-clause-bounds known =
+  let base = known.close_subtree_until-closed.ensures.bounds in
+  elim known.match-row.branch [
+    | inl el ↦
+        elim el.if-mid_in-in-Element.branch [
+          | inl mw ↦
+              subst (λ xs. ScopeBounds xs (length known.args.nodes.now))
+                (sym (known.end-scopes ∙ el.scopes-is ∙ mw.scopes-is ∙ mw.push-then-mid_in.ensures.value))
+                (scope_bounds_snoc _ (length known.args.nodes.now) _ base known.requires.0)
+          | inr sw ↦
+              subst (λ xs. ScopeBounds xs (length known.args.nodes.now))
+                (sym (known.end-scopes ∙ el.scopes-is ∙ sw.scopes-is ∙ sw.push-else-mid_in.ensures.value))
+                (scope_bounds_snoc _ (length known.args.nodes.now) _ base known.requires.0)
+        ]
+    | inr (inl t) ↦ rw (known.end-scopes ∙ t.scopes-is) base
+    | inr (inr (inl c)) ↦ rw (known.end-scopes ∙ c.scopes-is) base
+    | inr (inr (inr (inl cm))) ↦ rw (known.end-scopes ∙ cm.scopes-is) base
+    | inr (inr (inr (inr pi))) ↦ rw (known.end-scopes ∙ pi.scopes-is) base
+  ]
+
+pub canonicalize_subtree_dom-sub_c14n-init {𝓁} : needs.canonicalize_subtree_dom-sub_c14n-init-goal {𝓁}
+canonicalize_subtree_dom-sub_c14n-init known =
+  (omega,
+   rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
+   rw (known.new-scopes.ensures.value, known.new-out.ensures.value) sub_c14n_init)
+
+pub canonicalize_subtree_dom-sub_c14n-preserved {𝓁} : needs.canonicalize_subtree_dom-sub_c14n-preserved-goal {𝓁}
+canonicalize_subtree_dom-sub_c14n-preserved known =
+  let lt : known.sub_c14n.i < length known.args.nodes.now =
+      omega only (known.sub_c14n-test.is, known.len-2.ensures.value) in
+  let step = rw known.in-Some.is at known.canonicalize_subtree_node-seen.ensures.value in
+  (omega only (lt, known.i.is),
+   known.canonicalize_subtree_node-seen.ensures.bounds,
+   subst (λ k. SubtreeC14nTrace known.args.nodes.now known.args.root_idx known.args.with_comments k
+     known.borrow-canonicalize_subtree_node.new known.in-Some.field-0.0 known.in-Some.field-0.1 known.in-Some.field-0.2
+     known.borrow-canonicalize_subtree_node-2.new)
+     (sym known.i.is)
+     (sub_c14n_step known.sub_c14n.i known.sub_c14n.scopes known.sub_c14n.root_seen known.sub_c14n.entered
+       known.sub_c14n.cur_in known.sub_c14n.out known.in-Some.field-0.0 known.in-Some.field-0.1 known.in-Some.field-0.2
+       known.borrow-canonicalize_subtree_node.new known.borrow-canonicalize_subtree_node-2.new
+       known.sub_c14n.invariant.2 lt step))
+
+close_subtree_rev_none : (rows : Nodes) (xs : List NsFrame) (root_idx : ℕ) (cur_in : Bool) (out : List ℕ) →
+  (end_in : Bool) × (final : List ℕ) ×
+  (close_subtree_rev rows xs None root_idx cur_in out ≡ Some ([], end_in, final))
+close_subtree_rev_none _ [] _ cur_in out = (cur_in, out, refl)
+close_subtree_rev_none rows (top ∷ rest) root_idx cur_in out =
+  close_subtree_rev_none rows rest root_idx
+    (cond cur_in (cond (eqb top.0 root_idx) false true) false)
+    (cond cur_in (out ++ close_tag rows top.0) out)
+
+pub canonicalize_subtree_dom-returns {𝓁} : needs.canonicalize_subtree_dom-returns-goal {𝓁}
+canonicalize_subtree_dom-returns known =
+  let done_i : known.sub_c14n.i ≡ length known.args.nodes.now =
+      omega only (known.sub_c14n.invariant.0, known.sub_c14n-test.is, known.len-2.ensures.value) in
+  let trace = rw (done_i, known.if-not-root_seen.is, known.if-not-entered.is) at known.sub_c14n.invariant.2 in
+  let (end_in, final, closes) = close_subtree_rev_none known.args.nodes.now
+      (reverse known.sub_c14n.scopes) known.args.root_idx known.sub_c14n.cur_in known.sub_c14n.out in
+  let got = rw (known.if-not-closed.is, known.if-end_in.is) at known.close_subtree_until-closed.ensures.value in
+  let same : reverse known.borrow-close_subtree_until.new ≡ [] = cc only (closes, got) in
+  (omega only (known.if-root_idx-len.is, known.len.ensures.value),
+   known.sub_c14n.scopes, known.sub_c14n.cur_in, known.sub_c14n.out, trace,
+   got ∙ ap (λ s. Some (s, false, known.borrow-close_subtree_until-2.new)) same)
+
+pub canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-then-eq-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-eq-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-then-eq-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds known =
+  subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
+    (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
+
+pub canonicalize_exc_subtree_node-returns-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-clause-bounds-goal {𝓁}
+canonicalize_exc_subtree_node-returns-clause-bounds known =
+  let base = known.close_subtree_until-closed.ensures.bounds in
+  elim known.match-row.branch [
+    | inl el ↦
+        subst (λ xs. ScopeBounds xs (length known.args.nodes.now))
+          (sym (known.end-scopes ∙ el.scopes-is ∙ el.push-in-Element.ensures.value))
+          (scope_bounds_snoc _ (length known.args.nodes.now) _ base known.requires.0)
+    | inr (inl t) ↦ rw (known.end-scopes ∙ t.scopes-is) base
+    | inr (inr (inl c)) ↦ rw (known.end-scopes ∙ c.scopes-is) base
+    | inr (inr (inr (inl cm))) ↦ rw (known.end-scopes ∙ cm.scopes-is) base
+    | inr (inr (inr (inr pi))) ↦ rw (known.end-scopes ∙ pi.scopes-is) base
+  ]
+
+pub canonicalize_exc_subtree_dom-exc_sub_c14n-init {𝓁} : needs.canonicalize_exc_subtree_dom-exc_sub_c14n-init-goal {𝓁}
+canonicalize_exc_subtree_dom-exc_sub_c14n-init known =
+  (omega,
+   rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
+   rw (known.new-scopes.ensures.value, known.new-out.ensures.value) exc_sub_init)
+
+pub canonicalize_exc_subtree_dom-exc_sub_c14n-preserved {𝓁} : needs.canonicalize_exc_subtree_dom-exc_sub_c14n-preserved-goal {𝓁}
+canonicalize_exc_subtree_dom-exc_sub_c14n-preserved known =
+  let lt : known.exc_sub_c14n.i < length known.args.nodes.now =
+      omega only (known.exc_sub_c14n-test.is, known.len-2.ensures.value) in
+  let step = rw known.in-Some.is at known.canonicalize_exc_subtree_node-seen.ensures.value in
+  (omega only (lt, known.i.is),
+   known.canonicalize_exc_subtree_node-seen.ensures.bounds,
+   subst (λ k. ExcSubtreeC14nTrace known.args.nodes.now known.args.root_idx known.args.inclusive_prefixes.now known.args.with_comments k
+     known.borrow-canonicalize_exc_subtree_node.new known.in-Some.field-0.0 known.in-Some.field-0.1 known.in-Some.field-0.2
+     known.borrow-canonicalize_exc_subtree_node-4.new)
+     (sym known.i.is)
+     (exc_sub_step known.exc_sub_c14n.i known.exc_sub_c14n.scopes known.exc_sub_c14n.root_seen known.exc_sub_c14n.entered
+       known.exc_sub_c14n.cur_in known.exc_sub_c14n.out known.in-Some.field-0.0 known.in-Some.field-0.1 known.in-Some.field-0.2
+       known.borrow-canonicalize_exc_subtree_node.new known.borrow-canonicalize_exc_subtree_node-4.new
+       known.exc_sub_c14n.invariant.2 lt step))
+
+pub canonicalize_exc_subtree_dom-returns {𝓁} : needs.canonicalize_exc_subtree_dom-returns-goal {𝓁}
+canonicalize_exc_subtree_dom-returns known =
+  let done_i : known.exc_sub_c14n.i ≡ length known.args.nodes.now =
+      omega only (known.exc_sub_c14n.invariant.0, known.exc_sub_c14n-test.is, known.len-2.ensures.value) in
+  let trace = rw (done_i, known.if-not-root_seen.is, known.if-not-entered.is) at known.exc_sub_c14n.invariant.2 in
+  let (end_in, final, closes) = close_subtree_rev_none known.args.nodes.now
+      (reverse known.exc_sub_c14n.scopes) known.args.root_idx known.exc_sub_c14n.cur_in known.exc_sub_c14n.out in
+  let got = rw (known.if-not-closed.is, known.if-end_in.is) at known.close_subtree_until-closed.ensures.value in
+  let same : reverse known.borrow-close_subtree_until.new ≡ [] = cc only (closes, got) in
+  (omega only (known.if-root_idx-len.is, known.len.ensures.value),
+   known.exc_sub_c14n.scopes, known.exc_sub_c14n.cur_in, known.exc_sub_c14n.out, trace,
+   got ∙ ap (λ s. Some (s, false, known.borrow-close_subtree_until-2.new)) same)

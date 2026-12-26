@@ -2110,3 +2110,218 @@ abbrev pub CanonicalXml : List ℕ → Bool → Option (List ℕ) → Type 0
 CanonicalXml _ _ None = ⊤
 CanonicalXml input with_comments (Some bytes) =
   (rows : Nodes) × Parsed input (Some rows) × Canonicalized rows with_comments (Some bytes)
+
+-- W3C Exclusive Canonical XML 1.0 (xml-exc-c14n) specifications.
+abbrev pub HasIncPrefix : List ℕ → List (List ℕ) → Type 0
+HasIncPrefix _ [] = ⊥
+HasIncPrefix prefix (x ∷ xs) = (x ≡ prefix) ⊎ HasIncPrefix prefix xs
+
+abbrev pub HasAttrPrefix : List ℕ → Fields → Type 0
+HasAttrPrefix _ [] = ⊥
+HasAttrPrefix prefix (pair ∷ rest) =
+  ((not (list_eq eqb pair.0 xmlns_prefix) ≡ true) ×
+   (not (starts_with eqb pair.0 xmlns_colon) ≡ true) ×
+   (local : List ℕ) × (pair.0 ≡ prefix ++ 58 ∷ local)) ⊎
+  HasAttrPrefix prefix rest
+
+abbrev pub ExcDeclAllowed : List ℕ → Fields → List (List ℕ) → (List ℕ × List ℕ) → Type 0
+ExcDeclAllowed elem_prefix fields inc decl =
+  cond (eqb (length decl.0) 0)
+    ((elem_prefix ≡ []) ⊎ HasIncPrefix [ 35, 100, 101, 102, 97, 117, 108, 116 ] inc)
+    ((decl.0 ≢ xml_prefix) × ((elem_prefix ≡ decl.0) ⊎ HasAttrPrefix decl.0 fields ⊎ HasIncPrefix decl.0 inc))
+
+abbrev pub AllExcAllowed : List ℕ → Fields → List (List ℕ) → List (List ℕ × List ℕ) → Type 0
+AllExcAllowed _ _ _ [] = ⊤
+AllExcAllowed elem_prefix fields inc (d ∷ ds) =
+  ExcDeclAllowed elem_prefix fields inc d × AllExcAllowed elem_prefix fields inc ds
+
+abbrev pub opt_prefix_bytes : Option (List ℕ) → List ℕ
+opt_prefix_bytes None = []
+opt_prefix_bytes (Some p) = p
+
+abbrev pub ExcC14nNodeEmit : Row → ℕ → List NsFrame → Bool → List (List ℕ) → Bool → List ℕ →
+  Bool → List NsFrame → List ℕ → Type 0
+ExcC14nNodeEmit (Element, _, name, fields) i mid_scopes root_seen inc _ mid_out seen scopes_new out_new =
+  (mid_scopes ≡ [] → root_seen ≡ false) ×
+  ValidFields fields ×
+  (seen ≡ true) ×
+  (opt_prefix : Option (List ℕ)) × (local : List ℕ) × QNameSplit name (Some (opt_prefix, local)) ×
+  (decls : List (List ℕ × List ℕ)) × SortedDecls decls × AllExcAllowed (opt_prefix_bytes opt_prefix) fields inc decls ×
+  (attrs : List C14nAttr) × SortedC14nAttrs attrs ×
+  (default_ns : Option (List ℕ)) × (bindings : Fields) ×
+  (scopes_new ≡ mid_scopes ++ [ (i, default_ns, bindings) ]) ×
+  (out_new ≡ mid_out ++ [ 60 ] ++ name ++ c14n_decls_bytes decls ++ c14n_attrs_bytes attrs ++ [ 62 ])
+ExcC14nNodeEmit (TextNode, _, text, fields) _ mid_scopes root_seen _ _ mid_out seen scopes_new out_new =
+  (0 < length mid_scopes) × (fields ≡ []) × Valid text ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) ×
+  (out_new ≡ mid_out ++ escape_c14n_text text)
+ExcC14nNodeEmit (CDataNode, _, body, fields) _ mid_scopes root_seen _ _ mid_out seen scopes_new out_new =
+  (0 < length mid_scopes) × (fields ≡ []) × Valid body ×
+  (marker [ 93, 93, 62 ] 0 body ≡ None) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) ×
+  (out_new ≡ mid_out ++ escape_c14n_text body)
+ExcC14nNodeEmit (CommentNode, _, body, fields) _ mid_scopes root_seen _ with_comments mid_out seen scopes_new out_new =
+  (fields ≡ []) × Valid body ×
+  (marker [ 45, 45 ] 0 body ≡ None) × (ends_with_dash body ≡ false) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) ×
+  (out_new ≡ mid_out ++ cond with_comments (c14n_comment_bytes (eqb (length mid_scopes) 0) root_seen body) [])
+ExcC14nNodeEmit (ProcessingInstruction target, _, body, fields) _ mid_scopes root_seen _ _ mid_out seen scopes_new out_new =
+  (fields ≡ []) × ValidNCName target × (reserved_target target ≡ false) ×
+  Valid body × (marker [ 63, 62 ] 0 body ≡ None) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) ×
+  (out_new ≡ mid_out ++ c14n_pi_bytes (eqb (length mid_scopes) 0) root_seen target body)
+
+abbrev pub ExcC14nStep : Nodes → ℕ → List NsFrame → Bool → List (List ℕ) → Bool → List ℕ →
+  Option Bool → List NsFrame → List ℕ → Type 0
+ExcC14nStep _ _ _ _ _ _ _ None _ _ = ⊤
+ExcC14nStep nodes i scopes root_seen inc with_comments out (Some seen) scopes_new out_new =
+  (row : Row) × (get_elem? nodes i ≡ Some row) ×
+  (mid_scopes : List NsFrame) × (mid_out : List ℕ) ×
+  (close_c14n_rev nodes (reverse scopes) row.1 out ≡ Some (reverse mid_scopes, mid_out)) ×
+  ExcC14nNodeEmit row i mid_scopes root_seen inc with_comments mid_out seen scopes_new out_new
+
+pub data ExcC14nTrace (nodes : Nodes) (inc : List (List ℕ)) (with_comments : Bool) :
+    ℕ → List NsFrame → Bool → List ℕ → Type 0 where
+  exc_c14n_init : ExcC14nTrace nodes inc with_comments 0 [] false []
+  exc_c14n_step : (i : ℕ) (scopes : List NsFrame) (root_seen : Bool) (out : List ℕ)
+    (seen : Bool) (scopes_new : List NsFrame) (out_new : List ℕ) →
+    ExcC14nTrace nodes inc with_comments i scopes root_seen out →
+    i < length nodes →
+    ExcC14nStep nodes i scopes root_seen inc with_comments out (Some seen) scopes_new out_new →
+    ExcC14nTrace nodes inc with_comments (i + 1) scopes_new seen out_new
+
+abbrev pub ExcCanonicalized : Nodes → List (List ℕ) → Bool → Option (List ℕ) → Type 0
+ExcCanonicalized _ _ _ None = ⊤
+ExcCanonicalized nodes inc with_comments (Some bytes) =
+  (scopes : List NsFrame) × (mid : List ℕ) ×
+  ExcC14nTrace nodes inc with_comments (length nodes) scopes true mid ×
+  (close_c14n_rev nodes (reverse scopes) None mid ≡ Some ([], bytes))
+
+abbrev pub ExcCanonicalXml : List ℕ → List (List ℕ) → Bool → Option (List ℕ) → Type 0
+ExcCanonicalXml _ _ _ None = ⊤
+ExcCanonicalXml input inc with_comments (Some bytes) =
+  (rows : Nodes) × Parsed input (Some rows) × ExcCanonicalized rows inc with_comments (Some bytes)
+
+-- Subtree Canonical XML 1.0 and Exclusive Subtree Canonical XML 1.0 specifications.
+abbrev pub close_subtree_rev : Nodes → List NsFrame → Option ℕ → ℕ → Bool → List ℕ →
+  Option (List NsFrame × Bool × List ℕ)
+close_subtree_rev _ [] None _ cur_in out = Some ([], cur_in, out)
+close_subtree_rev _ [] (Some _) _ _ _ = None
+close_subtree_rev nodes (top ∷ rest) (Some owner) root_idx cur_in out =
+  cond (eqb top.0 owner) (Some (top ∷ rest, cur_in, out))
+    (let out1 : List ℕ = cond cur_in (out ++ close_tag nodes top.0) out in
+     let next_in : Bool = cond cur_in (cond (eqb top.0 root_idx) false true) false in
+     close_subtree_rev nodes rest (Some owner) root_idx next_in out1)
+close_subtree_rev nodes (top ∷ rest) None root_idx cur_in out =
+  let out1 : List ℕ = cond cur_in (out ++ close_tag nodes top.0) out in
+  let next_in : Bool = cond cur_in (cond (eqb top.0 root_idx) false true) false in
+  close_subtree_rev nodes rest None root_idx next_in out1
+
+abbrev pub CloseSubtreeUntil : Nodes → List NsFrame → Option ℕ → ℕ → Bool → List ℕ →
+  (Bool × Bool) → List NsFrame → List ℕ → Type 0
+CloseSubtreeUntil nodes scopes target root_idx cur_in out (true, end_in) scopes_new out_new =
+  close_subtree_rev nodes (reverse scopes) target root_idx cur_in out ≡ Some (reverse scopes_new, end_in, out_new)
+CloseSubtreeUntil nodes scopes target root_idx cur_in out (false, _) _ _ =
+  close_subtree_rev nodes (reverse scopes) target root_idx cur_in out ≡ None
+
+abbrev pub SubtreeSkipEmit : Row → ℕ → List NsFrame → Bool → List ℕ → Bool → List NsFrame → List ℕ → Type 0
+SubtreeSkipEmit (Element, _, name, fields) i mid_scopes root_seen mid_out seen scopes_new out_new =
+  (mid_scopes ≡ [] → root_seen ≡ false) ×
+  ValidFields fields ×
+  (seen ≡ true) ×
+  (default_ns : Option (List ℕ)) × (bindings : Fields) ×
+  (scopes_new ≡ mid_scopes ++ [ (i, default_ns, bindings) ]) ×
+  (out_new ≡ mid_out)
+SubtreeSkipEmit (TextNode, _, text, fields) _ mid_scopes root_seen mid_out seen scopes_new out_new =
+  (0 < length mid_scopes) × (fields ≡ []) × Valid text ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) × (out_new ≡ mid_out)
+SubtreeSkipEmit (CDataNode, _, body, fields) _ mid_scopes root_seen mid_out seen scopes_new out_new =
+  (0 < length mid_scopes) × (fields ≡ []) × Valid body ×
+  (marker [ 93, 93, 62 ] 0 body ≡ None) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) × (out_new ≡ mid_out)
+SubtreeSkipEmit (CommentNode, _, body, fields) _ mid_scopes root_seen mid_out seen scopes_new out_new =
+  (fields ≡ []) × Valid body ×
+  (marker [ 45, 45 ] 0 body ≡ None) × (ends_with_dash body ≡ false) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) × (out_new ≡ mid_out)
+SubtreeSkipEmit (ProcessingInstruction target, _, body, fields) _ mid_scopes root_seen mid_out seen scopes_new out_new =
+  (fields ≡ []) × ValidNCName target × (reserved_target target ≡ false) ×
+  Valid body × (marker [ 63, 62 ] 0 body ≡ None) ×
+  (seen ≡ root_seen) × (scopes_new ≡ mid_scopes) × (out_new ≡ mid_out)
+
+abbrev pub SubtreeEmit : Row → ℕ → List NsFrame → Bool → ℕ → Bool → Bool → Bool → List ℕ →
+  (Bool × Bool × Bool) → List NsFrame → List ℕ → Type 0
+SubtreeEmit row i mid_scopes root_seen root_idx entered mid_in with_comments mid_out (seen, ent_new, in_new) scopes_new out_new =
+  cond (eqb i root_idx)
+    ((row.0 ≡ Element) × (entered ≡ false) × (mid_in ≡ false) × (ent_new ≡ true) × (in_new ≡ true) ×
+     C14nNodeEmit row i mid_scopes root_seen with_comments mid_out seen scopes_new out_new)
+    (cond mid_in
+      ((ent_new ≡ entered) × (in_new ≡ true) ×
+       C14nNodeEmit row i mid_scopes root_seen with_comments mid_out seen scopes_new out_new)
+      ((ent_new ≡ entered) × (in_new ≡ false) ×
+       SubtreeSkipEmit row i mid_scopes root_seen mid_out seen scopes_new out_new))
+
+abbrev pub SubtreeC14nStep : Nodes → ℕ → List NsFrame → Bool → ℕ → Bool → Bool → Bool → List ℕ →
+  Option (Bool × Bool × Bool) → List NsFrame → List ℕ → Type 0
+SubtreeC14nStep _ _ _ _ _ _ _ _ _ None _ _ = ⊤
+SubtreeC14nStep nodes i scopes root_seen root_idx entered cur_in with_comments out (Some state) scopes_new out_new =
+  (row : Row) × (get_elem? nodes i ≡ Some row) ×
+  (mid_scopes : List NsFrame) × (mid_in : Bool) × (mid_out : List ℕ) ×
+  (close_subtree_rev nodes (reverse scopes) row.1 root_idx cur_in out ≡ Some (reverse mid_scopes, mid_in, mid_out)) ×
+  SubtreeEmit row i mid_scopes root_seen root_idx entered mid_in with_comments mid_out state scopes_new out_new
+
+pub data SubtreeC14nTrace (nodes : Nodes) (root_idx : ℕ) (with_comments : Bool) :
+    ℕ → List NsFrame → Bool → Bool → Bool → List ℕ → Type 0 where
+  sub_c14n_init : SubtreeC14nTrace nodes root_idx with_comments 0 [] false false false []
+  sub_c14n_step : (i : ℕ) (scopes : List NsFrame) (root_seen entered cur_in : Bool) (out : List ℕ)
+    (seen ent_new in_new : Bool) (scopes_new : List NsFrame) (out_new : List ℕ) →
+    SubtreeC14nTrace nodes root_idx with_comments i scopes root_seen entered cur_in out →
+    i < length nodes →
+    SubtreeC14nStep nodes i scopes root_seen root_idx entered cur_in with_comments out
+      (Some (seen, ent_new, in_new)) scopes_new out_new →
+    SubtreeC14nTrace nodes root_idx with_comments (i + 1) scopes_new seen ent_new in_new out_new
+
+abbrev pub SubtreeCanonicalized : Nodes → ℕ → Bool → Option (List ℕ) → Type 0
+SubtreeCanonicalized _ _ _ None = ⊤
+SubtreeCanonicalized nodes root_idx with_comments (Some bytes) =
+  (root_idx < length nodes) × (scopes : List NsFrame) × (cur_in : Bool) × (mid : List ℕ) ×
+  SubtreeC14nTrace nodes root_idx with_comments (length nodes) scopes true true cur_in mid ×
+  (close_subtree_rev nodes (reverse scopes) None root_idx cur_in mid ≡ Some ([], false, bytes))
+
+abbrev pub ExcSubtreeEmit : Row → ℕ → List NsFrame → Bool → ℕ → Bool → Bool → List (List ℕ) → Bool → List ℕ →
+  (Bool × Bool × Bool) → List NsFrame → List ℕ → Type 0
+ExcSubtreeEmit row i mid_scopes root_seen root_idx entered mid_in inc with_comments mid_out (seen, ent_new, in_new) scopes_new out_new =
+  cond (eqb i root_idx)
+    ((row.0 ≡ Element) × (entered ≡ false) × (mid_in ≡ false) × (ent_new ≡ true) × (in_new ≡ true) ×
+     ExcC14nNodeEmit row i mid_scopes root_seen inc with_comments mid_out seen scopes_new out_new)
+    (cond mid_in
+      ((ent_new ≡ entered) × (in_new ≡ true) ×
+       ExcC14nNodeEmit row i mid_scopes root_seen inc with_comments mid_out seen scopes_new out_new)
+      ((ent_new ≡ entered) × (in_new ≡ false) ×
+       SubtreeSkipEmit row i mid_scopes root_seen mid_out seen scopes_new out_new))
+
+abbrev pub ExcSubtreeC14nStep : Nodes → ℕ → List NsFrame → Bool → ℕ → Bool → Bool → List (List ℕ) → Bool → List ℕ →
+  Option (Bool × Bool × Bool) → List NsFrame → List ℕ → Type 0
+ExcSubtreeC14nStep _ _ _ _ _ _ _ _ _ _ None _ _ = ⊤
+ExcSubtreeC14nStep nodes i scopes root_seen root_idx entered cur_in inc with_comments out (Some state) scopes_new out_new =
+  (row : Row) × (get_elem? nodes i ≡ Some row) ×
+  (mid_scopes : List NsFrame) × (mid_in : Bool) × (mid_out : List ℕ) ×
+  (close_subtree_rev nodes (reverse scopes) row.1 root_idx cur_in out ≡ Some (reverse mid_scopes, mid_in, mid_out)) ×
+  ExcSubtreeEmit row i mid_scopes root_seen root_idx entered mid_in inc with_comments mid_out state scopes_new out_new
+
+pub data ExcSubtreeC14nTrace (nodes : Nodes) (root_idx : ℕ) (inc : List (List ℕ)) (with_comments : Bool) :
+    ℕ → List NsFrame → Bool → Bool → Bool → List ℕ → Type 0 where
+  exc_sub_init : ExcSubtreeC14nTrace nodes root_idx inc with_comments 0 [] false false false []
+  exc_sub_step : (i : ℕ) (scopes : List NsFrame) (root_seen entered cur_in : Bool) (out : List ℕ)
+    (seen ent_new in_new : Bool) (scopes_new : List NsFrame) (out_new : List ℕ) →
+    ExcSubtreeC14nTrace nodes root_idx inc with_comments i scopes root_seen entered cur_in out →
+    i < length nodes →
+    ExcSubtreeC14nStep nodes i scopes root_seen root_idx entered cur_in inc with_comments out
+      (Some (seen, ent_new, in_new)) scopes_new out_new →
+    ExcSubtreeC14nTrace nodes root_idx inc with_comments (i + 1) scopes_new seen ent_new in_new out_new
+
+abbrev pub ExcSubtreeCanonicalized : Nodes → ℕ → List (List ℕ) → Bool → Option (List ℕ) → Type 0
+ExcSubtreeCanonicalized _ _ _ _ None = ⊤
+ExcSubtreeCanonicalized nodes root_idx inc with_comments (Some bytes) =
+  (root_idx < length nodes) × (scopes : List NsFrame) × (cur_in : Bool) × (mid : List ℕ) ×
+  ExcSubtreeC14nTrace nodes root_idx inc with_comments (length nodes) scopes true true cur_in mid ×
+  (close_subtree_rev nodes (reverse scopes) None root_idx cur_in mid ≡ Some ([], false, bytes))

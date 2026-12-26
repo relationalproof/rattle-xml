@@ -1,6 +1,6 @@
 -- What `xml_exc_c14n` claims of its Linux syscalls and W3C Exclusive Canonical XML 1.0 output.
 
-from Rattle.xml.specs use CanonicalXml
+from Rattle.xml.specs use ExcCanonicalXml
 from Prim.Native.Nat use ℕ
 pub from Rattle.std.specs.System.Io use Own, all_calls, bytes_in, bytes_out
 from Rattle.std.specs.System.Io use Exchange, is_transfer
@@ -60,7 +60,7 @@ WroteAll before payload after =
 -- formally verified canonical XML serialization contract for the bytes read from stdin.
 abbrev pub CanonicalOk : List Exchange → Type 0
 CanonicalOk calls =
-    OkIo calls × CanonicalXml (bytes_in 0 calls) false (Some (bytes_out 1 calls))
+    OkIo calls × ExcCanonicalXml (bytes_in 0 calls) [] false (Some (bytes_out 1 calls))
 
 -- Exit 1: stdin reached EOF cleanly, nothing was written to stdout.
 abbrev pub InvalidXml : List Exchange → Type 0

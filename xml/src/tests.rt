@@ -1565,3 +1565,42 @@ fn xpath_text_and_ns_predicate_functions() {
     assert!(ntn.len() == 2 && ntn[0] == 5 && ntn[1] == 6);
     assert!(super::compile_xpath_ns(b"//b:x[not(@missing:tag)]", &ns).is_none());
 }
+
+#[test]
+fn subtree_canonical_xml_1_0() {
+    // Inclusive subtree C14N 1.0 inherits ancestor namespaces and xml:* attributes onto the apex.
+    let inc_doc = b"<root xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b' xml:lang='en' xml:space='preserve' xml:id='r0'><wrap xml:lang='fr' xml:base='http://ex.org/'><sub a:k='1' xmlns:c='urn:c'>hi<!--cm--><child xmlns='' b:k='2'/></sub></wrap></root>";
+    let Some(rows) = super::parse_dom(inc_doc) else { panic!() };
+    let Some(hits) = super::query_xpath(&rows, None, b"//sub") else { panic!() };
+    assert!(hits.len() == 1);
+    let sub_idx = hits[0];
+    let Some(sub_nc) = super::canonicalize_subtree_dom(&rows, sub_idx, false) else { panic!() };
+    assert!(sub_nc.as_slice() == b"<sub xmlns=\"urn:def\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" xmlns:c=\"urn:c\" xml:base=\"http://ex.org/\" xml:id=\"r0\" xml:lang=\"fr\" xml:space=\"preserve\" a:k=\"1\">hi<child xmlns=\"\" b:k=\"2\"></child></sub>");
+    let Some(sub_wc) = super::canonicalize_subtree_dom(&rows, sub_idx, true) else { panic!() };
+    assert!(sub_wc.as_slice() == b"<sub xmlns=\"urn:def\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" xmlns:c=\"urn:c\" xml:base=\"http://ex.org/\" xml:id=\"r0\" xml:lang=\"fr\" xml:space=\"preserve\" a:k=\"1\">hi<!--cm--><child xmlns=\"\" b:k=\"2\"></child></sub>");
+
+    // Unbound default namespace does not synthesize xmlns="" on apex.
+    let unbound_doc = b"<root xmlns='urn:def' xmlns:a='urn:a'><mid xmlns=''><sub xml:lang='de'><child/></sub></mid></root>";
+    let Some(urows) = super::parse_dom(unbound_doc) else { panic!() };
+    let Some(uhits) = super::query_xpath(&urows, None, b"//sub") else { panic!() };
+    assert!(uhits.len() == 1);
+    let Some(u_sub) = super::canonicalize_subtree_dom(&urows, uhits[0], false) else { panic!() };
+    assert!(u_sub.as_slice() == b"<sub xmlns:a=\"urn:a\" xml:lang=\"de\"><child></child></sub>");
+
+    // Exclusive subtree C14N 1.0 omits unused ancestor NS and does not inherit ancestor xml:* attributes.
+    let empty_inc: [Vec<u8>; 0] = [];
+    let Some(exc_0) = super::canonicalize_exc_subtree_dom(&rows, sub_idx, &empty_inc, false) else { panic!() };
+    assert!(exc_0.as_slice() == b"<sub xmlns=\"urn:def\" xmlns:a=\"urn:a\" a:k=\"1\">hi<child xmlns=\"\" xmlns:b=\"urn:b\" b:k=\"2\"></child></sub>");
+    let inc_b = [Vec::from(b"b"), Vec::from(b"#default")];
+    let Some(exc_b) = super::canonicalize_exc_subtree_dom(&rows, sub_idx, &inc_b, true) else { panic!() };
+    assert!(exc_b.as_slice() == b"<sub xmlns=\"urn:def\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" a:k=\"1\">hi<!--cm--><child xmlns=\"\" b:k=\"2\"></child></sub>");
+
+    // Rejects invalid root index, non-element root index (text node at index 3), and invalid namespaces.
+    assert!(super::canonicalize_subtree_dom(&rows, rows.len(), false).is_none());
+    assert!(super::canonicalize_exc_subtree_dom(&rows, rows.len(), &empty_inc, false).is_none());
+    assert!(super::canonicalize_subtree_dom(&rows, 3, false).is_none());
+    assert!(super::canonicalize_exc_subtree_dom(&rows, 3, &empty_inc, false).is_none());
+    let Some(bad_rows) = super::parse_dom(b"<root><a:bad/></root>") else { panic!() };
+    assert!(super::canonicalize_subtree_dom(&bad_rows, 1, false).is_none());
+    assert!(super::canonicalize_exc_subtree_dom(&bad_rows, 1, &empty_inc, false).is_none());
+}

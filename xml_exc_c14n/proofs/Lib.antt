@@ -9,7 +9,7 @@ from Rattle.std.specs.Lemmas.Claims use only_own
 from Rattle.std.specs.Lemmas.Io use append_assoc, append_nothing, take-drop
 from Rattle.std.specs.System.Io use bytes_in, bytes_out
 from RattleStatements.Proofs.OwnCalls use own_steps
-from Rattle.xml.specs use CanonicalXml
+from Rattle.xml.specs use ExcCanonicalXml
 from Rattle.xml_exc_c14n.crate.needs use canonicalize-needs, main-needs, read_all-needs, write_all-needs
 from Rattle.xml_exc_c14n.crate.proofs.Events use
     drop_len_lt, empty_if_no_length, len_take_eq, len_take_le, length-replicate, ok_answer,
@@ -184,9 +184,10 @@ canonicalize = record {
         sym known.deref-3.ensures.value ∙
         sym (ap (◌++ known.deref-3.result.now) read_ok.3) ∙
         sym wrote_ok.2 in
-    let final_c14n : CanonicalXml (bytes_in 0 known.write_all.io) false (Some (bytes_out 1 known.write_all.io)) =
-        subst (λ i. CanonicalXml i false (Some (bytes_out 1 known.write_all.io))) in_eq
-          (subst (λ o. CanonicalXml known.deref.result.now false (Some o)) out_eq c14n_ok) in
+    let final_c14n : ExcCanonicalXml (bytes_in 0 known.write_all.io) [] false (Some (bytes_out 1 known.write_all.io)) =
+        subst (λ i. ExcCanonicalXml i [] false (Some (bytes_out 1 known.write_all.io))) in_eq
+          (subst (λ o. ExcCanonicalXml known.deref.result.now [] false (Some o)) out_eq
+            (subst (λ p. ExcCanonicalXml known.deref.result.now p false (Some known.in-Some.field-0)) (known.deref-2.ensures.value ∙ known.new-prefixes.ensures.value) c14n_ok)) in
     record { plain = tt; io = (wrote_ok.0, final_c14n) };
 }
 

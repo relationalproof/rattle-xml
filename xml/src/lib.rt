@@ -4471,11 +4471,15 @@ pub fn canonicalize_xml(input: &[u8], with_comments: bool) -> Option<Vec<u8>>
 }
 
 #[total]
-fn has_prefix_entry(prefixes: &[Vec<u8>], target: &[u8]) -> bool {
-    for p in prefixes {
-        if p.as_slice() == target {
+fn has_prefix_entry(prefixes: &[Vec<u8>], target: &[u8]) -> bool
+    ensures { result ≡ true → specs.HasIncPrefix target.now prefixes.now }
+{
+    let mut k: usize = 0;
+    'has_pfx: while k < prefixes.len() {
+        if prefixes[k].as_slice() == target {
             return true;
         }
+        k += 1;
     }
     false
 }
@@ -4496,7 +4500,12 @@ fn add_exc_prefix(
     rendered_bindings: &mut Attributes,
 ) -> bool
     requires { specs.SortedDecls decls.old }
-    ensures { specs.SortedDecls decls.new }
+    ensures {
+        specs.SortedDecls decls.new ×
+        (decls.new ≡ decls.old ⊎
+         ((uri : List ℕ) × (0 < length prefix.now) × (prefix.now ≢ specs.xml_prefix) ×
+          (specs.insert_c14n_ns decls.old (prefix.now, uri) ≡ Some decls.new)))
+    }
 {
     if prefix.len() == 0 || prefix == b"xml" || has_key(rendered_bindings, prefix) {
         return true;
@@ -4524,12 +4533,17 @@ fn add_exc_prefix(
 fn build_exc_ns_decls(
     scopes: &[NsFrame],
     rendered: &[NsFrame],
-    opt_prefix: Option<&[u8]>,
+    elem_prefix: &[u8],
     fields: &[(Vec<u8>, Vec<u8>)],
     inclusive_prefixes: &[Vec<u8>],
 ) -> Option<(Vec<(Vec<u8>, Vec<u8>)>, Option<Vec<u8>>, Attributes)>
     requires { 0 < length scopes.now }
-    ensures { elim result [ None ↦ ⊤ | Some t ↦ specs.SortedDecls t.0 ] }
+    ensures {
+        elim result [
+            None ↦ ⊤
+          | Some t ↦ specs.SortedDecls t.0 × specs.AllExcAllowed elem_prefix.now fields.now inclusive_prefixes.now t.0
+        ]
+    }
 {
     let parent_rendered_default = if rendered.len() == 0 {
         None
@@ -4539,7 +4553,7 @@ fn build_exc_ns_decls(
     let cur_default = clone_opt_bytes(&scopes[scopes.len() - 1].1);
     let mut decls = Vec::new();
     let mut rendered_bindings = Vec::new();
-    let default_used = opt_prefix.is_none() || has_prefix_entry(inclusive_prefixes, b"#default");
+    let default_used = elem_prefix.len() == 0 || has_prefix_entry(inclusive_prefixes, b"#default");
     let next_rendered_default = if default_used && !opt_bytes_eq(&cur_default, &parent_rendered_default) {
         let val = match &cur_default {
             None => Vec::new(),
@@ -4550,30 +4564,33 @@ fn build_exc_ns_decls(
     } else {
         parent_rendered_default
     };
-    if let Some(p) = opt_prefix {
-        if !add_exc_prefix(scopes, rendered, p, &mut decls, &mut rendered_bindings) {
+    if elem_prefix.len() > 0 {
+        if !add_exc_prefix(scopes, rendered, elem_prefix, &mut decls, &mut rendered_bindings) {
             return None;
         }
     }
-    'exc_attrs: for pair in fields {
-        let key = pair.0.as_slice();
-        if key == b"xmlns" || key.starts_with(b"xmlns:") {
-            continue;
-        }
-        let (attr_prefix, _) = split_qname(key)?;
-        if let Some(p) = attr_prefix {
-            if !add_exc_prefix(scopes, rendered, p, &mut decls, &mut rendered_bindings) {
-                return None;
+    let mut k: usize = 0;
+    'exc_attrs: while k < fields.len() {
+        let key = fields[k].0.as_slice();
+        if key != b"xmlns" && !key.starts_with(b"xmlns:") {
+            let (attr_prefix, _) = split_qname(key)?;
+            if let Some(p) = attr_prefix {
+                if !add_exc_prefix(scopes, rendered, p, &mut decls, &mut rendered_bindings) {
+                    return None;
+                }
             }
         }
+        k += 1;
     }
-    'exc_inc: for inc in inclusive_prefixes {
-        let p = inc.as_slice();
+    let mut m: usize = 0;
+    'exc_inc: while m < inclusive_prefixes.len() {
+        let p = inclusive_prefixes[m].as_slice();
         if p != b"#default" {
             if !add_exc_prefix(scopes, rendered, p, &mut decls, &mut rendered_bindings) {
                 return None;
             }
         }
+        m += 1;
     }
     Some((decls, next_rendered_default, rendered_bindings))
 }
@@ -4590,7 +4607,10 @@ fn canonicalize_exc_node(
     out: &mut Vec<u8>,
 ) -> Option<bool>
     requires { i < length nodes.now × specs.ScopeBounds scopes.old (length nodes.now) }
-    ensures { specs.C14nStep nodes.now i scopes.old root_seen with_comments out.old result scopes.new out.new }
+    ensures {
+        specs.ExcC14nStep nodes.now i scopes.old root_seen inclusive_prefixes.now
+            with_comments out.old result scopes.new out.new
+    }
     ensures bounds { specs.ScopeBounds scopes.new (length nodes.now) }
 {
     let row = &nodes[i];
@@ -4623,8 +4643,12 @@ fn canonicalize_exc_node(
                     return None;
                 }
             }
+            let elem_prefix = match opt_prefix {
+                None => b"".as_slice(),
+                Some(p) => p,
+            };
             let (decls, next_rdef, rbindings) =
-                build_exc_ns_decls(scopes, rendered, opt_prefix, &row.3, inclusive_prefixes)?;
+                build_exc_ns_decls(scopes, rendered, elem_prefix, &row.3, inclusive_prefixes)?;
             rendered.push((i, next_rdef, rbindings));
             let attrs = build_c14n_attrs(&row.3, scopes)?;
             out.push(b'<');
@@ -4706,7 +4730,7 @@ pub fn canonicalize_exc_dom(
     inclusive_prefixes: &[Vec<u8>],
     with_comments: bool,
 ) -> Option<Vec<u8>>
-    ensures { specs.Canonicalized nodes.now with_comments result }
+    ensures { specs.ExcCanonicalized nodes.now inclusive_prefixes.now with_comments result }
 {
     let mut out = Vec::new();
     let mut scopes = Vec::new();
@@ -4743,10 +4767,587 @@ pub fn canonicalize_exc_xml(
     inclusive_prefixes: &[Vec<u8>],
     with_comments: bool,
 ) -> Option<Vec<u8>>
-    ensures { specs.CanonicalXml input.now with_comments result }
+    ensures { specs.ExcCanonicalXml input.now inclusive_prefixes.now with_comments result }
 {
     let rows = parse_dom(input)?;
     canonicalize_exc_dom(&rows, inclusive_prefixes, with_comments)
+}
+
+#[total]
+fn has_c14n_ns(decls: &[(Vec<u8>, Vec<u8>)], prefix: &[u8]) -> bool {
+    for item in decls {
+        if item.0.as_slice() == prefix {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn collect_scope_decls(
+    mut decls: Vec<(Vec<u8>, Vec<u8>)>,
+    bindings: &[(Vec<u8>, Vec<u8>)],
+) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
+    requires { specs.SortedDecls decls }
+    ensures { elim result [ None ↦ ⊤ | Some ds ↦ specs.SortedDecls ds ] }
+{
+    for pair in bindings {
+        let prefix = pair.0.as_slice();
+        let uri = pair.1.as_slice();
+        if prefix != b"xml" && !has_c14n_ns(&decls, prefix) {
+            decls = insert_c14n_ns(&decls, clone_bytes(prefix), clone_bytes(uri))?;
+        }
+    }
+    Some(decls)
+}
+
+#[total]
+fn build_subtree_ns_decls(scopes: &[NsFrame]) -> Option<Vec<(Vec<u8>, Vec<u8>)>>
+    requires { 0 < length scopes.now }
+    ensures { elim result [ None ↦ ⊤ | Some ds ↦ specs.SortedDecls ds ] }
+{
+    let mut decls = Vec::new();
+    if let Some(uri) = &scopes[scopes.len() - 1].1 {
+        decls = insert_c14n_ns(&decls, Vec::new(), clone_bytes(uri.as_slice()))?;
+    }
+    let mut k = scopes.len();
+    'sub_decls: while k > 0 {
+        k -= 1;
+        decls = collect_scope_decls(decls, &scopes[k].2)?;
+    }
+    Some(decls)
+}
+
+#[total]
+fn has_c14n_attr(attrs: &[C14nAttr], ns_uri: &[u8], local: &[u8]) -> bool {
+    for item in attrs {
+        if item.0.as_slice() == ns_uri && item.1.as_slice() == local {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+fn inherit_xml_attrs_from(
+    mut attrs: Vec<C14nAttr>,
+    fields: &[(Vec<u8>, Vec<u8>)],
+    xml_ns: &[u8],
+) -> Option<Vec<C14nAttr>>
+    requires { specs.SortedC14nAttrs attrs }
+    ensures { elim result [ None ↦ ⊤ | Some out ↦ specs.SortedC14nAttrs out ] }
+{
+    for pair in fields {
+        let key = pair.0.as_slice();
+        if key.starts_with(b"xml:") {
+            let local = key.split_at(4).1;
+            if is_ncname(local) && !has_c14n_attr(&attrs, xml_ns, local) {
+                attrs = insert_c14n_attr(
+                    &attrs,
+                    clone_bytes(xml_ns),
+                    clone_bytes(local),
+                    clone_bytes(key),
+                    clone_bytes(pair.1.as_slice()),
+                )?;
+            }
+        }
+    }
+    Some(attrs)
+}
+
+#[total]
+fn build_subtree_attrs(
+    nodes: &[NodeRow],
+    scopes: &[NsFrame],
+    fields: &[(Vec<u8>, Vec<u8>)],
+) -> Option<Vec<C14nAttr>>
+    requires { 0 < length scopes.now × specs.ScopeBounds scopes.now (length nodes.now) }
+    ensures { elim result [ None ↦ ⊤ | Some attrs ↦ specs.SortedC14nAttrs attrs ] }
+{
+    let mut attrs = build_c14n_attrs(fields, scopes)?;
+    let xml_ns = b"http://www.w3.org/XML/1998/namespace";
+    let mut k = scopes.len() - 1;
+    'sub_xml: while k > 0 {
+        k -= 1;
+        let anc = scopes[k].0;
+        attrs = inherit_xml_attrs_from(attrs, &nodes[anc].3, xml_ns)?;
+    }
+    Some(attrs)
+}
+
+#[total]
+fn close_subtree_until(
+    nodes: &[NodeRow],
+    scopes: &mut Vec<NsFrame>,
+    target: Option<usize>,
+    root_idx: usize,
+    mut cur_in: bool,
+    out: &mut Vec<u8>,
+) -> (bool, bool)
+    requires { specs.ScopeBounds scopes.old (length nodes.now) }
+    ensures { specs.CloseSubtreeUntil nodes.now scopes.old target root_idx cur_in out.old result scopes.new out.new }
+    ensures bounds { specs.ScopeBounds scopes.new (length nodes.now) }
+{
+    'close_sub: while scopes.len() > 0 {
+        let top = scopes[scopes.len() - 1].0;
+        if let Some(owner) = target {
+            if top == owner {
+                return (true, cur_in);
+            }
+        }
+        scopes.pop();
+        if cur_in {
+            append_bytes(out, b"</");
+            append_bytes(out, nodes[top].2.as_slice());
+            out.push(b'>');
+            cur_in = top != root_idx;
+        }
+    }
+    (target.is_none(), cur_in)
+}
+
+#[total]
+fn canonicalize_subtree_node(
+    nodes: &[NodeRow],
+    i: usize,
+    scopes: &mut Vec<NsFrame>,
+    root_seen: bool,
+    root_idx: usize,
+    entered: bool,
+    cur_in: bool,
+    with_comments: bool,
+    out: &mut Vec<u8>,
+) -> Option<(bool, bool, bool)>
+    requires { i < length nodes.now × specs.ScopeBounds scopes.old (length nodes.now) }
+    ensures {
+        specs.SubtreeC14nStep nodes.now i scopes.old root_seen root_idx entered cur_in
+            with_comments out.old result scopes.new out.new
+    }
+    ensures bounds { specs.ScopeBounds scopes.new (length nodes.now) }
+{
+    let row = &nodes[i];
+    let (closed, mid_in) = close_subtree_until(nodes, scopes, row.1, root_idx, cur_in, out);
+    if !closed {
+        return None;
+    }
+    match &row.0 {
+        NodeKind::Element => {
+            if scopes.len() == 0 && root_seen {
+                return None;
+            }
+            let name = row.2.as_slice();
+            if !validate_raw_attrs(&row.3) {
+                return None;
+            }
+            let parent_default = if scopes.len() == 0 {
+                None
+            } else {
+                clone_opt_bytes(&scopes[scopes.len() - 1].1)
+            };
+            let (default_ns, bindings) = collect_decls(&row.3, &parent_default)?;
+            if i == root_idx {
+                if entered || mid_in {
+                    return None;
+                }
+                scopes.push((i, default_ns, bindings));
+                let (opt_prefix, local) = split_qname(name)?;
+                if opt_prefix.is_none() && local == b"xmlns" {
+                    return None;
+                }
+                if let Some(prefix) = opt_prefix {
+                    if lookup_prefix(scopes, prefix).is_none() {
+                        return None;
+                    }
+                }
+                let decls = build_subtree_ns_decls(scopes)?;
+                let attrs = build_subtree_attrs(nodes, scopes, &row.3)?;
+                out.push(b'<');
+                append_bytes(out, name);
+                append_c14n_decls(out, &decls);
+                append_c14n_attrs(out, &attrs);
+                out.push(b'>');
+                return Some((true, true, true));
+            }
+            if mid_in {
+                let decls = build_c14n_ns_decls(scopes, &parent_default, &default_ns, &bindings)?;
+                scopes.push((i, default_ns, bindings));
+                let (opt_prefix, local) = split_qname(name)?;
+                if opt_prefix.is_none() && local == b"xmlns" {
+                    return None;
+                }
+                if let Some(prefix) = opt_prefix {
+                    if lookup_prefix(scopes, prefix).is_none() {
+                        return None;
+                    }
+                }
+                let attrs = build_c14n_attrs(&row.3, scopes)?;
+                out.push(b'<');
+                append_bytes(out, name);
+                append_c14n_decls(out, &decls);
+                append_c14n_attrs(out, &attrs);
+                out.push(b'>');
+                Some((true, entered, true))
+            } else {
+                scopes.push((i, default_ns, bindings));
+                let (opt_prefix, local) = split_qname(name)?;
+                if opt_prefix.is_none() && local == b"xmlns" {
+                    return None;
+                }
+                if let Some(prefix) = opt_prefix {
+                    if lookup_prefix(scopes, prefix).is_none() {
+                        return None;
+                    }
+                }
+                let _ = build_c14n_attrs(&row.3, scopes)?;
+                Some((true, entered, false))
+            }
+        }
+        NodeKind::TextNode => {
+            if i == root_idx || scopes.len() == 0 || row.3.len() > 0 || invalid_offset(row.2.as_slice()).is_some() {
+                return None;
+            }
+            if mid_in {
+                let escaped = escape_c14n_text(row.2.as_slice());
+                append_bytes(out, &escaped);
+            }
+            Some((root_seen, entered, mid_in))
+        }
+        NodeKind::CDataNode => {
+            let data = row.2.as_slice();
+            if i == root_idx || scopes.len() == 0 || row.3.len() > 0 || invalid_offset(data).is_some() || marker(data, b"]]>").is_some() {
+                return None;
+            }
+            if mid_in {
+                let escaped = escape_c14n_text(data);
+                append_bytes(out, &escaped);
+            }
+            Some((root_seen, entered, mid_in))
+        }
+        NodeKind::CommentNode => {
+            let data = row.2.as_slice();
+            if i == root_idx || row.3.len() > 0 || invalid_offset(data).is_some() || marker(data, b"--").is_some() || ends_with_dash(data) {
+                return None;
+            }
+            if mid_in && with_comments {
+                let top = scopes.len() == 0;
+                if top && root_seen {
+                    out.push(b'\n');
+                }
+                append_bytes(out, b"<!--");
+                append_bytes(out, data);
+                append_bytes(out, b"-->");
+                if top && !root_seen {
+                    out.push(b'\n');
+                }
+            }
+            Some((root_seen, entered, mid_in))
+        }
+        NodeKind::ProcessingInstruction(target) => {
+            let name = target.as_slice();
+            let data = row.2.as_slice();
+            if i == root_idx || row.3.len() > 0 || !is_ncname(name) || reserved_target(name)
+                || invalid_offset(data).is_some() || marker(data, b"?>").is_some()
+            {
+                return None;
+            }
+            if mid_in {
+                let top = scopes.len() == 0;
+                if top && root_seen {
+                    out.push(b'\n');
+                }
+                append_bytes(out, b"<?");
+                append_bytes(out, name);
+                if data.len() > 0 {
+                    out.push(b' ');
+                    append_bytes(out, data);
+                }
+                append_bytes(out, b"?>");
+                if top && !root_seen {
+                    out.push(b'\n');
+                }
+            }
+            Some((root_seen, entered, mid_in))
+        }
+    }
+}
+
+/// Canonicalize the element subtree rooted at `root_idx` to W3C Canonical XML 1.0,
+/// inheriting in-scope namespace declarations and ancestor `xml:*` attributes onto the apex.
+#[total]
+pub fn canonicalize_subtree_dom(
+    nodes: &[NodeRow],
+    root_idx: usize,
+    with_comments: bool,
+) -> Option<Vec<u8>>
+    ensures { specs.SubtreeCanonicalized nodes.now root_idx with_comments result }
+{
+    if root_idx >= nodes.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut scopes = Vec::new();
+    let mut root_seen = false;
+    let mut entered = false;
+    let mut cur_in = false;
+    let mut i = 0;
+    'sub_c14n: while i < nodes.len() {
+        let Some((seen, ent_next, in_next)) = canonicalize_subtree_node(
+            nodes,
+            i,
+            &mut scopes,
+            root_seen,
+            root_idx,
+            entered,
+            cur_in,
+            with_comments,
+            &mut out,
+        ) else {
+            return None;
+        };
+        root_seen = seen;
+        entered = ent_next;
+        cur_in = in_next;
+        i += 1;
+    }
+    if !root_seen || !entered {
+        return None;
+    }
+    let (closed, end_in) = close_subtree_until(nodes, &mut scopes, None, root_idx, cur_in, &mut out);
+    if !closed || end_in {
+        return None;
+    }
+    Some(out)
+}
+
+#[total]
+fn canonicalize_exc_subtree_node(
+    nodes: &[NodeRow],
+    i: usize,
+    scopes: &mut Vec<NsFrame>,
+    rendered: &mut Vec<NsFrame>,
+    depth_base: &mut usize,
+    root_seen: bool,
+    root_idx: usize,
+    entered: bool,
+    cur_in: bool,
+    inclusive_prefixes: &[Vec<u8>],
+    with_comments: bool,
+    out: &mut Vec<u8>,
+) -> Option<(bool, bool, bool)>
+    requires { i < length nodes.now × specs.ScopeBounds scopes.old (length nodes.now) }
+    ensures {
+        specs.ExcSubtreeC14nStep nodes.now i scopes.old root_seen root_idx entered cur_in
+            inclusive_prefixes.now with_comments out.old result scopes.new out.new
+    }
+    ensures bounds { specs.ScopeBounds scopes.new (length nodes.now) }
+{
+    let row = &nodes[i];
+    let (closed, mid_in) = close_subtree_until(nodes, scopes, row.1, root_idx, cur_in, out);
+    if !closed {
+        return None;
+    }
+    let r_target = if mid_in && scopes.len() > *depth_base {
+        scopes.len() - *depth_base
+    } else {
+        0
+    };
+    trim_rendered(rendered, r_target);
+    match &row.0 {
+        NodeKind::Element => {
+            if scopes.len() == 0 && root_seen {
+                return None;
+            }
+            let name = row.2.as_slice();
+            if !validate_raw_attrs(&row.3) {
+                return None;
+            }
+            let parent_default = if scopes.len() == 0 {
+                None
+            } else {
+                clone_opt_bytes(&scopes[scopes.len() - 1].1)
+            };
+            let (default_ns, bindings) = collect_decls(&row.3, &parent_default)?;
+            if i == root_idx {
+                if entered || mid_in {
+                    return None;
+                }
+                *depth_base = scopes.len();
+                scopes.push((i, default_ns, bindings));
+                let (opt_prefix, local) = split_qname(name)?;
+                if opt_prefix.is_none() && local == b"xmlns" {
+                    return None;
+                }
+                if let Some(prefix) = opt_prefix {
+                    if lookup_prefix(scopes, prefix).is_none() {
+                        return None;
+                    }
+                }
+                let elem_prefix = match opt_prefix {
+                    None => b"".as_slice(),
+                    Some(p) => p,
+                };
+                let (decls, next_rdef, rbindings) =
+                    build_exc_ns_decls(scopes, rendered, elem_prefix, &row.3, inclusive_prefixes)?;
+                rendered.push((i, next_rdef, rbindings));
+                let attrs = build_c14n_attrs(&row.3, scopes)?;
+                out.push(b'<');
+                append_bytes(out, name);
+                append_c14n_decls(out, &decls);
+                append_c14n_attrs(out, &attrs);
+                out.push(b'>');
+                return Some((true, true, true));
+            }
+            scopes.push((i, default_ns, bindings));
+            let (opt_prefix, local) = split_qname(name)?;
+            if opt_prefix.is_none() && local == b"xmlns" {
+                return None;
+            }
+            if let Some(prefix) = opt_prefix {
+                if lookup_prefix(scopes, prefix).is_none() {
+                    return None;
+                }
+            }
+            if mid_in {
+                let elem_prefix = match opt_prefix {
+                    None => b"".as_slice(),
+                    Some(p) => p,
+                };
+                let (decls, next_rdef, rbindings) =
+                    build_exc_ns_decls(scopes, rendered, elem_prefix, &row.3, inclusive_prefixes)?;
+                rendered.push((i, next_rdef, rbindings));
+                let attrs = build_c14n_attrs(&row.3, scopes)?;
+                out.push(b'<');
+                append_bytes(out, name);
+                append_c14n_decls(out, &decls);
+                append_c14n_attrs(out, &attrs);
+                out.push(b'>');
+                Some((true, entered, true))
+            } else {
+                let _ = build_c14n_attrs(&row.3, scopes)?;
+                Some((true, entered, false))
+            }
+        }
+        NodeKind::TextNode => {
+            if i == root_idx || scopes.len() == 0 || row.3.len() > 0 || invalid_offset(row.2.as_slice()).is_some() {
+                return None;
+            }
+            if mid_in {
+                let escaped = escape_c14n_text(row.2.as_slice());
+                append_bytes(out, &escaped);
+            }
+            Some((root_seen, entered, mid_in))
+        }
+        NodeKind::CDataNode => {
+            let data = row.2.as_slice();
+            if i == root_idx || scopes.len() == 0 || row.3.len() > 0 || invalid_offset(data).is_some() || marker(data, b"]]>").is_some() {
+                return None;
+            }
+            if mid_in {
+                let escaped = escape_c14n_text(data);
+                append_bytes(out, &escaped);
+            }
+            Some((root_seen, entered, mid_in))
+        }
+        NodeKind::CommentNode => {
+            let data = row.2.as_slice();
+            if i == root_idx || row.3.len() > 0 || invalid_offset(data).is_some() || marker(data, b"--").is_some() || ends_with_dash(data) {
+                return None;
+            }
+            if mid_in && with_comments {
+                let top = scopes.len() == 0;
+                if top && root_seen {
+                    out.push(b'\n');
+                }
+                append_bytes(out, b"<!--");
+                append_bytes(out, data);
+                append_bytes(out, b"-->");
+                if top && !root_seen {
+                    out.push(b'\n');
+                }
+            }
+            Some((root_seen, entered, mid_in))
+        }
+        NodeKind::ProcessingInstruction(target) => {
+            let name = target.as_slice();
+            let data = row.2.as_slice();
+            if i == root_idx || row.3.len() > 0 || !is_ncname(name) || reserved_target(name)
+                || invalid_offset(data).is_some() || marker(data, b"?>").is_some()
+            {
+                return None;
+            }
+            if mid_in {
+                let top = scopes.len() == 0;
+                if top && root_seen {
+                    out.push(b'\n');
+                }
+                append_bytes(out, b"<?");
+                append_bytes(out, name);
+                if data.len() > 0 {
+                    out.push(b' ');
+                    append_bytes(out, data);
+                }
+                append_bytes(out, b"?>");
+                if top && !root_seen {
+                    out.push(b'\n');
+                }
+            }
+            Some((root_seen, entered, mid_in))
+        }
+    }
+}
+
+/// Canonicalize the element subtree rooted at `root_idx` to W3C Exclusive Canonical XML 1.0
+/// without inheriting ancestor `xml:*` attributes.
+#[total]
+pub fn canonicalize_exc_subtree_dom(
+    nodes: &[NodeRow],
+    root_idx: usize,
+    inclusive_prefixes: &[Vec<u8>],
+    with_comments: bool,
+) -> Option<Vec<u8>>
+    ensures { specs.ExcSubtreeCanonicalized nodes.now root_idx inclusive_prefixes.now with_comments result }
+{
+    if root_idx >= nodes.len() {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut scopes = Vec::new();
+    let mut rendered = Vec::new();
+    let mut depth_base: usize = 0;
+    let mut root_seen = false;
+    let mut entered = false;
+    let mut cur_in = false;
+    let mut i = 0;
+    'exc_sub_c14n: while i < nodes.len() {
+        let Some((seen, ent_next, in_next)) = canonicalize_exc_subtree_node(
+            nodes,
+            i,
+            &mut scopes,
+            &mut rendered,
+            &mut depth_base,
+            root_seen,
+            root_idx,
+            entered,
+            cur_in,
+            inclusive_prefixes,
+            with_comments,
+            &mut out,
+        ) else {
+            return None;
+        };
+        root_seen = seen;
+        entered = ent_next;
+        cur_in = in_next;
+        i += 1;
+    }
+    if !root_seen || !entered {
+        return None;
+    }
+    let (closed, end_in) = close_subtree_until(nodes, &mut scopes, None, root_idx, cur_in, &mut out);
+    if !closed || end_in {
+        return None;
+    }
+    Some(out)
 }
 
 #[cfg(test)]
