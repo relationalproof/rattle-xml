@@ -271,7 +271,7 @@ pub enum TagKind {
 }
 
 #[total]
-fn skip_space(mut rest: &[u8]) -> &[u8]
+pub(crate) fn skip_space(mut rest: &[u8]) -> &[u8]
     ensures { result.now ≡ specs.skip_space rest.now }
     ensures bound { length result.now ≤ length rest.now }
 {
@@ -384,7 +384,7 @@ fn normalize(raw: &[u8], attribute: bool, expand: bool) -> Option<Vec<u8>>
 }
 
 #[total]
-fn delimiter(input: &[u8], quote: u8) -> Option<usize>
+pub(crate) fn delimiter(input: &[u8], quote: u8) -> Option<usize>
     ensures { result ≡ specs.delimiter quote 0 input.now }
     ensures bound { elim result [ None ↦ ⊤ | Some i ↦ i < length input.now ] }
 {
@@ -703,7 +703,7 @@ pub fn split_instruction(input: &[u8]) -> Option<(&[u8], Vec<u8>, &[u8])>
 }
 
 #[total]
-fn update(stack: &mut Vec<Vec<u8>>, seen: bool, kind: TagKind, name: &[u8]) -> bool
+pub(crate) fn update(stack: &mut Vec<Vec<u8>>, seen: bool, kind: TagKind, name: &[u8]) -> bool
     ensures {
         (cond result (Some stack.new) None) ≡ specs.update seen stack.old kind name.now
     }
@@ -896,7 +896,7 @@ fn encoding(input: &[u8]) -> Option<&[u8]>
 }
 
 #[total]
-fn declaration(input: &[u8]) -> Option<&[u8]>
+pub(crate) fn declaration(input: &[u8]) -> Option<&[u8]>
     ensures { (elim result [ None ↦ None | Some t ↦ Some t.now ]) ≡ specs.declaration input.now }
     ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.now < length input.now ] }
 {
@@ -3689,332 +3689,8 @@ pub enum PullResult {
     Error(usize),
 }
 
-#[total]
-fn tag_ready(input: &[u8]) -> bool
-    ensures { result ≡ specs.tag_ready input.now }
-{
-    let Some((_, rest)) = input.split_first() else { return false };
-    let mut quote: u8 = 0;
-    for &b in rest {
-        if quote == 0 {
-            if b == b'"' || b == b'\'' {
-                quote = b;
-            } else if b == b'>' || b == b'<' {
-                return true;
-            }
-        } else if b == quote {
-            quote = 0;
-        } else if b == b'<' {
-            return true;
-        }
-    }
-    false
-}
-
-#[total]
-fn token_ready(input: &[u8], in_element: bool) -> bool
-    ensures { result ≡ specs.token_ready in_element input.now }
-{
-    let Some((&first, _)) = input.split_first() else { return false };
-    if first == b'<' {
-        if input.len() < 2 {
-            return false;
-        }
-        if input.starts_with(b"<?") {
-            return marker(input.split_at(2).1, b"?>").is_some();
-        }
-        if input.starts_with(b"<!") {
-            if input.starts_with(b"<!--") {
-                let body = input.split_at(4).1;
-                let Some(n) = marker(body, b"--") else { return false };
-                return n + 2 < body.len();
-            }
-            if input.starts_with(b"<![CDATA[") {
-                return marker(input.split_at(9).1, b"]]>").is_some();
-            }
-            if (input.len() < 4 && b"<!--".starts_with(input))
-                || (input.len() < 9 && b"<![CDATA[".starts_with(input))
-            {
-                return false;
-            }
-            return true;
-        }
-        return tag_ready(input);
-    }
-    if !in_element {
-        return true;
-    }
-    delimiter(input, b'<').is_some()
-}
-
-#[total]
-fn stream_step(input: &[u8], stack: &mut Vec<Vec<u8>>, seen: bool) -> Option<(XmlEvent, usize, bool)>
-    requires { (0 < length input.now) × (specs.outside_space input.now stack.old ≡ false) }
-    ensures {
-        specs.StreamStepResult input.now stack.old seen
-            (elim result [ None ↦ None | Some t ↦ Some (t.0, t.1, stack.new, t.2) ])
-    }
-{
-    if input.starts_with(b"<?") {
-        let (target, value, tail) = split_instruction(input)?;
-        let mut key = Vec::new();
-        append_bytes(&mut key, target);
-        return Some((XmlEvent::PiEvent(key, value), input.len() - tail.len(), seen));
-    }
-    if input.starts_with(b"<") && !input.starts_with(b"<!") {
-        let (kind, name, fields, tail) = split_tag_with_attributes(input)?;
-        if !update(stack, seen, kind, name) {
-            return None;
-        }
-        let mut key = Vec::new();
-        append_bytes(&mut key, name);
-        let ev = match kind {
-            TagKind::Start => XmlEvent::StartElement(key, fields),
-            TagKind::End => XmlEvent::EndElement(key),
-            TagKind::Empty => XmlEvent::EmptyElement(key, fields),
-        };
-        return Some((ev, input.len() - tail.len(), true));
-    }
-    let (kind, payload, tail) = split_content(input)?;
-    if stack.len() > 0 || matches!(kind, ContentKind::Comment) {
-        let ev = match kind {
-            ContentKind::Text => XmlEvent::Characters(payload),
-            ContentKind::CData => XmlEvent::CDataSection(payload),
-            ContentKind::Comment => XmlEvent::CommentEvent(payload),
-        };
-        return Some((ev, input.len() - tail.len(), seen));
-    }
-    None
-}
-
-/// Chunked streaming XML 1.0 pull/event parser.
-/// Keeps only open element names and the current incomplete token in memory.
-#[derive(Drop)]
-pub struct StreamParser {
-    buf: Vec<u8>,
-    pos: usize,
-    stage: u8,
-    stack: Vec<Vec<u8>>,
-    seen: bool,
-    eof: bool,
-    failed: bool,
-    offset: usize,
-    ghost pos_bound: { pos ≤ length buf },
-    ghost stage_bound: { stage ≤ 2 },
-}
-
-impl core::marker::Model for StreamParser {
-    ghost Value = { specs.StreamState };
-    ghost StreamParser = {
-        λ buf pos stage stack seen eof failed offset. record {
-            unread = drop pos buf;
-            stage = stage;
-            stack = stack;
-            seen = seen;
-            eof = eof;
-            failed = failed;
-            offset = offset;
-        }
-    };
-    ghost any = { specs.stream_init };
-}
-
-impl StreamParser {
-    /// Create a fresh streaming pull parser at byte offset 0.
-    #[total]
-    pub fn new() -> StreamParser
-        ensures { result ≡ specs.stream_init }
-    {
-        StreamParser {
-            buf: Vec::new(),
-            pos: 0,
-            stage: 0,
-            stack: Vec::new(),
-            seen: false,
-            eof: false,
-            failed: false,
-            offset: 0,
-        }
-    }
-
-    /// Append the next chunk of input bytes. Ignored after `finish()` or an error.
-    #[total]
-    pub fn feed(&mut self, chunk: &[u8])
-        ensures { self.new ≡ specs.stream_feed self.old chunk.now }
-    {
-        if self.eof || self.failed || chunk.len() == 0 {
-            return;
-        }
-        if self.pos > 0 {
-            let mut fresh = Vec::new();
-            append_bytes(&mut fresh, self.buf.split_at(self.pos).1);
-            self.buf = fresh;
-            self.pos = 0;
-        }
-        append_bytes(&mut self.buf, chunk);
-    }
-
-    /// Signal end of input. Subsequent `next_event()` calls will never return `NeedMore`.
-    #[total]
-    pub fn finish(&mut self)
-        ensures { self.new ≡ specs.stream_finish self.old }
-    {
-        self.eof = true;
-    }
-
-    /// Current element nesting depth (number of open start tags).
-    #[total]
-    pub fn depth(&self) -> usize
-        ensures { result ≡ length self.now.stack }
-    {
-        self.stack.len()
-    }
-
-    /// Total bytes consumed from the stream so far (saturating at `usize::MAX`).
-    #[total]
-    pub fn offset(&self) -> usize
-        ensures { result ≡ self.now.offset }
-    {
-        self.offset
-    }
-
-    /// Whether `finish()` has been called.
-    #[total]
-    pub fn is_finished(&self) -> bool
-        ensures { result ≡ self.now.eof }
-    {
-        self.eof
-    }
-
-    /// Whether the parser has entered an error state.
-    #[total]
-    pub fn has_failed(&self) -> bool
-        ensures { result ≡ self.now.failed }
-    {
-        self.failed
-    }
-
-    #[total]
-    fn consume(&mut self, n: usize)
-        requires { n ≤ length self.old.unread }
-        ensures {
-            (self.new.unread ≡ drop n self.old.unread) ×
-            (self.new.stage ≡ self.old.stage) ×
-            (self.new.stack ≡ self.old.stack) ×
-            (self.new.seen ≡ self.old.seen) ×
-            (self.new.eof ≡ self.old.eof) ×
-            (self.new.failed ≡ self.old.failed) ×
-            (self.new.offset ≡ min (self.old.offset + n) (2 ^ usize_bits - 1))
-        }
-    {
-        self.pos += n;
-        self.offset = self.offset.saturating_add(n);
-        if self.pos == self.buf.len() {
-            self.buf.clear();
-            self.pos = 0;
-        }
-    }
-
-    /// Pull the next verified XML event, or request more input / report EOF or error.
-    #[total]
-    pub fn next_event(&mut self) -> PullResult
-        ensures { specs.StreamPull (2 ^ usize_bits - 1) self.old self.new result }
-    {
-        'step: loop {
-            if self.failed {
-                return PullResult::Error(self.offset);
-            }
-            if self.stage == 0 {
-                let unread = self.buf.split_at(self.pos).1;
-                if unread.starts_with(b"\xef\xbb\xbf") {
-                    self.consume(3);
-                    self.stage = 1;
-                } else if !self.eof && unread.len() < 3 && b"\xef\xbb\xbf".starts_with(unread) {
-                    return PullResult::NeedMore;
-                } else {
-                    self.stage = 1;
-                }
-                continue;
-            }
-            if self.stage == 1 {
-                let unread = self.buf.split_at(self.pos).1;
-                if unread.starts_with(b"<?xml") {
-                    if !self.eof && marker(unread, b"?>").is_none() {
-                        return PullResult::NeedMore;
-                    }
-                    let decl_len = match declaration(unread) {
-                        Some(body) => unread.len() - body.len(),
-                        None => 0,
-                    };
-                    if decl_len > 0 {
-                        self.consume(decl_len);
-                    }
-                    self.stage = 2;
-                } else if !self.eof && unread.len() < 5 && b"<?xml".starts_with(unread) {
-                    return PullResult::NeedMore;
-                } else {
-                    self.stage = 2;
-                }
-                continue;
-            }
-            let unread_len = self.buf.len() - self.pos;
-            if unread_len == 0 {
-                if !self.eof {
-                    return PullResult::NeedMore;
-                }
-                if self.seen && self.stack.len() == 0 {
-                    return PullResult::Eof;
-                }
-                self.failed = true;
-                return PullResult::Error(self.offset);
-            }
-            if self.stack.len() == 0 {
-                let ws = {
-                    let unread = self.buf.split_at(self.pos).1;
-                    unread.len() - skip_space(unread).len()
-                };
-                if ws > 0 {
-                    self.consume(ws);
-                    continue;
-                }
-            }
-            if !self.eof {
-                let ready = token_ready(self.buf.split_at(self.pos).1, self.stack.len() > 0);
-                if !ready {
-                    return PullResult::NeedMore;
-                }
-            }
-            let step_out = stream_step(self.buf.split_at(self.pos).1, &mut self.stack, self.seen);
-            let Some((ev, consumed, started)) = step_out else {
-                self.failed = true;
-                return PullResult::Error(self.offset);
-            };
-            self.consume(consumed);
-            self.seen = started;
-            return PullResult::Event(ev);
-        }
-    }
-}
-
-/// Parse a complete XML document into a sequence of verified events using `StreamParser`.
-/// Returns `Err(offset)` with the exact same byte offset as `document_error_offset`.
-#[total]
-pub fn parse_events(input: &[u8]) -> Result<Vec<XmlEvent>, usize>
-    ensures { specs.ReadEvents input.now result }
-{
-    let mut parser = StreamParser::new();
-    parser.feed(input);
-    parser.finish();
-    let mut events = Vec::new();
-    'pull: loop {
-        match parser.next_event() {
-            PullResult::Event(ev) => events.push(ev),
-            PullResult::Eof => return Ok(events),
-            PullResult::Error(offset) => return Err(offset),
-            PullResult::NeedMore => return Err(input.len()),
-        }
-    }
-}
+mod stream;
+pub use stream::*;
 
 mod canonical;
 pub use canonical::*;

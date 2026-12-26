@@ -14,7 +14,7 @@ from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given
 from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_forbidden-given, query_step-given, compile_query-given
 from Rattle.xml.crate.given use find_top_level-given, trim_end_space-given, compile_css_list-given, compile_xpath_union-given
 from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given, compile_xpath_ns_union-given
-from Rattle.xml.crate.given use tag_ready-given, impl-StreamParser-next_event-given, parse_events-given
+from Rattle.xml.crate.given use stream-tag_ready-given, stream-impl-StreamParser-next_event-given, stream-parse_events-given
 from Rattle.xml.crate.given use canonical-escape_c14n_text-given, canonical-escape_c14n_attribute-given, canonical-bytes_cmp-given, canonical-insert_c14n_ns-given, canonical-insert_c14n_attr-given, canonical-validate_raw_attrs-given, canonical-build_c14n_ns_decls-given, canonical-build_c14n_attrs-given, canonical-append_c14n_decls-given, canonical-append_c14n_attrs-given, canonical-close_c14n_until-given, canonical-canonicalize_dom-given, canonical-has_prefix_entry-given, canonical-trim_rendered-given, canonical-build_exc_ns_decls-given, canonical-canonicalize_exc_dom-given, canonical-has_c14n_ns-given, canonical-collect_scope_decls-given, canonical-build_subtree_ns_decls-given, canonical-has_c14n_attr-given, canonical-inherit_xml_attrs_from-given, canonical-build_subtree_attrs-given, canonical-close_subtree_until-given, canonical-canonicalize_subtree_dom-given, canonical-canonicalize_exc_subtree_dom-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 from std.List use reverse
@@ -548,8 +548,8 @@ compile_xpath_ns_union = record {
   xp_ns_union-measure = λ now. length now.rest;
 }
 
-abbrev pub tag_ready {𝓁} : tag_ready-given {𝓁, _}
-tag_ready = record {
+abbrev pub stream-tag_ready {𝓁} : stream-tag_ready-given {𝓁, _}
+stream-tag_ready = record {
   loop-b = λ now. specs.tag_ready_scan now.quote now.b-iterator ≡ specs.tag_ready now.input.now;
 }
 
@@ -564,8 +564,8 @@ stream_model buf pos stage stack seen eof failed offset = record {
   offset = offset;
 }
 
-abbrev pub impl-StreamParser-next_event {𝓁} : impl-StreamParser-next_event-given {𝓁, _}
-impl-StreamParser-next_event = record {
+abbrev pub stream-impl-StreamParser-next_event {𝓁} : stream-impl-StreamParser-next_event-given {𝓁, _}
+stream-impl-StreamParser-next_event = record {
   step = λ now.
     let cur = stream_model now.fields_of-self.buf now.fields_of-self.pos
                 now.fields_of-self.stage now.fields_of-self.stack
@@ -592,8 +592,8 @@ PullStageInv input st =
     ((i : ℕ) → specs.Failure (length input) st.unread st.stack st.seen i →
       specs.Failure (length input) (specs.document_body input) [] false i))
 
-abbrev pub parse_events {𝓁} : parse_events-given {𝓁, _}
-parse_events = record {
+abbrev pub stream-parse_events {𝓁} : stream-parse_events-given {𝓁, _}
+stream-parse_events = record {
   pull = λ now.
     (now.parser.eof ≡ true) ×
     (now.parser.failed ≡ false) ×

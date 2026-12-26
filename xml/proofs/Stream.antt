@@ -425,8 +425,8 @@ valid_events_snoc [] e _ ve = (ve, tt)
 valid_events_snoc (x ∷ xs) e (vx, vxs) ve = (vx, valid_events_snoc xs e vxs ve)
 
 -- Proofs for `stream_step`.
-pub stream_step-returns-then-starts_with {𝓁} : needs.stream_step-returns-then-starts_with-goal {𝓁}
-stream_step-returns-then-starts_with known =
+pub stream-stream_step-returns-then-starts_with {𝓁} : needs.stream-stream_step-returns-then-starts_with-goal {𝓁}
+stream-stream_step-returns-then-starts_with known =
   let inst = rw known.in_ok-target.is at known.split_instruction-target.ensures.value in
   let prog = rw known.in_ok-target.is at known.split_instruction-target.ensures.progress in
   let tail = known.in_ok-target.field-0.2.now in
@@ -443,8 +443,8 @@ stream_step-returns-then-starts_with known =
    grind only (prog, known.len.ensures.value, known.len-then-starts_with.ensures.value),
    step, evm, tt)
 
-pub stream_step-returns-then-not-starts_with {𝓁} : needs.stream_step-returns-then-not-starts_with-goal {𝓁}
-stream_step-returns-then-not-starts_with known =
+pub stream-stream_step-returns-then-not-starts_with {𝓁} : needs.stream-stream_step-returns-then-not-starts_with-goal {𝓁}
+stream-stream_step-returns-then-not-starts_with known =
   let scan = rw known.in_ok-kind.is at known.split_tag_with_attributes-kind.ensures.value in
   let prog = rw known.in_ok-kind.is at known.split_tag_with_attributes-kind.ensures.progress in
   let dist = rw known.in_ok-kind.is at known.split_tag_with_attributes-kind.ensures.distinct in
@@ -478,8 +478,8 @@ stream_step-returns-then-not-starts_with known =
    grind only (prog, known.len-then-not-starts_with.ensures.value, known.len-then-not-starts_with-2.ensures.value),
    step, evm, ev_and_valid.1)
 
-pub stream_step-returns-then-matches {𝓁} : needs.stream_step-returns-then-matches-goal {𝓁}
-stream_step-returns-then-matches known =
+pub stream-stream_step-returns-then-matches {𝓁} : needs.stream-stream_step-returns-then-matches-goal {𝓁}
+stream-stream_step-returns-then-matches known =
   let cont = rw known.in_ok-kind-2.is at known.split_content-kind.ensures.value in
   let prog = rw known.in_ok-kind-2.is at known.split_content-kind.ensures.progress in
   let tail = known.in_ok-kind-2.field-0.2.now in
@@ -515,8 +515,8 @@ stream_step-returns-then-matches known =
    step, evm, ev_and_valid.1)
 
 -- Proofs for `StreamParser::consume`.
-pub impl-StreamParser-consume-returns {𝓁} : needs.impl-StreamParser-consume-returns-goal {𝓁}
-impl-StreamParser-consume-returns known =
+pub stream-impl-StreamParser-consume-returns {𝓁} : needs.stream-impl-StreamParser-consume-returns-goal {𝓁}
+stream-impl-StreamParser-consume-returns known =
   let buf = known.fields_of-self.buf in
   let pos = known.fields_of-self.pos in
   let n = known.args.n in
@@ -531,13 +531,13 @@ impl-StreamParser-consume-returns known =
   grind only (known.fields_of-self.is, known.end-self, unread_eq, known.saturating_add-offset.ensures.value)
 
 -- Proofs for `StreamParser::next_event`.
-pub impl-StreamParser-next_event-returns-then-failed {𝓁} : needs.impl-StreamParser-next_event-returns-then-failed-goal {𝓁}
-impl-StreamParser-next_event-returns-then-failed known =
+pub stream-impl-StreamParser-next_event-returns-then-failed {𝓁} : needs.stream-impl-StreamParser-next_event-returns-then-failed-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-then-failed known =
   let base = specs.pull_failed (2 ^ usize_bits - 1) _ known.if-failed.is in
   rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-returns-then-starts_with {𝓁} : needs.impl-StreamParser-next_event-returns-then-starts_with-goal {𝓁}
-impl-StreamParser-next_event-returns-then-starts_with known =
+pub stream-impl-StreamParser-next_event-returns-then-starts_with {𝓁} : needs.stream-impl-StreamParser-next_event-returns-then-starts_with-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-then-starts_with known =
   let base = specs.pull_need_bom (2 ^ usize_bits - 1) _
         known.if-failed.is known.if-stage-eq0.is known.if-not-eof.is
         (grind only (known.if-starts_with.is, known.starts_with.ensures.value,
@@ -548,8 +548,8 @@ impl-StreamParser-next_event-returns-then-starts_with known =
           known.split_at-unread.ensures.rest, known.deref.ensures.value)) in
   rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-step-preserved {𝓁} : needs.impl-StreamParser-next_event-step-preserved-goal {𝓁}
-impl-StreamParser-next_event-step-preserved known =
+pub stream-impl-StreamParser-next_event-step-preserved {𝓁} : needs.stream-impl-StreamParser-next_event-step-preserved-goal {𝓁}
+stream-impl-StreamParser-next_event-step-preserved known =
   elim known.if-starts_with.branch [
     inl way ↦
       let sw : starts_with eqb (drop known.step.self-pos known.step.self-buf) specs.utf8_bom ≡ true =
@@ -587,8 +587,8 @@ impl-StreamParser-next_event-step-preserved known =
              way.self-seen-is, way.self-eof-is, way.self-failed-is, way.self-offset-is))
            rest)) ]
 
-pub impl-StreamParser-next_event-returns-then-is_none {𝓁} : needs.impl-StreamParser-next_event-returns-then-is_none-goal {𝓁}
-impl-StreamParser-next_event-returns-then-is_none known =
+pub stream-impl-StreamParser-next_event-returns-then-is_none {𝓁} : needs.stream-impl-StreamParser-next_event-returns-then-is_none-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-then-is_none known =
   let sw : starts_with eqb (drop known.step.self-pos known.step.self-buf) specs.decl_open ≡ true =
         grind only (known.if-starts_with-then-stage-eq1.is, known.starts_with-then-stage-eq1.ensures.value,
           known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
@@ -599,8 +599,8 @@ impl-StreamParser-next_event-returns-then-is_none known =
         known.if-failed.is known.if-stage-eq1.is known.if-not-eof-then-starts_with.is (inl (sw, mk)) in
   rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-returns-then-starts_with-2 {𝓁} : needs.impl-StreamParser-next_event-returns-then-starts_with-2-goal {𝓁}
-impl-StreamParser-next_event-returns-then-starts_with-2 known =
+pub stream-impl-StreamParser-next_event-returns-then-starts_with-2 {𝓁} : needs.stream-impl-StreamParser-next_event-returns-then-starts_with-2-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-then-starts_with-2 known =
   let sw : starts_with eqb (drop known.step.self-pos known.step.self-buf) specs.decl_open ≡ false =
         grind only (known.if-starts_with-then-stage-eq1.is, known.starts_with-then-stage-eq1.ensures.value,
           known.split_at-unread-then-stage-eq1.ensures.rest, known.deref-then-stage-eq1.ensures.value) in
@@ -614,8 +614,8 @@ impl-StreamParser-next_event-returns-then-starts_with-2 known =
         known.if-failed.is known.if-stage-eq1.is known.if-not-eof-else-starts_with.is (inr (sw, lt5, pre)) in
   rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-step-preserved-2 {𝓁} : needs.impl-StreamParser-next_event-step-preserved-2-goal {𝓁}
-impl-StreamParser-next_event-step-preserved-2 known =
+pub stream-impl-StreamParser-next_event-step-preserved-2 {𝓁} : needs.stream-impl-StreamParser-next_event-step-preserved-2-goal {𝓁}
+stream-impl-StreamParser-next_event-step-preserved-2 known =
   let unread = drop known.step.self-pos known.step.self-buf in
   elim known.if-starts_with-then-stage-eq1.branch [
     inl way ↦
@@ -705,8 +705,8 @@ impl-StreamParser-next_event-step-preserved-2 known =
              way.self-seen-is, way.self-eof-is, way.self-failed-is, way.self-offset-is))
            rest)) ]
 
-pub impl-StreamParser-next_event-returns-then-not-eof {𝓁} : needs.impl-StreamParser-next_event-returns-then-not-eof-goal {𝓁}
-impl-StreamParser-next_event-returns-then-not-eof known =
+pub stream-impl-StreamParser-next_event-returns-then-not-eof {𝓁} : needs.stream-impl-StreamParser-next_event-returns-then-not-eof-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-then-not-eof known =
   let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
   let emp : drop known.step.self-pos known.step.self-buf ≡ [] =
         let eq_len : known.step.self-pos ≡ length known.step.self-buf =
@@ -715,8 +715,8 @@ impl-StreamParser-next_event-returns-then-not-eof known =
   let base = specs.pull_need_empty (2 ^ usize_bits - 1) _ known.if-failed.is st2 known.if-not-eof-then-unread_len-eq0.is emp in
   rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-returns-then-len-eq0 {𝓁} : needs.impl-StreamParser-next_event-returns-then-len-eq0-goal {𝓁}
-impl-StreamParser-next_event-returns-then-len-eq0 known =
+pub stream-impl-StreamParser-next_event-returns-then-len-eq0 {𝓁} : needs.stream-impl-StreamParser-next_event-returns-then-len-eq0-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-then-len-eq0 known =
   let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
   let emp : drop known.step.self-pos known.step.self-buf ≡ [] =
         let eq_len : known.step.self-pos ≡ length known.step.self-buf =
@@ -727,8 +727,8 @@ impl-StreamParser-next_event-returns-then-len-eq0 known =
   let base = specs.pull_eof (2 ^ usize_bits - 1) _ known.if-failed.is st2 known.if-not-eof-then-unread_len-eq0.is emp done_ok in
   rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-returns-then-unread_len-eq0 {𝓁} : needs.impl-StreamParser-next_event-returns-then-unread_len-eq0-goal {𝓁}
-impl-StreamParser-next_event-returns-then-unread_len-eq0 known =
+pub stream-impl-StreamParser-next_event-returns-then-unread_len-eq0 {𝓁} : needs.stream-impl-StreamParser-next_event-returns-then-unread_len-eq0-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-then-unread_len-eq0 known =
   let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
   let emp : drop known.step.self-pos known.step.self-buf ≡ [] =
         let eq_len : known.step.self-pos ≡ length known.step.self-buf =
@@ -741,8 +741,8 @@ impl-StreamParser-next_event-returns-then-unread_len-eq0 known =
   let base = specs.pull_unfinished (2 ^ usize_bits - 1) _ known.if-failed.is st2 known.if-not-eof-then-unread_len-eq0.is emp bad in
   rw known.end-self (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-step-preserved-3 {𝓁} : needs.impl-StreamParser-next_event-step-preserved-3-goal {𝓁}
-impl-StreamParser-next_event-step-preserved-3 known =
+pub stream-impl-StreamParser-next_event-step-preserved-3 {𝓁} : needs.stream-impl-StreamParser-next_event-step-preserved-3-goal {𝓁}
+stream-impl-StreamParser-next_event-step-preserved-3 known =
   let unread = drop known.step.self-pos known.step.self-buf in
   let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
   let ld = len_drop known.step.self-pos known.step.self-buf in
@@ -765,8 +765,8 @@ impl-StreamParser-next_event-step-preserved-3 known =
          known.deref-then-len-eq0.ensures.value, known.step.self-is_built, known.fields_of-self-2.is))
        rest))
 
-pub impl-StreamParser-next_event-returns-then-not-ready {𝓁} : needs.impl-StreamParser-next_event-returns-then-not-ready-goal {𝓁}
-impl-StreamParser-next_event-returns-then-not-ready known =
+pub stream-impl-StreamParser-next_event-returns-then-not-ready {𝓁} : needs.stream-impl-StreamParser-next_event-returns-then-not-ready-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-then-not-ready known =
   let unread = drop known.step.self-pos known.step.self-buf in
   let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
   let ld = len_drop known.step.self-pos known.step.self-buf in
@@ -783,8 +783,8 @@ impl-StreamParser-next_event-returns-then-not-ready known =
   let base = specs.pull_need_token (2 ^ usize_bits - 1) _ known.if-failed.is st2 known.if-not-eof-2.is pos_len os nr in
   rw (known.end-self, known.step.self-is_built) (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-returns-else-step_out {𝓁} : needs.impl-StreamParser-next_event-returns-else-step_out-goal {𝓁}
-impl-StreamParser-next_event-returns-else-step_out known =
+pub stream-impl-StreamParser-next_event-returns-else-step_out {𝓁} : needs.stream-impl-StreamParser-next_event-returns-else-step_out-goal {𝓁}
+stream-impl-StreamParser-next_event-returns-else-step_out known =
   let unread = drop known.step.self-pos known.step.self-buf in
   let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
   let ld = len_drop known.step.self-pos known.step.self-buf in
@@ -807,8 +807,8 @@ impl-StreamParser-next_event-returns-else-step_out known =
         known.if-failed.is st2 pos_len os ready_ok st_none in
   rw known.end-self (known.step.invariant.2 _ _ base)
 
-pub impl-StreamParser-next_event-returns {𝓁} : needs.impl-StreamParser-next_event-returns-goal {𝓁}
-impl-StreamParser-next_event-returns known =
+pub stream-impl-StreamParser-next_event-returns {𝓁} : needs.stream-impl-StreamParser-next_event-returns-goal {𝓁}
+stream-impl-StreamParser-next_event-returns known =
   let unread = drop known.step.self-pos known.step.self-buf in
   let st2 : known.step.self-stage ≡ 2 = omega only (known.step.invariant.1, known.if-stage-eq0.is, known.if-stage-eq1.is) in
   let ld = len_drop known.step.self-pos known.step.self-buf in
@@ -994,8 +994,8 @@ pull_eof_step _ input st _ _ _ _ _ _ off_eq inv (specs.pull_error _ _ _ _ st2 po
      (specs.bad_step (length input) st.unread st.stack st.seen pos_len st_none)))
 
 -- Proofs for `parse_events`.
-pub parse_events-returns-in-Eof {𝓁} : needs.parse_events-returns-in-Eof-goal {𝓁}
-parse_events-returns-in-Eof known =
+pub stream-parse_events-returns-in-Eof {𝓁} : needs.stream-parse_events-returns-in-Eof-goal {𝓁}
+stream-parse_events-returns-in-Eof known =
   let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
         omega only (known.ranges.input-length, known.target-width) in
   let sp = rw known.in-Eof.is at known.next_event.ensures.value in
@@ -1004,8 +1004,8 @@ parse_events-returns-in-Eof known =
      known.borrow-next_event.new Eof fits inv.0 inv.1 inv.2 inv.3 inv.5 sp,
    inv.4)
 
-pub parse_events-returns-in-Error {𝓁} : needs.parse_events-returns-in-Error-goal {𝓁}
-parse_events-returns-in-Error known =
+pub stream-parse_events-returns-in-Error {𝓁} : needs.stream-parse_events-returns-in-Error-goal {𝓁}
+stream-parse_events-returns-in-Error known =
   let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
         omega only (known.ranges.input-length, known.target-width) in
   let sp = rw known.in-Error.is at known.next_event.ensures.value in
@@ -1013,8 +1013,8 @@ parse_events-returns-in-Error known =
   pull_eof_step (2 ^ usize_bits - 1) known.args.input.now known.pull.parser
     known.borrow-next_event.new (Error known.in-Error.field-0) fits inv.0 inv.1 inv.2 inv.3 inv.5 sp
 
-pub parse_events-returns-in-NeedMore {𝓁} : needs.parse_events-returns-in-NeedMore-goal {𝓁}
-parse_events-returns-in-NeedMore known =
+pub stream-parse_events-returns-in-NeedMore {𝓁} : needs.stream-parse_events-returns-in-NeedMore-goal {𝓁}
+stream-parse_events-returns-in-NeedMore known =
   let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
         omega only (known.ranges.input-length, known.target-width) in
   let sp = rw known.in-NeedMore.is at known.next_event.ensures.value in
@@ -1022,8 +1022,8 @@ parse_events-returns-in-NeedMore known =
   absurd (pull_eof_step (2 ^ usize_bits - 1) known.args.input.now known.pull.parser
     known.borrow-next_event.new NeedMore fits inv.0 inv.1 inv.2 inv.3 inv.5 sp)
 
-pub parse_events-pull-preserved {𝓁} : needs.parse_events-pull-preserved-goal {𝓁}
-parse_events-pull-preserved known =
+pub stream-parse_events-pull-preserved {𝓁} : needs.stream-parse_events-pull-preserved-goal {𝓁}
+stream-parse_events-pull-preserved known =
   let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
         omega only (known.ranges.input-length, known.target-width) in
   let sp = rw known.in-Event.is at known.next_event.ensures.value in
@@ -1035,8 +1035,8 @@ parse_events-pull-preserved known =
      (valid_events_snoc known.pull.events known.in-Event.field-0 inv.4 res.5),
    res.6)
 
-pub parse_events-pull-smaller {𝓁} : needs.parse_events-pull-smaller-goal {𝓁}
-parse_events-pull-smaller known =
+pub stream-parse_events-pull-smaller {𝓁} : needs.stream-parse_events-pull-smaller-goal {𝓁}
+stream-parse_events-pull-smaller known =
   let fits : length known.args.input.now ≤ 2 ^ usize_bits - 1 =
         omega only (known.ranges.input-length, known.target-width) in
   let sp = rw known.in-Event.is at known.next_event.ensures.value in
