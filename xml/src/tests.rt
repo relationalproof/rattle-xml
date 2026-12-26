@@ -979,7 +979,7 @@ fn compile_query_rejects_invalid_syntax() {
     }
     let bad_xpath: [&[u8]; 16] = [
         b"", b"/", b"//", b"n/", b"n///b", b"//n[-1]", b"//n[1a]", b"//n[last(1)]",
-        b"//n[text()]", b"n|b", b"@id", b"//n[@a=v]", b"//n[@a='v'", b"//x:y", b"//n[9999999999]", b"n\x00",
+        b"//n[text(1)]", b"n|b", b"@id", b"//n[@a=v]", b"//n[@a='v'", b"//x:y", b"//n[9999999999]", b"n\x00",
     ];
     for s in bad_xpath {
         assert!(super::compile_xpath(s).is_none());
@@ -1311,7 +1311,7 @@ fn union_compilers_reject_invalid() {
     for s in bad_css {
         assert!(super::compile_css_list(s).is_none());
     }
-    let bad_xp: [&[u8]; 5] = [b"|a", b"a|", b"a||b", b"//a | ", b"//a | //b[text()]"];
+    let bad_xp: [&[u8]; 5] = [b"|a", b"a|", b"a||b", b"//a | ", b"//a | //b[node()]"];
     for s in bad_xp {
         assert!(super::compile_xpath_union(s).is_none());
     }
@@ -1522,4 +1522,46 @@ fn exclusive_canonical_xml_1_0() {
     // Rejects invalid XML and namespace errors.
     assert!(super::canonicalize_exc_xml(b"<a:b/>", &empty_inc, false).is_none());
     assert!(super::canonicalize_exc_dom(&[], &empty_inc, false).is_none());
+}
+
+#[test]
+fn xpath_text_and_ns_predicate_functions() {
+    let doc = b"<r id='r'><a id='1'>hi</a><a id='2'>hi<!--c-->there</a><a id='3'><b>hi</b></a><a id='4'/><a id='5'><![CDATA[hi]]></a><a id='6'><![CDATA[]]></a></r>";
+    let Some(rows) = super::parse_dom(doc) else { panic!() };
+    let Some(t_any) = super::query_xpath(&rows, None, b"//a[text()]") else { panic!() };
+    assert!(t_any.len() == 4 && t_any[0] == 1 && t_any[1] == 3 && t_any[2] == 11 && t_any[3] == 13);
+    let Some(t_nt) = super::query_xpath(&rows, None, b"//a[not(text())]") else { panic!() };
+    assert!(t_nt.len() == 2 && t_nt[0] == 7 && t_nt[1] == 10);
+    let Some(t_hi) = super::query_xpath(&rows, None, b"//a[text()='hi']") else { panic!() };
+    assert!(t_hi.len() == 3 && t_hi[0] == 1 && t_hi[1] == 3 && t_hi[2] == 11);
+    let Some(t_th) = super::query_xpath(&rows, None, b"//a[text()='there']") else { panic!() };
+    assert!(t_th.len() == 1 && t_th[0] == 3);
+    let Some(t_c_th) = super::query_xpath(&rows, None, b"//a[contains(text(), 'there')]") else { panic!() };
+    assert!(t_c_th.len() == 0);
+    let Some(t_sw) = super::query_xpath(&rows, None, b"//a[starts-with(text(), 'h')]") else { panic!() };
+    assert!(t_sw.len() == 3 && t_sw[0] == 1 && t_sw[1] == 3 && t_sw[2] == 11);
+    let Some(t_ce) = super::query_xpath(&rows, None, b"//a[contains(text(), '')]") else { panic!() };
+    assert!(t_ce.len() == 6);
+    assert!(super::compile_xpath(b"//a[text(1)]").is_none());
+    assert!(super::compile_xpath(b"//a[contains(text())]").is_none());
+
+    let ns_doc = b"<r xmlns:b='urn:b'><b:x id='1' b:tag='foo bar' kind='tea'>leaf<!--c-->end</b:x><b:x id='2' kind='coffee'/><b:x id='3' b:tag=''/></r>";
+    let Some(ns_rows) = super::parse_dom_ns(ns_doc) else { panic!() };
+    let mut ns = Vec::new();
+    ns.push((Vec::from(b"b"), Vec::from(b"urn:b")));
+    let Some(nc) = super::query_xpath_ns(&ns_rows, None, b"//b:x[contains(@b:tag, 'foo')]", &ns) else { panic!() };
+    assert!(nc.len() == 1 && nc[0] == 1);
+    let Some(ns_sw) = super::query_xpath_ns(&ns_rows, None, b"//b:x[starts-with(@kind, 't')]", &ns) else { panic!() };
+    assert!(ns_sw.len() == 1 && ns_sw[0] == 1);
+    let Some(nn) = super::query_xpath_ns(&ns_rows, None, b"//b:x[not(@b:tag)]", &ns) else { panic!() };
+    assert!(nn.len() == 1 && nn[0] == 5);
+    let Some(nne) = super::query_xpath_ns(&ns_rows, None, b"//b:x[not(@kind='tea')]", &ns) else { panic!() };
+    assert!(nne.len() == 2 && nne[0] == 5 && nne[1] == 6);
+    let Some(nnc) = super::query_xpath_ns(&ns_rows, None, b"//b:x[not(contains(@b:tag, 'bar'))]", &ns) else { panic!() };
+    assert!(nnc.len() == 2 && nnc[0] == 5 && nnc[1] == 6);
+    let Some(nte) = super::query_xpath_ns(&ns_rows, None, b"//b:x[text()='end']", &ns) else { panic!() };
+    assert!(nte.len() == 1 && nte[0] == 1);
+    let Some(ntn) = super::query_xpath_ns(&ns_rows, None, b"//b:x[not(text())]", &ns) else { panic!() };
+    assert!(ntn.len() == 2 && ntn[0] == 5 && ntn[1] == 6);
+    assert!(super::compile_xpath_ns(b"//b:x[not(@missing:tag)]", &ns).is_none());
 }

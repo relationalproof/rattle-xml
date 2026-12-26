@@ -2,9 +2,10 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use TagKind, Start, End, Empty, ContentKind, Text, CData, Comment, NodeKind, Element, TextNode, CDataNode, CommentNode, ProcessingInstruction
 from Rattle.xml.types use AttrOp, Present, Equal, Word, Prefix, Suffix, Substring
 from Rattle.xml.types use QueryAxis, Child, Descendant, NextSibling, FollowingSibling
-from Rattle.xml.types use StepPred, Attr, NotAttr, Always, Position, Last, FirstChild, LastChild, OnlyChild, Empty
+from Rattle.xml.types use TextOp, TextPresent, TextEqual, TextContains, TextStartsWith
+from Rattle.xml.types use StepPred, Attr, NotAttr, Always, Position, Last, FirstChild, LastChild, OnlyChild, Empty, TextPred
 from Rattle.xml.types use NsMatch, AnyNs, NoNs, Uri
-from Rattle.xml.types use NsStepPred, NsPosition, NsLast
+from Rattle.xml.types use NsStepPred, NsNotAttr, NsAlways, NsPosition, NsLast, NsTextPred
 from Rattle.xml.types use NsAttr as NsPredAttr
 from Rattle.xml.types use XmlEvent, StartElement, EndElement, EmptyElement, Characters, CDataSection, CommentEvent, PiEvent
 from Rattle.xml.types use PullResult, Event, NeedMore, Eof, Error
@@ -736,6 +737,13 @@ element_kind CDataNode = false
 element_kind CommentNode = false
 element_kind (ProcessingInstruction _) = false
 
+abbrev pub text_kind : NodeKind → Bool
+text_kind Element = false
+text_kind TextNode = true
+text_kind CDataNode = true
+text_kind CommentNode = false
+text_kind (ProcessingInstruction _) = false
+
 abbrev pub Row : Type 0
 Row = NodeKind × Option ℕ × List ℕ × Fields
 
@@ -927,6 +935,52 @@ abbrev pub apply_empty_pred : Nodes → List Bool → List Bool
 apply_empty_pred rows mask =
   filter_empty mask (scan_has_child (false_mask (length rows)) rows) 0 rows
 
+abbrev pub scan_text_hits : TextOp → List ℕ → List Bool → List Bool → Nodes → List Bool
+scan_text_hits _ _ hits _ [] = hits
+scan_text_hits op expected hits seen (row ∷ rest) =
+  let next_hits : List Bool = cond (text_kind row.0)
+    (elim row.1 [
+        None ↦ hits
+      | Some p ↦ cond (ltb p (length hits) && ltb p (length seen))
+          (elim op [
+              TextPresent ↦ set hits p true
+            | TextEqual ↦ cond (list_eq eqb row.2 expected) (set hits p true) hits
+            | TextContains ↦ cond (not (bit_at seen p) && compare_value row.2 Substring expected)
+                (set hits p true) hits
+            | TextStartsWith ↦ cond (not (bit_at seen p) && compare_value row.2 Prefix expected)
+                (set hits p true) hits
+            ])
+          hits
+      ])
+    hits in
+  let next_seen : List Bool = cond (text_kind row.0)
+    (elim row.1 [
+        None ↦ seen
+      | Some p ↦ cond (ltb p (length hits) && ltb p (length seen))
+          (elim op [
+              TextPresent ↦ seen
+            | TextEqual ↦ seen
+            | TextContains ↦ cond (not (bit_at seen p)) (set seen p true) seen
+            | TextStartsWith ↦ cond (not (bit_at seen p)) (set seen p true) seen
+            ])
+          seen
+      ])
+    seen in
+  scan_text_hits op expected next_hits next_seen rest
+
+abbrev pub filter_text_hits : List Bool → List Bool → Bool → ℕ → Nodes → List Bool
+filter_text_hits _ _ _ _ [] = []
+filter_text_hits mask hits negated idx (_ ∷ rest) =
+  let matched = bit_at hits idx in
+  let keep = cond negated (not matched) matched in
+  (bit_at mask idx && keep) ∷ filter_text_hits mask hits negated (idx + 1) rest
+
+abbrev pub apply_text_pred : Nodes → List Bool → TextOp → List ℕ → Bool → List Bool
+apply_text_pred rows mask op expected negated =
+  filter_text_hits mask
+    (scan_text_hits op expected (false_mask (length rows)) (false_mask (length rows)) rows)
+    negated 0 rows
+
 abbrev pub apply_pred : Nodes → List Bool → StepPred → List Bool
 apply_pred rows mask pred = elim pred [
     Attr key op expected ↦ apply_attr_pred mask key op expected 0 rows
@@ -938,6 +992,7 @@ apply_pred rows mask pred = elim pred [
   | LastChild ↦ apply_last_child rows mask
   | OnlyChild ↦ apply_last_child rows (apply_first_child mask false (false_mask (length rows)) 0 rows)
   | Empty ↦ apply_empty_pred rows mask
+  | TextPred op expected negated ↦ apply_text_pred rows mask op expected negated
   ]
 
 abbrev pub apply_preds : Nodes → List Bool → Predicates → List Bool
@@ -1323,11 +1378,71 @@ apply_ns_last_pred rows mask =
   let res = scan_ns_last mask None (none_indices (length rows)) 0 rows in
   filter_ns_last mask res.0 res.1 0 rows
 
+abbrev pub apply_ns_not_attr_pred : List Bool → NsMatch → List ℕ → AttrOp → List ℕ → ℕ → NsNodes → List Bool
+apply_ns_not_attr_pred _ _ _ _ _ _ [] = []
+apply_ns_not_attr_pred mask ns local op expected idx (row ∷ rest) =
+  (bit_at mask idx && not (matches_ns_field ns local op expected row.4)) ∷
+    apply_ns_not_attr_pred mask ns local op expected (idx + 1) rest
+
+abbrev pub apply_ns_always_pred : List Bool → Bool → ℕ → NsNodes → List Bool
+apply_ns_always_pred _ _ _ [] = []
+apply_ns_always_pred mask keep idx (_ ∷ rest) =
+  (bit_at mask idx && keep) ∷ apply_ns_always_pred mask keep (idx + 1) rest
+
+abbrev pub scan_ns_text_hits : TextOp → List ℕ → List Bool → List Bool → NsNodes → List Bool
+scan_ns_text_hits _ _ hits _ [] = hits
+scan_ns_text_hits op expected hits seen (row ∷ rest) =
+  let next_hits : List Bool = cond (text_kind row.0)
+    (elim row.1 [
+        None ↦ hits
+      | Some p ↦ cond (ltb p (length hits) && ltb p (length seen))
+          (elim op [
+              TextPresent ↦ set hits p true
+            | TextEqual ↦ cond (list_eq eqb row.3 expected) (set hits p true) hits
+            | TextContains ↦ cond (not (bit_at seen p) && compare_value row.3 Substring expected)
+                (set hits p true) hits
+            | TextStartsWith ↦ cond (not (bit_at seen p) && compare_value row.3 Prefix expected)
+                (set hits p true) hits
+            ])
+          hits
+      ])
+    hits in
+  let next_seen : List Bool = cond (text_kind row.0)
+    (elim row.1 [
+        None ↦ seen
+      | Some p ↦ cond (ltb p (length hits) && ltb p (length seen))
+          (elim op [
+              TextPresent ↦ seen
+            | TextEqual ↦ seen
+            | TextContains ↦ cond (not (bit_at seen p)) (set seen p true) seen
+            | TextStartsWith ↦ cond (not (bit_at seen p)) (set seen p true) seen
+            ])
+          seen
+      ])
+    seen in
+  scan_ns_text_hits op expected next_hits next_seen rest
+
+abbrev pub filter_ns_text_hits : List Bool → List Bool → Bool → ℕ → NsNodes → List Bool
+filter_ns_text_hits _ _ _ _ [] = []
+filter_ns_text_hits mask hits negated idx (_ ∷ rest) =
+  let matched = bit_at hits idx in
+  let keep = cond negated (not matched) matched in
+  (bit_at mask idx && keep) ∷ filter_ns_text_hits mask hits negated (idx + 1) rest
+
+abbrev pub apply_ns_text_pred : NsNodes → List Bool → TextOp → List ℕ → Bool → List Bool
+apply_ns_text_pred rows mask op expected negated =
+  filter_ns_text_hits mask
+    (scan_ns_text_hits op expected (false_mask (length rows)) (false_mask (length rows)) rows)
+    negated 0 rows
+
 abbrev pub apply_ns_pred : NsNodes → List Bool → NsStepPred → List Bool
 apply_ns_pred rows mask pred = elim pred [
     NsPredAttr ns local op expected ↦ apply_ns_attr_pred mask ns local op expected 0 rows
+  | NsNotAttr ns local op expected ↦ apply_ns_not_attr_pred mask ns local op expected 0 rows
+  | NsAlways keep ↦ apply_ns_always_pred mask keep 0 rows
   | NsPosition target ↦ apply_ns_pos_pred mask target (length rows) 0 (zero_counts (length rows)) 0 rows
   | NsLast ↦ apply_ns_last_pred rows mask
+  | NsTextPred op expected negated ↦ apply_ns_text_pred rows mask op expected negated
   ]
 
 abbrev pub apply_ns_preds : NsNodes → List Bool → NsPredicates → List Bool
@@ -1389,6 +1504,7 @@ ValidPred FirstChild = ⊤
 ValidPred LastChild = ⊤
 ValidPred OnlyChild = ⊤
 ValidPred Empty = ⊤
+ValidPred (TextPred _ _ _) = ⊤
 
 abbrev pub ValidPreds : Predicates → Type 0
 ValidPreds [] = ⊤
@@ -1468,8 +1584,12 @@ ValidNsMatch bindings _ (Uri uri) =
 abbrev pub ValidNsPred : List (List ℕ × List ℕ) → NsStepPred → Type 0
 ValidNsPred bindings (NsPredAttr ns local _ _) =
   ValidNsMatch bindings false ns × ValidNCName local
+ValidNsPred bindings (NsNotAttr ns local _ _) =
+  ValidNsMatch bindings false ns × ValidNCName local
+ValidNsPred _ (NsAlways _) = ⊤
 ValidNsPred _ (NsPosition _) = ⊤
 ValidNsPred _ NsLast = ⊤
+ValidNsPred _ (NsTextPred _ _ _) = ⊤
 
 abbrev pub ValidNsPreds : List (List ℕ × List ℕ) → NsPredicates → Type 0
 ValidNsPreds _ [] = ⊤

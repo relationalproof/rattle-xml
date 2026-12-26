@@ -6,11 +6,11 @@ from Rattle.core.specs.Sequences.Search use starts_with
 from Rattle.xml.types use PullResult
 from Rattle.xml.crate.given use append_bytes-given, escape_text-given, escape_attribute-given, invalid_offset-given, number-given, split_name-given, skip_space-given, normalize-given, delimiter-given, has_key-given, read_fields-given, marker-given, read_document-given, positions-given
 from Rattle.xml.crate.given use single_word-given, contains_word-given, matches_field-given, matches_filters-given
-from Rattle.xml.crate.given use false_mask-given, zero_counts-given, none_indices-given, walk_tree-given, walk_sibling-given, apply_attr_pred-given, apply_not_attr_pred-given, apply_always_pred-given, apply_pos_pred-given, scan_last-given, filter_last-given, apply_first_child-given, scan_last_el-given, scan_has_child-given, filter_empty-given, apply_predicates-given, select-given, merge_masks-given, eval_steps-given, select_union-given
+from Rattle.xml.crate.given use false_mask-given, zero_counts-given, none_indices-given, walk_tree-given, walk_sibling-given, apply_attr_pred-given, apply_not_attr_pred-given, apply_always_pred-given, apply_pos_pred-given, scan_last-given, filter_last-given, apply_first_child-given, scan_last_el-given, scan_has_child-given, filter_empty-given, scan_text_hits-given, filter_text_hits-given, apply_predicates-given, select-given, merge_masks-given, eval_steps-given, select_union-given
 from Rattle.xml.crate.given use parse_xpath_pos-given
 from Rattle.xml.crate.given use append_attributes-given, close_until-given, serialize_dom-given
 from Rattle.xml.crate.given use find_binding-given, lookup_prefix-given, pop_scopes-given, has_ns_attr-given, resolve_attrs-given, resolve_namespaces-given
-from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, apply_ns_attr_pred-given, apply_ns_pos_pred-given, scan_ns_last-given, filter_ns_last-given, apply_ns_predicates-given, walk_ns_base-given, select_ns-given, eval_ns_steps-given, select_ns_union-given
+from Rattle.xml.crate.given use matches_ns_field-given, matches_ns_filters-given, apply_ns_attr_pred-given, apply_ns_not_attr_pred-given, apply_ns_always_pred-given, apply_ns_pos_pred-given, scan_ns_last-given, filter_ns_last-given, scan_ns_text_hits-given, filter_ns_text_hits-given, apply_ns_predicates-given, walk_ns_base-given, select_ns-given, eval_ns_steps-given, select_ns_union-given
 from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_forbidden-given, query_step-given, compile_query-given
 from Rattle.xml.crate.given use find_top_level-given, trim_end_space-given, compile_css_list-given, compile_xpath_union-given
 from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given, compile_xpath_ns_union-given
@@ -235,6 +235,20 @@ filter_empty = record {
       specs.filter_empty now.mask.now now.has_child.now 0 now.rows.now);
 }
 
+abbrev pub scan_text_hits {𝓁} : scan_text_hits-given {𝓁, _}
+scan_text_hits = record {
+  loop-row = λ now. specs.scan_text_hits now.op now.expected.now now.hits now.seen now.row-iterator ≡
+    specs.scan_text_hits now.op now.expected.now
+      (specs.false_mask (length now.rows.now)) (specs.false_mask (length now.rows.now)) now.rows.now;
+}
+
+abbrev pub filter_text_hits {𝓁} : filter_text_hits-given {𝓁, _}
+filter_text_hits = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.filter_text_hits now.mask.now now.hits.now now.negated now.idx now.row-iterator ≡
+      specs.filter_text_hits now.mask.now now.hits.now now.negated 0 now.rows.now);
+}
+
 abbrev pub apply_predicates {𝓁} : apply_predicates-given {𝓁, _}
 apply_predicates = record {
   loop-pred = λ now. specs.apply_preds now.rows.now now.mask now.pred-iterator ≡
@@ -364,6 +378,34 @@ apply_ns_attr_pred = record {
   loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
     (now.out ++ specs.apply_ns_attr_pred now.mask.now now.ns.now now.local.now now.op now.expected.now now.idx now.row-iterator ≡
       specs.apply_ns_attr_pred now.mask.now now.ns.now now.local.now now.op now.expected.now 0 now.rows.now);
+}
+
+abbrev pub apply_ns_not_attr_pred {𝓁} : apply_ns_not_attr_pred-given {𝓁, _}
+apply_ns_not_attr_pred = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_ns_not_attr_pred now.mask.now now.ns.now now.local.now now.op now.expected.now now.idx now.row-iterator ≡
+      specs.apply_ns_not_attr_pred now.mask.now now.ns.now now.local.now now.op now.expected.now 0 now.rows.now);
+}
+
+abbrev pub apply_ns_always_pred {𝓁} : apply_ns_always_pred-given {𝓁, _}
+apply_ns_always_pred = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.apply_ns_always_pred now.mask.now now.keep now.idx now.row-iterator ≡
+      specs.apply_ns_always_pred now.mask.now now.keep 0 now.rows.now);
+}
+
+abbrev pub scan_ns_text_hits {𝓁} : scan_ns_text_hits-given {𝓁, _}
+scan_ns_text_hits = record {
+  loop-row = λ now. specs.scan_ns_text_hits now.op now.expected.now now.hits now.seen now.row-iterator ≡
+    specs.scan_ns_text_hits now.op now.expected.now
+      (specs.false_mask (length now.rows.now)) (specs.false_mask (length now.rows.now)) now.rows.now;
+}
+
+abbrev pub filter_ns_text_hits {𝓁} : filter_ns_text_hits-given {𝓁, _}
+filter_ns_text_hits = record {
+  loop-row = λ now. (now.idx + length now.row-iterator ≡ length now.rows.now) ×
+    (now.out ++ specs.filter_ns_text_hits now.mask.now now.hits.now now.negated now.idx now.row-iterator ≡
+      specs.filter_ns_text_hits now.mask.now now.hits.now now.negated 0 now.rows.now);
 }
 
 abbrev pub apply_ns_pos_pred {𝓁} : apply_ns_pos_pred-given {𝓁, _}

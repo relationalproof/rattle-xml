@@ -1118,6 +1118,15 @@ pub enum QueryAxis {
     FollowingSibling,
 }
 
+/// Predicate applied to direct-child text/CDATA nodes.
+#[derive(Copy, Clone, Drop)]
+pub enum TextOp {
+    TextPresent,
+    TextEqual,
+    TextContains,
+    TextStartsWith,
+}
+
 /// Predicate applied to a query step's matched elements, evaluated left-to-right.
 #[derive(Drop)]
 pub enum StepPred {
@@ -1130,6 +1139,7 @@ pub enum StepPred {
     LastChild,
     OnlyChild,
     Empty,
+    TextPred(TextOp, Vec<u8>, bool),
 }
 
 pub type Predicates = Vec<StepPred>;
@@ -1337,6 +1347,83 @@ fn apply_always_pred(rows: &[NodeRow], mask: &[bool], keep: bool) -> Vec<bool>
         idx += 1;
     }
     out
+}
+
+#[total]
+fn is_text_kind(kind: &NodeKind) -> bool
+    ensures { result ≡ specs.text_kind kind.now }
+{
+    matches!(kind, NodeKind::TextNode | NodeKind::CDataNode)
+}
+
+#[total]
+fn scan_text_hits(rows: &[NodeRow], op: TextOp, expected: &[u8]) -> Vec<bool>
+    ensures {
+        result ≡ specs.scan_text_hits op expected.now
+            (specs.false_mask (length rows.now)) (specs.false_mask (length rows.now)) rows.now
+    }
+{
+    let mut hits = false_mask(rows.len());
+    let mut seen = false_mask(rows.len());
+    for row in rows {
+        if is_text_kind(&row.0) {
+            if let Some(p) = row.1 {
+                if p < hits.len() && p < seen.len() {
+                    match op {
+                        TextOp::TextPresent => {
+                            hits[p] = true;
+                        }
+                        TextOp::TextEqual => {
+                            if row.2.as_slice() == expected {
+                                hits[p] = true;
+                            }
+                        }
+                        TextOp::TextContains => {
+                            if !bit_at(&seen, p) {
+                                seen[p] = true;
+                                if compare_value(row.2.as_slice(), AttrOp::Substring, expected) {
+                                    hits[p] = true;
+                                }
+                            }
+                        }
+                        TextOp::TextStartsWith => {
+                            if !bit_at(&seen, p) {
+                                seen[p] = true;
+                                if compare_value(row.2.as_slice(), AttrOp::Prefix, expected) {
+                                    hits[p] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    hits
+}
+
+#[total]
+fn filter_text_hits(rows: &[NodeRow], mask: &[bool], hits: &[bool], negated: bool) -> Vec<bool>
+    ensures { result ≡ specs.filter_text_hits mask.now hits.now negated 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let _ = row;
+        let matched = bit_at(hits, idx);
+        let keep = if negated { !matched } else { matched };
+        out.push(bit_at(mask, idx) && keep);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_text_pred(rows: &[NodeRow], mask: &[bool], op: TextOp, expected: &[u8], negated: bool) -> Vec<bool>
+    ensures { result ≡ specs.apply_text_pred rows.now mask.now op expected.now negated }
+{
+    let hits = scan_text_hits(rows, op, expected);
+    filter_text_hits(rows, mask, &hits, negated)
 }
 
 #[total]
@@ -1576,6 +1663,9 @@ fn apply_predicates(rows: &[NodeRow], mut mask: Vec<bool>, preds: &Predicates) -
                 apply_last_child(rows, &first)
             }
             StepPred::Empty => apply_empty_pred(rows, &mask),
+            StepPred::TextPred(op, expected, negated) => {
+                apply_text_pred(rows, &mask, *op, expected.as_slice(), *negated)
+            }
         };
     }
     mask
@@ -2138,8 +2228,11 @@ pub type NsFilters = Vec<(NsMatch, Vec<u8>, AttrOp, Vec<u8>)>;
 #[derive(Drop)]
 pub enum NsStepPred {
     NsAttr(NsMatch, Vec<u8>, AttrOp, Vec<u8>),
+    NsNotAttr(NsMatch, Vec<u8>, AttrOp, Vec<u8>),
+    NsAlways(bool),
     NsPosition(usize),
     NsLast,
+    NsTextPred(TextOp, Vec<u8>, bool),
 }
 
 pub type NsPredicates = Vec<NsStepPred>;
@@ -2216,6 +2309,111 @@ fn apply_ns_attr_pred(
         idx += 1;
     }
     out
+}
+
+#[total]
+fn apply_ns_not_attr_pred(
+    rows: &[NsNodeRow],
+    mask: &[bool],
+    ns: &NsMatch,
+    local: &[u8],
+    op: AttrOp,
+    expected: &[u8],
+) -> Vec<bool>
+    ensures { result ≡ specs.apply_ns_not_attr_pred mask.now ns.now local.now op expected.now 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let hit = bit_at(mask, idx) && !matches_ns_field(&row.4, ns, local, op, expected);
+        out.push(hit);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_ns_always_pred(rows: &[NsNodeRow], mask: &[bool], keep: bool) -> Vec<bool>
+    ensures { result ≡ specs.apply_ns_always_pred mask.now keep 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let _ = row;
+        out.push(bit_at(mask, idx) && keep);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn scan_ns_text_hits(rows: &[NsNodeRow], op: TextOp, expected: &[u8]) -> Vec<bool>
+    ensures {
+        result ≡ specs.scan_ns_text_hits op expected.now
+            (specs.false_mask (length rows.now)) (specs.false_mask (length rows.now)) rows.now
+    }
+{
+    let mut hits = false_mask(rows.len());
+    let mut seen = false_mask(rows.len());
+    for row in rows {
+        if is_text_kind(&row.0) {
+            if let Some(p) = row.1 {
+                if p < hits.len() && p < seen.len() {
+                    match op {
+                        TextOp::TextPresent => {
+                            hits[p] = true;
+                        }
+                        TextOp::TextEqual => {
+                            if row.3.as_slice() == expected {
+                                hits[p] = true;
+                            }
+                        }
+                        TextOp::TextContains => {
+                            if !bit_at(&seen, p) {
+                                seen[p] = true;
+                                if compare_value(row.3.as_slice(), AttrOp::Substring, expected) {
+                                    hits[p] = true;
+                                }
+                            }
+                        }
+                        TextOp::TextStartsWith => {
+                            if !bit_at(&seen, p) {
+                                seen[p] = true;
+                                if compare_value(row.3.as_slice(), AttrOp::Prefix, expected) {
+                                    hits[p] = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    hits
+}
+
+#[total]
+fn filter_ns_text_hits(rows: &[NsNodeRow], mask: &[bool], hits: &[bool], negated: bool) -> Vec<bool>
+    ensures { result ≡ specs.filter_ns_text_hits mask.now hits.now negated 0 rows.now }
+{
+    let mut out = Vec::new();
+    let mut idx: usize = 0;
+    for row in rows {
+        let _ = row;
+        let matched = bit_at(hits, idx);
+        let keep = if negated { !matched } else { matched };
+        out.push(bit_at(mask, idx) && keep);
+        idx += 1;
+    }
+    out
+}
+
+#[total]
+fn apply_ns_text_pred(rows: &[NsNodeRow], mask: &[bool], op: TextOp, expected: &[u8], negated: bool) -> Vec<bool>
+    ensures { result ≡ specs.apply_ns_text_pred rows.now mask.now op expected.now negated }
+{
+    let hits = scan_ns_text_hits(rows, op, expected);
+    filter_ns_text_hits(rows, mask, &hits, negated)
 }
 
 #[total]
@@ -2340,8 +2538,15 @@ fn apply_ns_predicates(rows: &[NsNodeRow], mut mask: Vec<bool>, preds: &NsPredic
             NsStepPred::NsAttr(ns, local, op, expected) => {
                 apply_ns_attr_pred(rows, &mask, ns, local.as_slice(), *op, expected.as_slice())
             }
+            NsStepPred::NsNotAttr(ns, local, op, expected) => {
+                apply_ns_not_attr_pred(rows, &mask, ns, local.as_slice(), *op, expected.as_slice())
+            }
+            NsStepPred::NsAlways(keep) => apply_ns_always_pred(rows, &mask, *keep),
             NsStepPred::NsPosition(target) => apply_ns_pos_pred(rows, &mask, *target),
             NsStepPred::NsLast => apply_ns_last_pred(rows, &mask),
+            NsStepPred::NsTextPred(op, expected, negated) => {
+                apply_ns_text_pred(rows, &mask, *op, expected.as_slice(), *negated)
+            }
         };
     }
     mask
@@ -2544,7 +2749,25 @@ fn parse_xpath_pos(input: &[u8]) -> Option<(usize, &[u8])>
 }
 
 #[total]
-fn parse_xpath_str_fn(input: &[u8], op: AttrOp, negated: bool) -> Option<(StepPred, &[u8])>
+fn parse_xpath_text_call(input: &[u8]) -> Option<&[u8]>
+    ensures { elim result [ None ↦ ⊤ | Some tail ↦ length tail.now < length input.now ] }
+{
+    if !input.starts_with(b"text") {
+        return None;
+    }
+    let (&lp, after_lp) = skip_space(input.split_at(4).1).split_first()?;
+    if lp != b'(' {
+        return None;
+    }
+    let (&rp, end) = skip_space(after_lp).split_first()?;
+    if rp != b')' {
+        return None;
+    }
+    Some(end)
+}
+
+#[total]
+fn parse_xpath_str_fn(input: &[u8], op: AttrOp, text_op: TextOp, negated: bool) -> Option<(StepPred, &[u8])>
     ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
     ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidPred t.0 ] }
 {
@@ -2552,7 +2775,23 @@ fn parse_xpath_str_fn(input: &[u8], op: AttrOp, negated: bool) -> Option<(StepPr
     if lp != b'(' {
         return None;
     }
-    let (&at, after_at) = skip_space(after_lp).split_first()?;
+    let arg_rest = skip_space(after_lp);
+    if let Some(after_text) = parse_xpath_text_call(arg_rest) {
+        let (&comma, after_comma) = skip_space(after_text).split_first()?;
+        if comma != b',' {
+            return None;
+        }
+        let (val, after_val) = query_literal(skip_space(after_comma), false)?;
+        let (&rp, end) = skip_space(after_val).split_first()?;
+        if rp != b')' {
+            return None;
+        }
+        if val.len() == 0 {
+            return Some((StepPred::Always(!negated), end));
+        }
+        return Some((StepPred::TextPred(text_op, clone_bytes(val), negated), end));
+    }
+    let (&at, after_at) = arg_rest.split_first()?;
     if at != b'@' {
         return None;
     }
@@ -2583,10 +2822,22 @@ fn parse_xpath_not_inner(input: &[u8]) -> Option<(StepPred, &[u8])>
 {
     let rest = skip_space(input);
     if rest.starts_with(b"contains") {
-        return parse_xpath_str_fn(rest.split_at(8).1, AttrOp::Substring, true);
+        return parse_xpath_str_fn(rest.split_at(8).1, AttrOp::Substring, TextOp::TextContains, true);
     }
     if rest.starts_with(b"starts-with") {
-        return parse_xpath_str_fn(rest.split_at(11).1, AttrOp::Prefix, true);
+        return parse_xpath_str_fn(rest.split_at(11).1, AttrOp::Prefix, TextOp::TextStartsWith, true);
+    }
+    if let Some(after_text) = parse_xpath_text_call(rest) {
+        let after_sp = skip_space(after_text);
+        let (&delim, tail) = after_sp.split_first()?;
+        if delim == b')' {
+            return Some((StepPred::TextPred(TextOp::TextPresent, Vec::new(), true), after_sp));
+        }
+        if delim != b'=' {
+            return None;
+        }
+        let (val, after_val) = query_literal(skip_space(tail), false)?;
+        return Some((StepPred::TextPred(TextOp::TextEqual, clone_bytes(val), true), after_val));
     }
     let (&at, after_at) = rest.split_first()?;
     if at != b'@' {
@@ -2637,8 +2888,24 @@ fn query_predicate(input: &[u8], css: bool) -> Option<(StepPred, &[u8])>
                 }
                 return Some((StepPred::Last, end));
             }
+            if let Some(after_text) = parse_xpath_text_call(rest) {
+                let after_sp = skip_space(after_text);
+                let (&delim, tail) = after_sp.split_first()?;
+                if delim == b']' {
+                    return Some((StepPred::TextPred(TextOp::TextPresent, Vec::new(), false), tail));
+                }
+                if delim != b'=' {
+                    return None;
+                }
+                let (val, after_val) = query_literal(skip_space(tail), false)?;
+                let (&close, end) = skip_space(after_val).split_first()?;
+                if close != b']' {
+                    return None;
+                }
+                return Some((StepPred::TextPred(TextOp::TextEqual, clone_bytes(val), false), end));
+            }
             if rest.starts_with(b"contains") {
-                let (pred, after_fn) = parse_xpath_str_fn(rest.split_at(8).1, AttrOp::Substring, false)?;
+                let (pred, after_fn) = parse_xpath_str_fn(rest.split_at(8).1, AttrOp::Substring, TextOp::TextContains, false)?;
                 let (&close, end) = skip_space(after_fn).split_first()?;
                 if close != b']' {
                     return None;
@@ -2646,7 +2913,7 @@ fn query_predicate(input: &[u8], css: bool) -> Option<(StepPred, &[u8])>
                 return Some((pred, end));
             }
             if rest.starts_with(b"starts-with") {
-                let (pred, after_fn) = parse_xpath_str_fn(rest.split_at(11).1, AttrOp::Prefix, false)?;
+                let (pred, after_fn) = parse_xpath_str_fn(rest.split_at(11).1, AttrOp::Prefix, TextOp::TextStartsWith, false)?;
                 let (&close, end) = skip_space(after_fn).split_first()?;
                 if close != b']' {
                     return None;
@@ -3067,6 +3334,105 @@ fn xpath_ns_qname<'a>(
 }
 
 #[total]
+fn parse_xpath_ns_str_fn<'a>(
+    input: &'a [u8],
+    bindings: &[(Vec<u8>, Vec<u8>)],
+    op: AttrOp,
+    text_op: TextOp,
+    negated: bool,
+) -> Option<(NsStepPred, &'a [u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidNsPred bindings.now t.0 ] }
+{
+    let (&lp, after_lp) = skip_space(input).split_first()?;
+    if lp != b'(' {
+        return None;
+    }
+    let arg_rest = skip_space(after_lp);
+    if let Some(after_text) = parse_xpath_text_call(arg_rest) {
+        let (&comma, after_comma) = skip_space(after_text).split_first()?;
+        if comma != b',' {
+            return None;
+        }
+        let (val, after_val) = query_literal(skip_space(after_comma), false)?;
+        let (&rp, end) = skip_space(after_val).split_first()?;
+        if rp != b')' {
+            return None;
+        }
+        if val.len() == 0 {
+            return Some((NsStepPred::NsAlways(!negated), end));
+        }
+        return Some((NsStepPred::NsTextPred(text_op, clone_bytes(val), negated), end));
+    }
+    let (&at, after_at) = arg_rest.split_first()?;
+    if at != b'@' {
+        return None;
+    }
+    let (ns, local, after_key) = xpath_ns_qname(after_at, bindings, false)?;
+    let (&comma, after_comma) = skip_space(after_key).split_first()?;
+    if comma != b',' {
+        return None;
+    }
+    let (val, after_val) = query_literal(skip_space(after_comma), false)?;
+    let (&rp, end) = skip_space(after_val).split_first()?;
+    if rp != b')' {
+        return None;
+    }
+    if val.len() == 0 {
+        return Some((NsStepPred::NsAlways(!negated), end));
+    }
+    if negated {
+        Some((NsStepPred::NsNotAttr(ns, local, op, clone_bytes(val)), end))
+    } else {
+        Some((NsStepPred::NsAttr(ns, local, op, clone_bytes(val)), end))
+    }
+}
+
+#[total]
+fn parse_xpath_ns_not_inner<'a>(
+    input: &'a [u8],
+    bindings: &[(Vec<u8>, Vec<u8>)],
+) -> Option<(NsStepPred, &'a [u8])>
+    ensures progress { elim result [ None ↦ ⊤ | Some t ↦ length t.1.now < length input.now ] }
+    ensures valid { elim result [ None ↦ ⊤ | Some t ↦ specs.ValidNsPred bindings.now t.0 ] }
+{
+    let rest = skip_space(input);
+    if rest.starts_with(b"contains") {
+        return parse_xpath_ns_str_fn(rest.split_at(8).1, bindings, AttrOp::Substring, TextOp::TextContains, true);
+    }
+    if rest.starts_with(b"starts-with") {
+        return parse_xpath_ns_str_fn(rest.split_at(11).1, bindings, AttrOp::Prefix, TextOp::TextStartsWith, true);
+    }
+    if let Some(after_text) = parse_xpath_text_call(rest) {
+        let after_sp = skip_space(after_text);
+        let (&delim, tail) = after_sp.split_first()?;
+        if delim == b')' {
+            return Some((NsStepPred::NsTextPred(TextOp::TextPresent, Vec::new(), true), after_sp));
+        }
+        if delim != b'=' {
+            return None;
+        }
+        let (val, after_val) = query_literal(skip_space(tail), false)?;
+        return Some((NsStepPred::NsTextPred(TextOp::TextEqual, clone_bytes(val), true), after_val));
+    }
+    let (&at, after_at) = rest.split_first()?;
+    if at != b'@' {
+        return None;
+    }
+    let (ns, local, after_key) = xpath_ns_qname(after_at, bindings, false)?;
+    let after_key_sp = skip_space(after_key);
+    let (&delim, tail) = after_key_sp.split_first()?;
+    if delim == b')' {
+        return Some((NsStepPred::NsNotAttr(ns, local, AttrOp::Present, Vec::new()), after_key_sp));
+    }
+    if delim != b'=' {
+        return None;
+    }
+    let (val, after_val) = query_literal(skip_space(tail), false)?;
+    Some((NsStepPred::NsNotAttr(ns, local, AttrOp::Equal, clone_bytes(val)), after_val))
+}
+
+#[total]
 fn xpath_ns_predicate<'a>(
     input: &'a [u8],
     bindings: &[(Vec<u8>, Vec<u8>)],
@@ -3099,6 +3465,56 @@ fn xpath_ns_predicate<'a>(
                 return None;
             }
             return Some((NsStepPred::NsLast, end));
+        }
+        if let Some(after_text) = parse_xpath_text_call(rest) {
+            let after_sp = skip_space(after_text);
+            let (&delim, tail) = after_sp.split_first()?;
+            if delim == b']' {
+                return Some((NsStepPred::NsTextPred(TextOp::TextPresent, Vec::new(), false), tail));
+            }
+            if delim != b'=' {
+                return None;
+            }
+            let (val, after_val) = query_literal(skip_space(tail), false)?;
+            let (&close, end) = skip_space(after_val).split_first()?;
+            if close != b']' {
+                return None;
+            }
+            return Some((NsStepPred::NsTextPred(TextOp::TextEqual, clone_bytes(val), false), end));
+        }
+        if rest.starts_with(b"contains") {
+            let (pred, after_fn) =
+                parse_xpath_ns_str_fn(rest.split_at(8).1, bindings, AttrOp::Substring, TextOp::TextContains, false)?;
+            let (&close, end) = skip_space(after_fn).split_first()?;
+            if close != b']' {
+                return None;
+            }
+            return Some((pred, end));
+        }
+        if rest.starts_with(b"starts-with") {
+            let (pred, after_fn) =
+                parse_xpath_ns_str_fn(rest.split_at(11).1, bindings, AttrOp::Prefix, TextOp::TextStartsWith, false)?;
+            let (&close, end) = skip_space(after_fn).split_first()?;
+            if close != b']' {
+                return None;
+            }
+            return Some((pred, end));
+        }
+        if rest.starts_with(b"not") {
+            let (&lp, after_lp) = skip_space(rest.split_at(3).1).split_first()?;
+            if lp != b'(' {
+                return None;
+            }
+            let (pred, after_inner) = parse_xpath_ns_not_inner(after_lp, bindings)?;
+            let (&rp, after_rp) = skip_space(after_inner).split_first()?;
+            if rp != b')' {
+                return None;
+            }
+            let (&close, end) = skip_space(after_rp).split_first()?;
+            if close != b']' {
+                return None;
+            }
+            return Some((pred, end));
         }
     }
     let (&at, after_at) = rest.split_first()?;
