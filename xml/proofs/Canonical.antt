@@ -284,8 +284,8 @@ valid_fields_snoc (pair ∷ xs) k v good nk vv fresh =
   (good.0, good.1, absent_snoc pair.0 xs k v good.2 diff,
     valid_fields_snoc xs k v good.3 nk vv (grind))
 
-pub validate_raw_attrs-vraw-preserved {𝓁} : needs.validate_raw_attrs-vraw-preserved-goal {𝓁}
-validate_raw_attrs-vraw-preserved known =
+pub canonical-validate_raw_attrs-vraw-preserved {𝓁} : needs.canonical-validate_raw_attrs-vraw-preserved-goal {𝓁}
+canonical-validate_raw_attrs-vraw-preserved known =
   let next_take : take known.i.result known.args.fields.now ≡
       take known.vraw.i known.args.fields.now ++ [ known.element-fields.value ] =
       ap (λ n. take n known.args.fields.now) known.i.is ∙
@@ -306,8 +306,8 @@ validate_raw_attrs-vraw-preserved known =
        known.element-fields.value.0 known.element-fields.value.1
        known.vraw.invariant.1 nk vv fresh))
 
-pub validate_raw_attrs-returns {𝓁} : needs.validate_raw_attrs-returns-goal {𝓁}
-validate_raw_attrs-returns known _ =
+pub canonical-validate_raw_attrs-returns {𝓁} : needs.canonical-validate_raw_attrs-returns-goal {𝓁}
+canonical-validate_raw_attrs-returns known _ =
   let done_i : known.vraw.i ≡ length known.args.fields.now =
       omega only (known.vraw.invariant.0, known.vraw-test.is, known.len.ensures.value) in
   let full : take known.vraw.i known.args.fields.now ≡ known.args.fields.now =
@@ -315,8 +315,8 @@ validate_raw_attrs-returns known _ =
   subst ValidFields full known.vraw.invariant.1
 
 -- 4. build_c14n_ns_decls & build_c14n_attrs
-pub build_c14n_ns_decls-loop-pair-init {𝓁} : needs.build_c14n_ns_decls-loop-pair-init-goal {𝓁}
-build_c14n_ns_decls-loop-pair-init known =
+pub canonical-build_c14n_ns_decls-loop-pair-init {𝓁} : needs.canonical-build_c14n_ns_decls-loop-pair-init-goal {𝓁}
+canonical-build_c14n_ns_decls-loop-pair-init known =
   elim known.if-not-opt_bytes_eq.branch [
     | inl add_w ↦
         let eq = sym (rw add_w.in_ok-decls.is at add_w.insert_c14n_ns-decls.ensures.value) in
@@ -328,8 +328,8 @@ build_c14n_ns_decls-loop-pair-init known =
         subst SortedDecls (sym (skip_w.decls-is ∙ known.new-decls.ensures.value)) tt
   ]
 
-pub build_c14n_ns_decls-loop-pair-preserved {𝓁} : needs.build_c14n_ns_decls-loop-pair-preserved-goal {𝓁}
-build_c14n_ns_decls-loop-pair-preserved known =
+pub canonical-build_c14n_ns_decls-loop-pair-preserved {𝓁} : needs.canonical-build_c14n_ns_decls-loop-pair-preserved-goal {𝓁}
+canonical-build_c14n_ns_decls-loop-pair-preserved known =
   elim known.if-not-redundant.branch [
     | inl add_w ↦
         let eq = rw add_w.in_ok-decls-2.is at add_w.insert_c14n_ns-decls-then-not-redundant.ensures.value in
@@ -342,8 +342,8 @@ build_c14n_ns_decls-loop-pair-preserved known =
         subst SortedDecls (sym skip_w.decls-is) known.loop-pair.invariant
   ]
 
-pub build_c14n_attrs-loop-pair-preserved-2 {𝓁} : needs.build_c14n_attrs-loop-pair-preserved-2-goal {𝓁}
-build_c14n_attrs-loop-pair-preserved-2 known =
+pub canonical-build_c14n_attrs-loop-pair-preserved-2 {𝓁} : needs.canonical-build_c14n_attrs-loop-pair-preserved-2-goal {𝓁}
+canonical-build_c14n_attrs-loop-pair-preserved-2 known =
   let eq = rw known.in_ok-attrs.is at known.insert_c14n_attr-attrs.ensures.value in
   let eq' = rw known.deref.ensures.value at eq in
   insert_c14n_attr_sorted known.loop-pair.attrs
@@ -356,8 +356,8 @@ len_take_le zero _ = omega
 len_take_le (suc _) [] = omega
 len_take_le (suc n) (_ ∷ xs) = omega only (len_take_le n xs)
 
-pub close_c14n_until-returns-then-top-owner {𝓁} : needs.close_c14n_until-returns-then-top-owner-goal {𝓁}
-close_c14n_until-returns-then-top-owner known =
+pub canonical-close_c14n_until-returns-then-top-owner {𝓁} : needs.canonical-close_c14n_until-returns-then-top-owner-goal {𝓁}
+canonical-close_c14n_until-returns-then-top-owner known =
   let sc = known.close_c14n.scopes in
   let top = known.element-value.value in
   let nonempty : 0 < length sc = omega only (known.close_c14n-test.is, known.len.ensures.value) in
@@ -376,8 +376,8 @@ close_c14n_until-returns-then-top-owner known =
       cc only (known.end-scopes, known.end-out) in
   sym known.close_c14n.invariant.1 ∙ step ∙ ap (λ p. Some (reverse p.0, p.1)) end_pair
 
-pub close_c14n_until-close_c14n-preserved {𝓁} : needs.close_c14n_until-close_c14n-preserved-goal {𝓁}
-close_c14n_until-close_c14n-preserved known =
+pub canonical-close_c14n_until-close_c14n-preserved {𝓁} : needs.canonical-close_c14n_until-close_c14n-preserved-goal {𝓁}
+canonical-close_c14n_until-close_c14n-preserved known =
   let sc = known.close_c14n.scopes in
   let top = known.element-value.value in
   let nonempty : 0 < length sc = omega only (known.close_c14n-test.is, known.len.ensures.value) in
@@ -431,28 +431,28 @@ scope_bounds_snoc xs n f bounds lt k frame hit =
         subst (λ x. x.0 < n) (sym eq) lt
   ]
 
-pub canonicalize_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
-canonicalize_node-returns-in_err-opt_prefix-clause-bounds known =
+pub canonical-canonicalize_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonical-canonicalize_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
+canonical-canonicalize_node-returns-in_err-opt_prefix-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_node-returns-then-eq-clause-bounds {𝓁} : needs.canonicalize_node-returns-then-eq-clause-bounds-goal {𝓁}
-canonicalize_node-returns-then-eq-clause-bounds known =
+pub canonical-canonicalize_node-returns-then-eq-clause-bounds {𝓁} : needs.canonical-canonicalize_node-returns-then-eq-clause-bounds-goal {𝓁}
+canonical-canonicalize_node-returns-then-eq-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonicalize_node-returns-then-is_none-clause-bounds-goal {𝓁}
-canonicalize_node-returns-then-is_none-clause-bounds known =
+pub canonical-canonicalize_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonical-canonicalize_node-returns-then-is_none-clause-bounds-goal {𝓁}
+canonical-canonicalize_node-returns-then-is_none-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonicalize_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
-canonicalize_node-returns-in_err-attrs-clause-bounds known =
+pub canonical-canonicalize_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonical-canonicalize_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
+canonical-canonicalize_node-returns-in_err-attrs-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_node-returns-clause-bounds {𝓁} : needs.canonicalize_node-returns-clause-bounds-goal {𝓁}
-canonicalize_node-returns-clause-bounds known =
+pub canonical-canonicalize_node-returns-clause-bounds {𝓁} : needs.canonical-canonicalize_node-returns-clause-bounds-goal {𝓁}
+canonical-canonicalize_node-returns-clause-bounds known =
   let base = known.close_c14n_until.ensures.bounds in
   elim known.match-row.branch [
     | inl el ↦
@@ -474,14 +474,14 @@ close_c14n_rev_none : (rows : Nodes) (xs : List NsFrame) (out : List ℕ) →
 close_c14n_rev_none _ [] out = (out, refl)
 close_c14n_rev_none rows (top ∷ rest) out = close_c14n_rev_none rows rest (out ++ close_tag rows top.0)
 
-pub canonicalize_dom-c14n-init {𝓁} : needs.canonicalize_dom-c14n-init-goal {𝓁}
-canonicalize_dom-c14n-init known =
+pub canonical-canonicalize_dom-c14n-init {𝓁} : needs.canonical-canonicalize_dom-c14n-init-goal {𝓁}
+canonical-canonicalize_dom-c14n-init known =
   (omega,
    rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
    rw (known.new-scopes.ensures.value, known.new-out.ensures.value) c14n_init)
 
-pub canonicalize_dom-c14n-preserved {𝓁} : needs.canonicalize_dom-c14n-preserved-goal {𝓁}
-canonicalize_dom-c14n-preserved known =
+pub canonical-canonicalize_dom-c14n-preserved {𝓁} : needs.canonical-canonicalize_dom-c14n-preserved-goal {𝓁}
+canonical-canonicalize_dom-c14n-preserved known =
   let lt : known.c14n.i < length known.args.nodes.now =
       omega only (known.c14n-test.is, known.len.ensures.value) in
   let step = rw known.in-Some.is at known.canonicalize_node-seen.ensures.value in
@@ -493,8 +493,8 @@ canonicalize_dom-c14n-preserved known =
        known.in-Some.field-0 known.borrow-canonicalize_node.new known.borrow-canonicalize_node-2.new
        known.c14n.invariant.2 lt step))
 
-pub canonicalize_dom-returns {𝓁} : needs.canonicalize_dom-returns-goal {𝓁}
-canonicalize_dom-returns known =
+pub canonical-canonicalize_dom-returns {𝓁} : needs.canonical-canonicalize_dom-returns-goal {𝓁}
+canonical-canonicalize_dom-returns known =
   let done_i : known.c14n.i ≡ length known.args.nodes.now =
       omega only (known.c14n.invariant.0, known.c14n-test.is, known.len.ensures.value) in
   let trace : C14nTrace known.args.nodes.now known.args.with_comments (length known.args.nodes.now)
@@ -567,8 +567,8 @@ get_elem_has_attr_prefix (suc k) [] _ _ _ h _ _ _ = absurd (cc only h)
 get_elem_has_attr_prefix (suc k) (_ ∷ fs) p local pair h n1 n2 eq =
   inr (get_elem_has_attr_prefix k fs p local pair h n1 n2 eq)
 
-pub has_prefix_entry-returns-then-eq {𝓁} : needs.has_prefix_entry-returns-then-eq-goal {𝓁}
-has_prefix_entry-returns-then-eq known _ =
+pub canonical-has_prefix_entry-returns-then-eq {𝓁} : needs.canonical-has_prefix_entry-returns-then-eq-goal {𝓁}
+canonical-has_prefix_entry-returns-then-eq known _ =
   let eq : known.as_slice.result.now ≡ known.args.target.now =
       same_if_list_eq eqb known.as_slice.result.now known.args.target.now
         (grind only (known.eq.ensures.value, known.if-eq.is)) (λ x y ok. grind) in
@@ -576,8 +576,8 @@ has_prefix_entry-returns-then-eq known _ =
       known.element-prefixes.is ∙ ap Some (sym known.as_slice.ensures.value ∙ eq) in
   get_elem_has_inc_prefix known.has_pfx.k known.args.prefixes.now known.args.target.now hit
 
-pub add_exc_prefix-returns {𝓁} : needs.add_exc_prefix-returns-goal {𝓁}
-add_exc_prefix-returns known =
+pub canonical-add_exc_prefix-returns {𝓁} : needs.canonical-add_exc_prefix-returns-goal {𝓁}
+canonical-add_exc_prefix-returns known =
   let eq = rw known.in-Some-insert_c14n_ns.is at known.insert_c14n_ns-next.ensures.value in
   let eq' = rw known.deref-2.ensures.value at eq in
   let sorted : SortedDecls known.args.decls.new =
@@ -607,8 +607,8 @@ exc_step_keep ep fs inc old new p sorted all (inr (uri, pos, nxml, ins)) mem =
       grind only (pos, nxml, mem) in
   (sorted, all_exc_insert ep fs inc old (p, uri) new all item_ok ins)
 
-pub build_exc_ns_decls-exc_attrs-preserved {𝓁} : needs.build_exc_ns_decls-exc_attrs-preserved-goal {𝓁}
-build_exc_ns_decls-exc_attrs-preserved known =
+pub canonical-build_exc_ns_decls-exc_attrs-preserved {𝓁} : needs.canonical-build_exc_ns_decls-exc_attrs-preserved-goal {𝓁}
+canonical-build_exc_ns_decls-exc_attrs-preserved known =
   let step : SortedDecls known.exc_attrs.decls ×
       AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now known.exc_attrs.decls =
       (known.exc_attrs.invariant.1, known.exc_attrs.invariant.2) in
@@ -643,8 +643,8 @@ build_exc_ns_decls-exc_attrs-preserved known =
       ] in
   (omega only (known.exc_attrs-test.is, known.len-5.ensures.value, known.k.is), next_inv.0, next_inv.1)
 
-pub build_exc_ns_decls-exc_inc-preserved {𝓁} : needs.build_exc_ns_decls-exc_inc-preserved-goal {𝓁}
-build_exc_ns_decls-exc_inc-preserved known =
+pub canonical-build_exc_ns_decls-exc_inc-preserved {𝓁} : needs.canonical-build_exc_ns_decls-exc_inc-preserved-goal {𝓁}
+canonical-build_exc_ns_decls-exc_inc-preserved known =
   let step : SortedDecls known.exc_inc.decls ×
       AllExcAllowed known.args.elem_prefix.now known.args.fields.now known.args.inclusive_prefixes.now known.exc_inc.decls =
       (known.exc_inc.invariant.1, known.exc_inc.invariant.2) in
@@ -668,33 +668,33 @@ build_exc_ns_decls-exc_inc-preserved known =
       ] in
   (omega only (known.exc_inc-test.is, known.len-6.ensures.value, known.m.is), next_inv.0, next_inv.1)
 
-pub canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
-canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds known =
+pub canonical-canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_node-returns-in_err-opt_prefix-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_node-returns-then-eq-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-then-eq-clause-bounds-goal {𝓁}
-canonicalize_exc_node-returns-then-eq-clause-bounds known =
+pub canonical-canonicalize_exc_node-returns-then-eq-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_node-returns-then-eq-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_node-returns-then-eq-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-then-is_none-clause-bounds-goal {𝓁}
-canonicalize_exc_node-returns-then-is_none-clause-bounds known =
+pub canonical-canonicalize_exc_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_node-returns-then-is_none-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_node-returns-then-is_none-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-in_err-decls-clause-bounds-goal {𝓁}
-canonicalize_exc_node-returns-in_err-decls-clause-bounds known =
+pub canonical-canonicalize_exc_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_node-returns-in_err-decls-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_node-returns-in_err-decls-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
-canonicalize_exc_node-returns-in_err-attrs-clause-bounds known =
+pub canonical-canonicalize_exc_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_node-returns-in_err-attrs-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_c14n_until.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_node-returns-clause-bounds {𝓁} : needs.canonicalize_exc_node-returns-clause-bounds-goal {𝓁}
-canonicalize_exc_node-returns-clause-bounds known =
+pub canonical-canonicalize_exc_node-returns-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_node-returns-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_node-returns-clause-bounds known =
   let base = known.close_c14n_until.ensures.bounds in
   elim known.match-row.branch [
     | inl el ↦
@@ -707,14 +707,14 @@ canonicalize_exc_node-returns-clause-bounds known =
     | inr (inr (inr (inr pi))) ↦ rw (known.end-scopes ∙ pi.scopes-is) base
   ]
 
-pub canonicalize_exc_dom-exc_c14n-init {𝓁} : needs.canonicalize_exc_dom-exc_c14n-init-goal {𝓁}
-canonicalize_exc_dom-exc_c14n-init known =
+pub canonical-canonicalize_exc_dom-exc_c14n-init {𝓁} : needs.canonical-canonicalize_exc_dom-exc_c14n-init-goal {𝓁}
+canonical-canonicalize_exc_dom-exc_c14n-init known =
   (omega,
    rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
    rw (known.new-scopes.ensures.value, known.new-out.ensures.value) exc_c14n_init)
 
-pub canonicalize_exc_dom-exc_c14n-preserved {𝓁} : needs.canonicalize_exc_dom-exc_c14n-preserved-goal {𝓁}
-canonicalize_exc_dom-exc_c14n-preserved known =
+pub canonical-canonicalize_exc_dom-exc_c14n-preserved {𝓁} : needs.canonical-canonicalize_exc_dom-exc_c14n-preserved-goal {𝓁}
+canonical-canonicalize_exc_dom-exc_c14n-preserved known =
   let lt : known.exc_c14n.i < length known.args.nodes.now =
       omega only (known.exc_c14n-test.is, known.len.ensures.value) in
   let step = rw known.in-Some.is at known.canonicalize_exc_node-seen.ensures.value in
@@ -726,8 +726,8 @@ canonicalize_exc_dom-exc_c14n-preserved known =
        known.in-Some.field-0 known.borrow-canonicalize_exc_node.new known.borrow-canonicalize_exc_node-3.new
        known.exc_c14n.invariant.2 lt step))
 
-pub canonicalize_exc_dom-returns {𝓁} : needs.canonicalize_exc_dom-returns-goal {𝓁}
-canonicalize_exc_dom-returns known =
+pub canonical-canonicalize_exc_dom-returns {𝓁} : needs.canonical-canonicalize_exc_dom-returns-goal {𝓁}
+canonical-canonicalize_exc_dom-returns known =
   let done_i : known.exc_c14n.i ≡ length known.args.nodes.now =
       omega only (known.exc_c14n.invariant.0, known.exc_c14n-test.is, known.len.ensures.value) in
   let trace : ExcC14nTrace known.args.nodes.now known.args.inclusive_prefixes.now known.args.with_comments
@@ -749,8 +749,8 @@ canonicalize_exc_dom-returns known =
   (known.exc_c14n.scopes, known.exc_c14n.out, trace, closed)
 
 -- 9. Subtree Canonical XML 1.0 and Exclusive Subtree Canonical XML 1.0
-pub collect_scope_decls-loop-pair-preserved {𝓁} : needs.collect_scope_decls-loop-pair-preserved-goal {𝓁}
-collect_scope_decls-loop-pair-preserved known =
+pub canonical-collect_scope_decls-loop-pair-preserved {𝓁} : needs.canonical-collect_scope_decls-loop-pair-preserved-goal {𝓁}
+canonical-collect_scope_decls-loop-pair-preserved known =
   elim known.after-if-not-eq.branch [
     | inl add_w ↦
         let eq = rw (add_w.in_ok-decls.is, add_w.deref-then-not-has_c14n_ns.ensures.value) at add_w.insert_c14n_ns-decls.ensures.value in
@@ -762,8 +762,8 @@ collect_scope_decls-loop-pair-preserved known =
         subst SortedDecls (sym skip_w.decls-is) known.loop-pair.invariant
   ]
 
-pub inherit_xml_attrs_from-loop-pair-preserved {𝓁} : needs.inherit_xml_attrs_from-loop-pair-preserved-goal {𝓁}
-inherit_xml_attrs_from-loop-pair-preserved known =
+pub canonical-inherit_xml_attrs_from-loop-pair-preserved {𝓁} : needs.canonical-inherit_xml_attrs_from-loop-pair-preserved-goal {𝓁}
+canonical-inherit_xml_attrs_from-loop-pair-preserved known =
   elim known.if-starts_with.branch [
     | inl xml_w ↦
         elim xml_w.after-if-is_ncname.branch [
@@ -780,8 +780,8 @@ inherit_xml_attrs_from-loop-pair-preserved known =
         subst SortedC14nAttrs (sym other_w.attrs-is) known.loop-pair.invariant
   ]
 
-pub close_subtree_until-returns-then-top-owner {𝓁} : needs.close_subtree_until-returns-then-top-owner-goal {𝓁}
-close_subtree_until-returns-then-top-owner known =
+pub canonical-close_subtree_until-returns-then-top-owner {𝓁} : needs.canonical-close_subtree_until-returns-then-top-owner-goal {𝓁}
+canonical-close_subtree_until-returns-then-top-owner known =
   let sc = known.close_sub.scopes in
   let top = known.element-value.value in
   let nonempty : 0 < length sc = omega only (known.close_sub-test.is, known.len.ensures.value) in
@@ -803,8 +803,8 @@ close_subtree_until-returns-then-top-owner known =
       cc only (known.end-scopes, known.end-out) in
   sym known.close_sub.invariant.1 ∙ step ∙ ap (λ p. Some (reverse p.0, known.close_sub.cur_in, p.1)) end_pair
 
-pub close_subtree_until-close_sub-preserved {𝓁} : needs.close_subtree_until-close_sub-preserved-goal {𝓁}
-close_subtree_until-close_sub-preserved known =
+pub canonical-close_subtree_until-close_sub-preserved {𝓁} : needs.canonical-close_subtree_until-close_sub-preserved-goal {𝓁}
+canonical-close_subtree_until-close_sub-preserved known =
   let sc = known.close_sub.scopes in
   let top = known.element-value.value in
   let nonempty : 0 < length sc = omega only (known.close_sub-test.is, known.len.ensures.value) in
@@ -852,28 +852,28 @@ close_subtree_until-close_sub-preserved known =
       ] in
   (bounds_next, sym step ∙ known.close_sub.invariant.1)
 
-pub canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-then-eq-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-eq-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-then-eq-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-then-eq-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-then-eq-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-then-eq-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-is_none-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-then-is_none-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-then-is_none-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-then-is_none-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-decls-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-in_err-decls-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-in_err-decls-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-in_err-decls-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-build_subtree_attrs-attrs-requires {𝓁} : needs.canonicalize_subtree_node-build_subtree_attrs-attrs-requires-goal {𝓁}
-canonicalize_subtree_node-build_subtree_attrs-attrs-requires known =
+pub canonical-canonicalize_subtree_node-build_subtree_attrs-attrs-requires {𝓁} : needs.canonical-canonicalize_subtree_node-build_subtree_attrs-attrs-requires-goal {𝓁}
+canonical-canonicalize_subtree_node-build_subtree_attrs-attrs-requires known =
   let pushed : ScopeBounds known.borrow-push.new (length known.args.nodes.now) =
       subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym known.push.ensures.value)
         (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0) in
@@ -882,58 +882,58 @@ canonicalize_subtree_node-build_subtree_attrs-attrs-requires known =
   (rw known.deref-then-i-root_idx-2.ensures.value pos,
    subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym known.deref-then-i-root_idx-2.ensures.value) pushed)
 
-pub canonicalize_subtree_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-in_err-attrs-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-in_err-attrs-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-then-i-root_idx-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-then-mid_in.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-then-eq-2-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-eq-2-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-then-eq-2-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-then-eq-2-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-then-eq-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-then-eq-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-then-mid_in.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-then-is_none-2-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-is_none-2-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-then-is_none-2-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-then-is_none-2-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-then-is_none-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-then-is_none-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-then-mid_in.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-in_err-attrs-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-then-mid_in.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-in_err-opt_prefix-3-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-else-mid_in.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-then-eq-3-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-eq-3-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-then-eq-3-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-then-eq-3-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-then-eq-3-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-then-eq-3-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-else-mid_in.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-then-is_none-3-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-then-is_none-3-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-then-is_none-3-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-then-is_none-3-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-then-is_none-3-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-then-is_none-3-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-else-mid_in.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-else-mid_in.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_subtree_node-returns-clause-bounds {𝓁} : needs.canonicalize_subtree_node-returns-clause-bounds-goal {𝓁}
-canonicalize_subtree_node-returns-clause-bounds known =
+pub canonical-canonicalize_subtree_node-returns-clause-bounds {𝓁} : needs.canonical-canonicalize_subtree_node-returns-clause-bounds-goal {𝓁}
+canonical-canonicalize_subtree_node-returns-clause-bounds known =
   let base = known.close_subtree_until-closed.ensures.bounds in
   elim known.match-row.branch [
     | inl el ↦
@@ -953,14 +953,14 @@ canonicalize_subtree_node-returns-clause-bounds known =
     | inr (inr (inr (inr pi))) ↦ rw (known.end-scopes ∙ pi.scopes-is) base
   ]
 
-pub canonicalize_subtree_dom-sub_c14n-init {𝓁} : needs.canonicalize_subtree_dom-sub_c14n-init-goal {𝓁}
-canonicalize_subtree_dom-sub_c14n-init known =
+pub canonical-canonicalize_subtree_dom-sub_c14n-init {𝓁} : needs.canonical-canonicalize_subtree_dom-sub_c14n-init-goal {𝓁}
+canonical-canonicalize_subtree_dom-sub_c14n-init known =
   (omega,
    rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
    rw (known.new-scopes.ensures.value, known.new-out.ensures.value) sub_c14n_init)
 
-pub canonicalize_subtree_dom-sub_c14n-preserved {𝓁} : needs.canonicalize_subtree_dom-sub_c14n-preserved-goal {𝓁}
-canonicalize_subtree_dom-sub_c14n-preserved known =
+pub canonical-canonicalize_subtree_dom-sub_c14n-preserved {𝓁} : needs.canonical-canonicalize_subtree_dom-sub_c14n-preserved-goal {𝓁}
+canonical-canonicalize_subtree_dom-sub_c14n-preserved known =
   let lt : known.sub_c14n.i < length known.args.nodes.now =
       omega only (known.sub_c14n-test.is, known.len-2.ensures.value) in
   let step = rw known.in-Some.is at known.canonicalize_subtree_node-seen.ensures.value in
@@ -984,8 +984,8 @@ close_subtree_rev_none rows (top ∷ rest) root_idx cur_in out =
     (cond cur_in (cond (eqb top.0 root_idx) false true) false)
     (cond cur_in (out ++ close_tag rows top.0) out)
 
-pub canonicalize_subtree_dom-returns {𝓁} : needs.canonicalize_subtree_dom-returns-goal {𝓁}
-canonicalize_subtree_dom-returns known =
+pub canonical-canonicalize_subtree_dom-returns {𝓁} : needs.canonical-canonicalize_subtree_dom-returns-goal {𝓁}
+canonical-canonicalize_subtree_dom-returns known =
   let done_i : known.sub_c14n.i ≡ length known.args.nodes.now =
       omega only (known.sub_c14n.invariant.0, known.sub_c14n-test.is, known.len-2.ensures.value) in
   let trace = rw (done_i, known.if-not-root_seen.is, known.if-not-entered.is) at known.sub_c14n.invariant.2 in
@@ -997,68 +997,68 @@ canonicalize_subtree_dom-returns known =
    known.sub_c14n.scopes, known.sub_c14n.cur_in, known.sub_c14n.out, trace,
    got ∙ ap (λ s. Some (s, false, known.borrow-close_subtree_until-2.new)) same)
 
-pub canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-in_err-opt_prefix-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-then-eq-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-eq-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-then-eq-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-then-eq-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-then-eq-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-then-eq-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-then-is_none-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-in_err-decls-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-in_err-attrs-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-then-i-root_idx-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-in_err-opt_prefix-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-then-eq-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-then-is_none-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-in_err-decls-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-in_err-attrs-2-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-in_err-build_c14n_attrs-clause-bounds known =
   subst (λ xs. ScopeBounds xs (length known.args.nodes.now)) (sym (known.end-scopes ∙ known.push-in-Element.ensures.value))
     (scope_bounds_snoc _ (length known.args.nodes.now) _ known.close_subtree_until-closed.ensures.bounds known.requires.0)
 
-pub canonicalize_exc_subtree_node-returns-clause-bounds {𝓁} : needs.canonicalize_exc_subtree_node-returns-clause-bounds-goal {𝓁}
-canonicalize_exc_subtree_node-returns-clause-bounds known =
+pub canonical-canonicalize_exc_subtree_node-returns-clause-bounds {𝓁} : needs.canonical-canonicalize_exc_subtree_node-returns-clause-bounds-goal {𝓁}
+canonical-canonicalize_exc_subtree_node-returns-clause-bounds known =
   let base = known.close_subtree_until-closed.ensures.bounds in
   elim known.match-row.branch [
     | inl el ↦
@@ -1071,14 +1071,14 @@ canonicalize_exc_subtree_node-returns-clause-bounds known =
     | inr (inr (inr (inr pi))) ↦ rw (known.end-scopes ∙ pi.scopes-is) base
   ]
 
-pub canonicalize_exc_subtree_dom-exc_sub_c14n-init {𝓁} : needs.canonicalize_exc_subtree_dom-exc_sub_c14n-init-goal {𝓁}
-canonicalize_exc_subtree_dom-exc_sub_c14n-init known =
+pub canonical-canonicalize_exc_subtree_dom-exc_sub_c14n-init {𝓁} : needs.canonical-canonicalize_exc_subtree_dom-exc_sub_c14n-init-goal {𝓁}
+canonical-canonicalize_exc_subtree_dom-exc_sub_c14n-init known =
   (omega,
    rw known.new-scopes.ensures.value (empty_scope_bounds (length known.args.nodes.now)),
    rw (known.new-scopes.ensures.value, known.new-out.ensures.value) exc_sub_init)
 
-pub canonicalize_exc_subtree_dom-exc_sub_c14n-preserved {𝓁} : needs.canonicalize_exc_subtree_dom-exc_sub_c14n-preserved-goal {𝓁}
-canonicalize_exc_subtree_dom-exc_sub_c14n-preserved known =
+pub canonical-canonicalize_exc_subtree_dom-exc_sub_c14n-preserved {𝓁} : needs.canonical-canonicalize_exc_subtree_dom-exc_sub_c14n-preserved-goal {𝓁}
+canonical-canonicalize_exc_subtree_dom-exc_sub_c14n-preserved known =
   let lt : known.exc_sub_c14n.i < length known.args.nodes.now =
       omega only (known.exc_sub_c14n-test.is, known.len-2.ensures.value) in
   let step = rw known.in-Some.is at known.canonicalize_exc_subtree_node-seen.ensures.value in
@@ -1093,8 +1093,8 @@ canonicalize_exc_subtree_dom-exc_sub_c14n-preserved known =
        known.borrow-canonicalize_exc_subtree_node.new known.borrow-canonicalize_exc_subtree_node-4.new
        known.exc_sub_c14n.invariant.2 lt step))
 
-pub canonicalize_exc_subtree_dom-returns {𝓁} : needs.canonicalize_exc_subtree_dom-returns-goal {𝓁}
-canonicalize_exc_subtree_dom-returns known =
+pub canonical-canonicalize_exc_subtree_dom-returns {𝓁} : needs.canonical-canonicalize_exc_subtree_dom-returns-goal {𝓁}
+canonical-canonicalize_exc_subtree_dom-returns known =
   let done_i : known.exc_sub_c14n.i ≡ length known.args.nodes.now =
       omega only (known.exc_sub_c14n.invariant.0, known.exc_sub_c14n-test.is, known.len-2.ensures.value) in
   let trace = rw (done_i, known.if-not-root_seen.is, known.if-not-entered.is) at known.exc_sub_c14n.invariant.2 in

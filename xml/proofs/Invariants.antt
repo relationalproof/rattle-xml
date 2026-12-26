@@ -15,7 +15,7 @@ from Rattle.xml.crate.given use css_ident_len-given, digits_len-given, has_css_f
 from Rattle.xml.crate.given use find_top_level-given, trim_end_space-given, compile_css_list-given, compile_xpath_union-given
 from Rattle.xml.crate.given use lookup_ns_binding-given, xpath_ns_step-given, compile_xpath_ns-given, compile_xpath_ns_union-given
 from Rattle.xml.crate.given use tag_ready-given, impl-StreamParser-next_event-given, parse_events-given
-from Rattle.xml.crate.given use escape_c14n_text-given, escape_c14n_attribute-given, bytes_cmp-given, insert_c14n_ns-given, insert_c14n_attr-given, validate_raw_attrs-given, build_c14n_ns_decls-given, build_c14n_attrs-given, append_c14n_decls-given, append_c14n_attrs-given, close_c14n_until-given, canonicalize_dom-given, has_prefix_entry-given, trim_rendered-given, build_exc_ns_decls-given, canonicalize_exc_dom-given, has_c14n_ns-given, collect_scope_decls-given, build_subtree_ns_decls-given, has_c14n_attr-given, inherit_xml_attrs_from-given, build_subtree_attrs-given, close_subtree_until-given, canonicalize_subtree_dom-given, canonicalize_exc_subtree_dom-given
+from Rattle.xml.crate.given use canonical-escape_c14n_text-given, canonical-escape_c14n_attribute-given, canonical-bytes_cmp-given, canonical-insert_c14n_ns-given, canonical-insert_c14n_attr-given, canonical-validate_raw_attrs-given, canonical-build_c14n_ns_decls-given, canonical-build_c14n_attrs-given, canonical-append_c14n_decls-given, canonical-append_c14n_attrs-given, canonical-close_c14n_until-given, canonical-canonicalize_dom-given, canonical-has_prefix_entry-given, canonical-trim_rendered-given, canonical-build_exc_ns_decls-given, canonical-canonicalize_exc_dom-given, canonical-has_c14n_ns-given, canonical-collect_scope_decls-given, canonical-build_subtree_ns_decls-given, canonical-has_c14n_attr-given, canonical-inherit_xml_attrs_from-given, canonical-build_subtree_attrs-given, canonical-close_subtree_until-given, canonical-canonicalize_subtree_dom-given, canonical-canonicalize_exc_subtree_dom-given
 from Rattle.core.specs.Text.Utf8 use encode_all
 from std.List use reverse
 use Rattle.xml.specs as specs
@@ -604,24 +604,24 @@ parse_events = record {
   pull-measure = λ now. length now.parser.unread;
 }
 
-abbrev pub escape_c14n_text {𝓁} : escape_c14n_text-given {𝓁, _}
-escape_c14n_text = record {
+abbrev pub canonical-escape_c14n_text {𝓁} : canonical-escape_c14n_text-given {𝓁, _}
+canonical-escape_c14n_text = record {
   loop-byte = λ now. now.out ++ specs.escape_c14n_text now.byte-iterator ≡ specs.escape_c14n_text now.text.now;
 }
 
-abbrev pub escape_c14n_attribute {𝓁} : escape_c14n_attribute-given {𝓁, _}
-escape_c14n_attribute = record {
+abbrev pub canonical-escape_c14n_attribute {𝓁} : canonical-escape_c14n_attribute-given {𝓁, _}
+canonical-escape_c14n_attribute = record {
   loop-byte = λ now. now.out ++ specs.escape_c14n_attr now.byte-iterator ≡ specs.escape_c14n_attr now.value.now;
 }
 
-abbrev pub bytes_cmp {𝓁} : bytes_cmp-given {𝓁, _}
-bytes_cmp = record {
+abbrev pub canonical-bytes_cmp {𝓁} : canonical-bytes_cmp-given {𝓁, _}
+canonical-bytes_cmp = record {
   bcmp = λ now. specs.bytes_cmp now.ra.now now.rb.now ≡ specs.bytes_cmp now.a.now now.b.now;
   bcmp-measure = λ now. length now.ra + length now.rb;
 }
 
-abbrev pub insert_c14n_ns {𝓁} : insert_c14n_ns-given {𝓁, _}
-insert_c14n_ns = record {
+abbrev pub canonical-insert_c14n_ns {𝓁} : canonical-insert_c14n_ns-given {𝓁, _}
+canonical-insert_c14n_ns = record {
   loop-item = λ now.
     cond now.placed
       (Some (now.out ++ now.item-iterator))
@@ -632,8 +632,8 @@ insert_c14n_ns = record {
     ≡ specs.insert_c14n_ns now.decls.now (now.prefix, now.uri);
 }
 
-abbrev pub insert_c14n_attr {𝓁} : insert_c14n_attr-given {𝓁, _}
-insert_c14n_attr = record {
+abbrev pub canonical-insert_c14n_attr {𝓁} : canonical-insert_c14n_attr-given {𝓁, _}
+canonical-insert_c14n_attr = record {
   loop-item = λ now.
     cond now.placed
       (Some (now.out ++ now.item-iterator))
@@ -644,64 +644,64 @@ insert_c14n_attr = record {
     ≡ specs.insert_c14n_attr now.attrs.now (now.ns_uri, now.local, now.qname, now.value);
 }
 
-abbrev pub validate_raw_attrs {𝓁} : validate_raw_attrs-given {𝓁, _}
-validate_raw_attrs = record {
+abbrev pub canonical-validate_raw_attrs {𝓁} : canonical-validate_raw_attrs-given {𝓁, _}
+canonical-validate_raw_attrs = record {
   vraw = λ now. (now.i ≤ length now.fields.now) × specs.ValidFields (take now.i now.fields.now);
   vraw-measure = λ now. length now.fields - now.i;
 }
 
-abbrev pub build_c14n_ns_decls {𝓁} : build_c14n_ns_decls-given {𝓁, _}
-build_c14n_ns_decls = record {
+abbrev pub canonical-build_c14n_ns_decls {𝓁} : canonical-build_c14n_ns_decls-given {𝓁, _}
+canonical-build_c14n_ns_decls = record {
   loop-pair = λ now. specs.SortedDecls now.decls;
 }
 
-abbrev pub build_c14n_attrs {𝓁} : build_c14n_attrs-given {𝓁, _}
-build_c14n_attrs = record {
+abbrev pub canonical-build_c14n_attrs {𝓁} : canonical-build_c14n_attrs-given {𝓁, _}
+canonical-build_c14n_attrs = record {
   loop-pair = λ now. specs.SortedC14nAttrs now.attrs;
 }
 
-abbrev pub append_c14n_decls {𝓁} : append_c14n_decls-given {𝓁, _}
-append_c14n_decls = record {
+abbrev pub canonical-append_c14n_decls {𝓁} : canonical-append_c14n_decls-given {𝓁, _}
+canonical-append_c14n_decls = record {
   loop-decl = λ now. now.out.old ++ specs.c14n_decls_bytes now.decl-iterator ≡
     now.args.out.old ++ specs.c14n_decls_bytes now.decls.now;
 }
 
-abbrev pub append_c14n_attrs {𝓁} : append_c14n_attrs-given {𝓁, _}
-append_c14n_attrs = record {
+abbrev pub canonical-append_c14n_attrs {𝓁} : canonical-append_c14n_attrs-given {𝓁, _}
+canonical-append_c14n_attrs = record {
   loop-attr = λ now. now.out.old ++ specs.c14n_attrs_bytes now.attr-iterator ≡
     now.args.out.old ++ specs.c14n_attrs_bytes now.attrs.now;
 }
 
-abbrev pub close_c14n_until {𝓁} : close_c14n_until-given {𝓁, _}
-close_c14n_until = record {
+abbrev pub canonical-close_c14n_until {𝓁} : canonical-close_c14n_until-given {𝓁, _}
+canonical-close_c14n_until = record {
   close_c14n = λ now. specs.ScopeBounds now.scopes.old (length now.nodes.now) ×
     (specs.close_c14n_rev now.nodes.now (reverse now.scopes.old) now.target now.out.old ≡
       specs.close_c14n_rev now.nodes.now (reverse now.args.scopes.old) now.target now.args.out.old);
   close_c14n-measure = λ now. length now.scopes;
 }
 
-abbrev pub canonicalize_dom {𝓁} : canonicalize_dom-given {𝓁, _}
-canonicalize_dom = record {
+abbrev pub canonical-canonicalize_dom {𝓁} : canonical-canonicalize_dom-given {𝓁, _}
+canonical-canonicalize_dom = record {
   c14n = λ now. (now.i ≤ length now.nodes.now) ×
     specs.ScopeBounds now.scopes (length now.nodes.now) ×
     specs.C14nTrace now.nodes.now now.with_comments now.i now.scopes now.root_seen now.out;
   c14n-measure = λ now. length now.nodes - now.i;
 }
 
-abbrev pub has_prefix_entry {𝓁} : has_prefix_entry-given {𝓁, _}
-has_prefix_entry = record {
+abbrev pub canonical-has_prefix_entry {𝓁} : canonical-has_prefix_entry-given {𝓁, _}
+canonical-has_prefix_entry = record {
   has_pfx = λ now. now.k ≤ length now.prefixes.now;
   has_pfx-measure = λ now. length now.prefixes - now.k;
 }
 
-abbrev pub trim_rendered {𝓁} : trim_rendered-given {𝓁, _}
-trim_rendered = record {
+abbrev pub canonical-trim_rendered {𝓁} : canonical-trim_rendered-given {𝓁, _}
+canonical-trim_rendered = record {
   trim_r = λ _. ⊤;
   trim_r-measure = λ now. length now.rendered;
 }
 
-abbrev pub build_exc_ns_decls {𝓁} : build_exc_ns_decls-given {𝓁, _}
-build_exc_ns_decls = record {
+abbrev pub canonical-build_exc_ns_decls {𝓁} : canonical-build_exc_ns_decls-given {𝓁, _}
+canonical-build_exc_ns_decls = record {
   exc_attrs = λ now. (now.k ≤ length now.fields.now) ×
     specs.SortedDecls now.decls ×
     specs.AllExcAllowed now.elem_prefix.now now.fields.now now.inclusive_prefixes.now now.decls;
@@ -712,64 +712,64 @@ build_exc_ns_decls = record {
   exc_inc-measure = λ now. length now.inclusive_prefixes - now.m;
 }
 
-abbrev pub canonicalize_exc_dom {𝓁} : canonicalize_exc_dom-given {𝓁, _}
-canonicalize_exc_dom = record {
+abbrev pub canonical-canonicalize_exc_dom {𝓁} : canonical-canonicalize_exc_dom-given {𝓁, _}
+canonical-canonicalize_exc_dom = record {
   exc_c14n = λ now. (now.i ≤ length now.nodes.now) ×
     specs.ScopeBounds now.scopes (length now.nodes.now) ×
     specs.ExcC14nTrace now.nodes.now now.inclusive_prefixes.now now.with_comments now.i now.scopes now.root_seen now.out;
   exc_c14n-measure = λ now. length now.nodes - now.i;
 }
 
-abbrev pub has_c14n_ns {𝓁} : has_c14n_ns-given {𝓁, _}
-has_c14n_ns = record {
+abbrev pub canonical-has_c14n_ns {𝓁} : canonical-has_c14n_ns-given {𝓁, _}
+canonical-has_c14n_ns = record {
   loop-item = λ _. ⊤;
 }
 
-abbrev pub collect_scope_decls {𝓁} : collect_scope_decls-given {𝓁, _}
-collect_scope_decls = record {
+abbrev pub canonical-collect_scope_decls {𝓁} : canonical-collect_scope_decls-given {𝓁, _}
+canonical-collect_scope_decls = record {
   loop-pair = λ now. specs.SortedDecls now.decls;
 }
 
-abbrev pub build_subtree_ns_decls {𝓁} : build_subtree_ns_decls-given {𝓁, _}
-build_subtree_ns_decls = record {
+abbrev pub canonical-build_subtree_ns_decls {𝓁} : canonical-build_subtree_ns_decls-given {𝓁, _}
+canonical-build_subtree_ns_decls = record {
   sub_decls = λ now. (now.k ≤ length now.scopes.now) × specs.SortedDecls now.decls;
   sub_decls-measure = λ now. now.k;
 }
 
-abbrev pub has_c14n_attr {𝓁} : has_c14n_attr-given {𝓁, _}
-has_c14n_attr = record {
+abbrev pub canonical-has_c14n_attr {𝓁} : canonical-has_c14n_attr-given {𝓁, _}
+canonical-has_c14n_attr = record {
   loop-item = λ _. ⊤;
 }
 
-abbrev pub inherit_xml_attrs_from {𝓁} : inherit_xml_attrs_from-given {𝓁, _}
-inherit_xml_attrs_from = record {
+abbrev pub canonical-inherit_xml_attrs_from {𝓁} : canonical-inherit_xml_attrs_from-given {𝓁, _}
+canonical-inherit_xml_attrs_from = record {
   loop-pair = λ now. specs.SortedC14nAttrs now.attrs;
 }
 
-abbrev pub build_subtree_attrs {𝓁} : build_subtree_attrs-given {𝓁, _}
-build_subtree_attrs = record {
+abbrev pub canonical-build_subtree_attrs {𝓁} : canonical-build_subtree_attrs-given {𝓁, _}
+canonical-build_subtree_attrs = record {
   sub_xml = λ now. (now.k ≤ length now.scopes.now) × specs.SortedC14nAttrs now.attrs;
   sub_xml-measure = λ now. now.k;
 }
 
-abbrev pub close_subtree_until {𝓁} : close_subtree_until-given {𝓁, _}
-close_subtree_until = record {
+abbrev pub canonical-close_subtree_until {𝓁} : canonical-close_subtree_until-given {𝓁, _}
+canonical-close_subtree_until = record {
   close_sub = λ now. specs.ScopeBounds now.scopes.old (length now.nodes.now) ×
     (specs.close_subtree_rev now.nodes.now (reverse now.scopes.old) now.target now.root_idx now.cur_in now.out.old ≡
       specs.close_subtree_rev now.nodes.now (reverse now.args.scopes.old) now.target now.root_idx now.args.cur_in now.args.out.old);
   close_sub-measure = λ now. length now.scopes;
 }
 
-abbrev pub canonicalize_subtree_dom {𝓁} : canonicalize_subtree_dom-given {𝓁, _}
-canonicalize_subtree_dom = record {
+abbrev pub canonical-canonicalize_subtree_dom {𝓁} : canonical-canonicalize_subtree_dom-given {𝓁, _}
+canonical-canonicalize_subtree_dom = record {
   sub_c14n = λ now. (now.i ≤ length now.nodes.now) ×
     specs.ScopeBounds now.scopes (length now.nodes.now) ×
     specs.SubtreeC14nTrace now.nodes.now now.root_idx now.with_comments now.i now.scopes now.root_seen now.entered now.cur_in now.out;
   sub_c14n-measure = λ now. length now.nodes - now.i;
 }
 
-abbrev pub canonicalize_exc_subtree_dom {𝓁} : canonicalize_exc_subtree_dom-given {𝓁, _}
-canonicalize_exc_subtree_dom = record {
+abbrev pub canonical-canonicalize_exc_subtree_dom {𝓁} : canonical-canonicalize_exc_subtree_dom-given {𝓁, _}
+canonical-canonicalize_exc_subtree_dom = record {
   exc_sub_c14n = λ now. (now.i ≤ length now.nodes.now) ×
     specs.ScopeBounds now.scopes (length now.nodes.now) ×
     specs.ExcSubtreeC14nTrace now.nodes.now now.root_idx now.inclusive_prefixes.now now.with_comments now.i now.scopes now.root_seen now.entered now.cur_in now.out;
