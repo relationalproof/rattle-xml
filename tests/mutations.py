@@ -1,4 +1,5 @@
 """Check that the verifier rejects targeted errors, without editing tracked files."""
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -15,7 +16,32 @@ def build(pkg, target="cli:escape_text"):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
 
+def parse_shard(spec):
+    parts = spec.split("/", 1)
+    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        raise SystemExit(f"Invalid --shard {spec!r}; expected I/N (1-based)")
+    index, total = int(parts[0]), int(parts[1])
+    if total < 1 or index < 1 or index > total:
+        raise SystemExit(f"Invalid --shard {spec!r}; require 1 <= I <= N")
+    return index, total
+
+
+def target_for(file):
+    if file.startswith("xml_check/"):
+        return "xml_check:xml_check"
+    if file.startswith("xml_c14n/"):
+        return "xml_c14n:xml_c14n"
+    if file.startswith("xml_exc_c14n/"):
+        return "xml_exc_c14n:xml_exc_c14n"
+    return "cli:escape_text"
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Run proof mutation checks.")
+    parser.add_argument("--shard", metavar="I/N", help="Run 1-based shard I of N.")
+    parser.add_argument("--list", action="store_true", help="List selected mutation indices and exit.")
+    args = parser.parse_args()
+
     # Put the temporary packages under this Bazel module to reuse the standard
     # library proofs. Keep the crate names unchanged for AnTT module imports.
     with tempfile.TemporaryDirectory(dir=ROOT, prefix="mutant_") as folder:
@@ -25,18 +51,6 @@ def main():
         for bin_dir in ("cli", "xml_check", "xml_c14n", "xml_exc_c14n"):
             rules = dest / bin_dir / "BUILD.bazel"
             rules.write_text(rules.read_text().replace('"//xml"', f'"//{dest.name}/xml"'))
-        baseline = build(dest.name)
-        if baseline.returncode:
-            raise SystemExit(baseline.stdout)
-        baseline_check = build(dest.name, "xml_check:xml_check")
-        if baseline_check.returncode:
-            raise SystemExit(baseline_check.stdout)
-        baseline_c14n = build(dest.name, "xml_c14n:xml_c14n")
-        if baseline_c14n.returncode:
-            raise SystemExit(baseline_c14n.stdout)
-        baseline_exc_c14n = build(dest.name, "xml_exc_c14n:xml_exc_c14n")
-        if baseline_exc_c14n.returncode:
-            raise SystemExit(baseline_exc_c14n.stdout)
         cases = [
             ("xml_exc_c14n/src/main.rt", "Ok(false) => 1,", "Ok(false) => 0,",
              "xml_exc_c14n/proofs/Lib.antt", "ok_w.value-is"),
@@ -228,20 +242,31 @@ def main():
             ("cli/src/main.rt", "Err(_) => 1", "Err(_) => 0", "cli/proofs/Lib.antt", "known.filter.result"),
             ("xml/proofs/Properties.antt", "38 ∷ drop 4", "38 ∷ drop 3", "xml/proofs/Properties.antt", "undo_byte"),
         ]
-        for file, correct, wrong, location, goal in cases:
+        if args.shard:
+            shard_idx, shard_total = parse_shard(args.shard)
+            indexed = [(idx, case) for idx, case in enumerate(cases) if idx % shard_total == shard_idx - 1]
+        else:
+            indexed = list(enumerate(cases))
+        if args.list:
+            print(f"Selected {len(indexed)} / {len(cases)} mutations: {[idx for idx, _ in indexed]}")
+            return
+        selected = [case for _, case in indexed]
+        needed_targets = []
+        for file, _, _, _, _ in selected:
+            t = target_for(file)
+            if t not in needed_targets:
+                needed_targets.append(t)
+        for target in needed_targets:
+            baseline = build(dest.name, target)
+            if baseline.returncode:
+                raise SystemExit(baseline.stdout)
+        for file, correct, wrong, location, goal in selected:
             path = dest / file
             original = path.read_text()
             if original.count(correct) != 1:
                 raise SystemExit(f"Expected exactly one match in {file} for {correct!r}")
             path.write_text(original.replace(correct, wrong))
-            if file.startswith("xml_check/"):
-                target = "xml_check:xml_check"
-            elif file.startswith("xml_c14n/"):
-                target = "xml_c14n:xml_c14n"
-            elif file.startswith("xml_exc_c14n/"):
-                target = "xml_exc_c14n:xml_exc_c14n"
-            else:
-                target = "cli:escape_text"
+            target = target_for(file)
             result = build(dest.name, target)
             path.write_text(original)
             if (result.returncode != 1 or "error: " not in result.stdout or

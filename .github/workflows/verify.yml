@@ -24,9 +24,9 @@ env:
   RATTLE_LINUX_SHA256: ddb70fd5c1d20780d34ade3c81fa843bde35a572203848eacbf9b5c53e573116
 
 jobs:
-  verify:
+  verify-core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - name: Check out rattle-xml
         uses: actions/checkout@v4
@@ -89,10 +89,17 @@ jobs:
           test -x "$GITHUB_WORKSPACE/../rattle/rattle/build/rattle"
           "$GITHUB_WORKSPACE/../rattle/rattle/build/rattle" --help >/dev/null
 
-      - name: Run the verification contract
+      - name: Run core checks, verdicts, and Nokogiri differential tests
         env:
           BAZEL: bazel
-        run: ./verify.sh
+        run: |
+          ./check.sh --nocache_test_results
+          cmp bazel-bin/cli/escape_text.verdict bazel-bin/cli/escape_text
+          cmp bazel-bin/xml_check/xml_check.verdict bazel-bin/xml_check/xml_check
+          cmp bazel-bin/xml_c14n/xml_c14n.verdict bazel-bin/xml_c14n/xml_c14n
+          cmp bazel-bin/xml_exc_c14n/xml_exc_c14n.verdict bazel-bin/xml_exc_c14n/xml_exc_c14n
+          ruby tests/nokogiri.rb
+          ruby tests/tags.rb
 
       - name: Confirm the tested CLIs match the Rattle verdicts
         run: |
@@ -123,3 +130,67 @@ jobs:
           status=$?
           set -e
           test "$status" -eq 1
+
+  verify-mutations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out rattle-xml
+        uses: actions/checkout@v4
+
+      - name: Check out pinned Rattle sources
+        run: |
+          git clone --filter=blob:none "$RATTLE_REPO" "$GITHUB_WORKSPACE/../rattle"
+          git -C "$GITHUB_WORKSPACE/../rattle" checkout --detach "$RATTLE_COMMIT"
+          test "$(git -C "$GITHUB_WORKSPACE/../rattle" rev-parse HEAD)" = "$RATTLE_COMMIT"
+
+      - name: Install Bazelisk for .bazelversion
+        run: |
+          curl -fsSL -o /tmp/bazelisk \
+            "https://github.com/bazelbuild/bazelisk/releases/download/v${BAZELISK_VERSION}/bazelisk-linux-amd64"
+          sudo install -m 755 /tmp/bazelisk /usr/local/bin/bazel
+          bazel --version
+          test "$(tr -d '[:space:]' < .bazelversion)" = "9.3.1"
+          bazel --version | grep -F "bazel 9.3.1"
+
+      - name: Download and verify the pinned Linux Rattle compiler
+        run: |
+          set -euo pipefail
+          if [[ -z "${RATTLE_LINUX_RELEASE_URL}" || -z "${RATTLE_LINUX_SHA256}" ]]; then
+            echo "::error::RattleNative/rattle Linux release URL or SHA256 pin is empty for ${RATTLE_COMMIT}."
+            echo "Set RATTLE_LINUX_RELEASE_URL and RATTLE_LINUX_SHA256 in .github/workflows/verify.yml."
+            echo "This job will not bootstrap the compiler and will not skip the proof/verdict check."
+            exit 1
+          fi
+          curl -fsSL -o /tmp/rattle-linux-x86_64.tar.gz "$RATTLE_LINUX_RELEASE_URL"
+          echo "${RATTLE_LINUX_SHA256}  /tmp/rattle-linux-x86_64.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/rattle-linux "$GITHUB_WORKSPACE/../rattle/rattle/build"
+          tar -xzf /tmp/rattle-linux-x86_64.tar.gz -C /tmp/rattle-linux
+          compiler=""
+          for candidate in \
+            /tmp/rattle-linux/rattle \
+            /tmp/rattle-linux/build/rattle \
+            /tmp/rattle-linux/rattle-linux-x86_64/rattle
+          do
+            if [[ -f "$candidate" ]]; then
+              compiler="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$compiler" ]]; then
+            echo "::error::Linux tarball did not contain a rattle compiler binary."
+            find /tmp/rattle-linux -maxdepth 3 -type f | head
+            exit 1
+          fi
+          install -m 755 "$compiler" "$GITHUB_WORKSPACE/../rattle/rattle/build/rattle"
+          test -x "$GITHUB_WORKSPACE/../rattle/rattle/build/rattle"
+          "$GITHUB_WORKSPACE/../rattle/rattle/build/rattle" --help >/dev/null
+
+      - name: Run proof mutation shard ${{ matrix.shard }}/4
+        env:
+          BAZEL: bazel
+        run: python3 tests/mutations.py --shard "${{ matrix.shard }}/4"

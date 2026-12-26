@@ -26,7 +26,7 @@ ruby tests/nokogiri.rb
 
 If you use the same mise environment as RattleRuby, run `mise exec ruby@3.4.13 -- ruby tests/nokogiri.rb`.
 
-GitHub Actions checks out the same Rattle source revision on x86-64 Linux, downloads and verifies the [v0.4.0-preview](https://github.com/RattleNative/rattle/releases/tag/v0.4.0-preview) Linux compiler release asset, and runs `./verify.sh`. That script checks the proofs, compares `escape_text` against `.verdict`, and runs the Nokogiri interoperability tests and mutation tests. If the release asset is missing or fails checksum verification, the workflow fails rather than skipping proofs. The prebuilt compiler requires x86-64-v3 (AVX2).
+GitHub Actions checks out the same Rattle source revision on x86-64 Linux, downloads and verifies the [v0.4.0-preview](https://github.com/RattleNative/rattle/releases/tag/v0.4.0-preview) Linux compiler release asset, and runs core checks, `.verdict` comparisons, CLI smoke checks, Nokogiri interoperability tests, and 4 parallel proof mutation shards (`tests/mutations.py --shard I/4`, matching `./verify.sh` locally). If the release asset is missing or fails checksum verification, the workflow fails rather than skipping proofs. The prebuilt compiler requires x86-64-v3 (AVX2).
 
 ## Library API
 
