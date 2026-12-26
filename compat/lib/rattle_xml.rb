@@ -75,6 +75,38 @@ module RattleXML
     doc.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, inclusive, with_comments)
   end
 
+  def self.canonicalize_arena(rows, root_idx, args, has_block)
+    raise ArgumentError, "canonicalize block is not supported" if has_block
+    raise ArgumentError, "wrong number of arguments" if args.length > 3
+    mode = args.length >= 1 ? args[0] : Nokogiri::XML::XML_C14N_1_0
+    inclusive = args.length >= 2 ? args[1] : nil
+    with_comments = args.length >= 3 ? args[2] : false
+    raise TypeError, "expected boolean with_comments flag" unless with_comments == true || with_comments == false
+    if mode == Nokogiri::XML::XML_C14N_1_0
+      raise NotImplementedError, "inclusive namespaces are only supported in XML_C14N_EXCLUSIVE_1_0" unless inclusive.nil?
+      encoded = root_idx.nil? ? __rattle_xml_canonicalize__(rows, with_comments) : __rattle_xml_canonicalize_node__(rows, root_idx, with_comments)
+    elsif mode == Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0
+      prefixes = if inclusive.nil?
+                   []
+                 else
+                   raise TypeError, "expected Array of inclusive namespace prefixes" unless inclusive.is_a?(Array)
+                   inclusive.each do |p|
+                     raise TypeError, "expected String inclusive namespace prefix" unless p.is_a?(String)
+                   end
+                   inclusive
+                 end
+      encoded = if root_idx.nil?
+                  __rattle_xml_canonicalize_exc__(rows, prefixes, with_comments)
+                else
+                  __rattle_xml_canonicalize_exc_node__(rows, root_idx, prefixes, with_comments)
+                end
+    else
+      raise NotImplementedError, "only XML_C14N_1_0 and XML_C14N_EXCLUSIVE_1_0 are supported"
+    end
+    raise NamespaceError, "cannot canonicalize invalid XML or namespace document" if encoded.nil?
+    encoded
+  end
+
   def self.events(*args)
     raise ArgumentError, "expected exactly one XML string" unless args.length == 1
     input = args[0]
@@ -336,6 +368,9 @@ module Nokogiri
     end
 
     class Element < Node
+      def canonicalize(*args)
+        RattleXML.canonicalize_arena(@arena[0], @index, args, block_given?)
+      end
     end
 
     class Text < Node
@@ -368,31 +403,7 @@ module Nokogiri
       end
 
       def canonicalize(*args)
-        raise ArgumentError, "canonicalize block is not supported" if block_given?
-        raise ArgumentError, "wrong number of arguments" if args.length > 3
-        mode = args.length >= 1 ? args[0] : Nokogiri::XML::XML_C14N_1_0
-        inclusive = args.length >= 2 ? args[1] : nil
-        with_comments = args.length >= 3 ? args[2] : false
-        raise TypeError, "expected boolean with_comments flag" unless with_comments == true || with_comments == false
-        if mode == Nokogiri::XML::XML_C14N_1_0
-          raise NotImplementedError, "inclusive namespaces are only supported in XML_C14N_EXCLUSIVE_1_0" unless inclusive.nil?
-          encoded = __rattle_xml_canonicalize__(@arena[0], with_comments)
-        elsif mode == Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0
-          prefixes = if inclusive.nil?
-                       []
-                     else
-                       raise TypeError, "expected Array of inclusive namespace prefixes" unless inclusive.is_a?(Array)
-                       inclusive.each do |p|
-                         raise TypeError, "expected String inclusive namespace prefix" unless p.is_a?(String)
-                       end
-                       inclusive
-                     end
-          encoded = __rattle_xml_canonicalize_exc__(@arena[0], prefixes, with_comments)
-        else
-          raise NotImplementedError, "only XML_C14N_1_0 and XML_C14N_EXCLUSIVE_1_0 are supported"
-        end
-        raise RattleXML::NamespaceError, "cannot canonicalize invalid XML or namespace document" if encoded.nil?
-        encoded
+        RattleXML.canonicalize_arena(@arena[0], nil, args, block_given?)
       end
     end
   end

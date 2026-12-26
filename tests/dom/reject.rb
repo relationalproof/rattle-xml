@@ -171,3 +171,27 @@ begin
 rescue TypeError
   puts "type"
 end
+begin
+  doc.root.canonicalize(99)
+  raise "accepted unsupported element canonicalize mode"
+rescue NotImplementedError
+  puts "unsupported"
+end
+begin
+  doc.root.canonicalize(Nokogiri::XML::XML_C14N_1_0, ["a"])
+  raise "accepted inclusive prefixes on element C14N 1.0"
+rescue NotImplementedError
+  puts "unsupported"
+end
+begin
+  doc.root.canonicalize { true }
+  raise "ignored element canonicalize block"
+rescue ArgumentError
+  puts "option"
+end
+begin
+  doc.root.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, [1])
+  raise "accepted non-string inclusive prefix on element canonicalize"
+rescue TypeError
+  puts "type"
+end

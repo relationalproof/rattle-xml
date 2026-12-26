@@ -181,3 +181,34 @@ rescue RattleXML::NamespaceError
   # expected
 end
 puts "PASS_EXC_C14N #{exc_c14n_cases.length}"
+
+# 6. Verified Subtree Canonical XML 1.0 and Exclusive Subtree C14N on Element#canonicalize.
+subtree_cases = [
+  ["<root xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b' xml:lang='en' xml:space='preserve' xml:id='r0'><wrap xml:lang='fr' xml:base='http://ex.org/'><sub a:k='1' xmlns:c='urn:c'>hi<!--cm--><child xmlns='' b:k='2'/></sub></wrap></root>", nil],
+  ["<root xmlns='urn:def' xmlns:a='urn:a' xmlns:b='urn:b' xml:lang='en'><wrap xml:lang='fr'><sub a:k='1'>hi<!--cm--><child xmlns='' b:k='2'/></sub></wrap></root>", ["b", "#default"]],
+  ["<root xmlns='urn:def' xmlns:a='urn:a'><mid xmlns=''><sub xml:lang='de'><child/></sub></mid></root>", ["#default"]],
+  ["<root xmlns:p='urn:p' xml:lang='ja' xml:base='http://example.org/'><sub p:x='1'><!--c--><p:leaf/></sub></root>", ["p"]],
+]
+subtree_cases.each_with_index do |(src, inc), idx|
+  el = Nokogiri.XML(src).at_xpath("//sub")
+  s_inc0 = el.canonicalize(Nokogiri::XML::XML_C14N_1_0, nil, false)
+  raise "subtree default canonicalize mismatch #{idx}" unless s_inc0 == el.canonicalize
+  s_inc1 = el.canonicalize(Nokogiri::XML::XML_C14N_1_0, nil, true)
+  s_exc0 = el.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, inc, false)
+  s_exc1 = el.canonicalize(Nokogiri::XML::XML_C14N_EXCLUSIVE_1_0, inc, true)
+  puts "SUB_C14N #{idx} inc 0 #{s_inc0.bytesize}"
+  puts s_inc0
+  puts "SUB_C14N #{idx} inc 1 #{s_inc1.bytesize}"
+  puts s_inc1
+  puts "SUB_C14N #{idx} exc 0 #{s_exc0.bytesize}"
+  puts s_exc0
+  puts "SUB_C14N #{idx} exc 1 #{s_exc1.bytesize}"
+  puts s_exc1
+end
+begin
+  Nokogiri.XML("<root><a:bad/></root>").at_xpath("//*").canonicalize
+  raise "accepted unbound namespace descendant in element canonicalize"
+rescue RattleXML::NamespaceError
+  # expected
+end
+puts "PASS_SUB_C14N #{subtree_cases.length}"

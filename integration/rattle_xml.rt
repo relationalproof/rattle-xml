@@ -139,6 +139,21 @@ pub fn serialize<'a>(heap: &mut Heap<'a>, rows_val: Value<'a>) -> RubyResult<Val
     string(heap, encoded)
 }
 
+fn raw_prefixes<'a>(heap: &Heap<'a>, prefixes_id: usize) -> RubyResult<Vec<Vec<u8>>> {
+    let mut prefixes = Vec::new();
+    for &entry in heap.array_items(prefixes_id) {
+        prefixes.push(heap.raw(entry)?.to_vec());
+    }
+    Ok(prefixes)
+}
+
+fn require_index(value: Value) -> RubyResult<usize> {
+    match index(value)? {
+        Some(idx) => Ok(idx),
+        None => Err("expected non-nil XML node index"),
+    }
+}
+
 pub fn canonicalize<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a>> {
     let [Value::Array(rows), Value::Bool(with_comments)] = *args else {
         return Err("invalid XML canonicalize arguments");
@@ -154,12 +169,34 @@ pub fn canonicalize_exc<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResu
     let [Value::Array(rows), Value::Array(prefixes_id), Value::Bool(with_comments)] = *args else {
         return Err("invalid XML exclusive canonicalize arguments");
     };
-    let mut prefixes = Vec::new();
-    for &entry in heap.array_items(prefixes_id) {
-        prefixes.push(heap.raw(entry)?.to_vec());
-    }
+    let prefixes = raw_prefixes(heap, prefixes_id)?;
     let nodes = project_full(heap, rows)?;
     let Some(encoded) = xml::canonicalize_exc_dom(&nodes, &prefixes, with_comments) else {
+        return Ok(Value::Nil);
+    };
+    string(heap, encoded)
+}
+
+pub fn canonicalize_node<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a>> {
+    let [Value::Array(rows), root_idx_val, Value::Bool(with_comments)] = *args else {
+        return Err("invalid XML node canonicalize arguments");
+    };
+    let root_idx = require_index(root_idx_val)?;
+    let nodes = project_full(heap, rows)?;
+    let Some(encoded) = xml::canonicalize_subtree_dom(&nodes, root_idx, with_comments) else {
+        return Ok(Value::Nil);
+    };
+    string(heap, encoded)
+}
+
+pub fn canonicalize_exc_node<'a>(heap: &mut Heap<'a>, args: &[Value<'a>]) -> RubyResult<Value<'a>> {
+    let [Value::Array(rows), root_idx_val, Value::Array(prefixes_id), Value::Bool(with_comments)] = *args else {
+        return Err("invalid XML exclusive node canonicalize arguments");
+    };
+    let root_idx = require_index(root_idx_val)?;
+    let prefixes = raw_prefixes(heap, prefixes_id)?;
+    let nodes = project_full(heap, rows)?;
+    let Some(encoded) = xml::canonicalize_exc_subtree_dom(&nodes, root_idx, &prefixes, with_comments) else {
         return Ok(Value::Nil);
     };
     string(heap, encoded)
